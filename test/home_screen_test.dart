@@ -1,0 +1,131 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/services.dart';
+import 'package:iolite/src/ui/home_screen.dart';
+import 'package:iolite/src/ui/l10n.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'local_chat.dart';
+
+class _Named implements MetadataFetcher {
+  final String name;
+
+  _Named(this.name);
+
+  @override
+  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
+      Nip01Event(
+        pubkey: pubkey,
+        kind: 0,
+        tags: const [],
+        content: jsonEncode({'name': name}),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Services implements Services {
+  @override
+  final Profiles profiles;
+
+  _Services(this.profiles);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('a search finds a message by its text and a conversation by '
+      'its name', (tester) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final far = '${'so many words before it ' * 5}the needle, then the rest';
+    await tester.runAsync(() async {
+      await chat.send({chat.me}, 'Un café demain ?');
+      await chat.send({chat.me}, far);
+    });
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Pick a conversation.'), findsOneWidget);
+    final field = find.widgetWithIcon(TextField, Icons.search);
+    Finder found(String text) => find.text(text, findRichText: true);
+
+    await tester.enterText(field, 'CAFE');
+    await tester.pump();
+    expect(find.text('Conversations'), findsNothing);
+    expect(found('You: Un café demain ?'), findsOneWidget);
+
+    // the conversation opens at the message
+    await tester.tap(found('You: Un café demain ?'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Pick a conversation.'), findsNothing);
+    expect(find.text('Un café demain ?'), findsOneWidget);
+
+    // a word far in the text shows in what the result quotes
+    await tester.enterText(field, 'needle');
+    await tester.pump();
+    expect(
+      found('You: ...before it the needle, then the rest'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(field, 'zoe');
+    await tester.pump();
+    expect(find.text('Conversations'), findsOneWidget);
+    // the title of the screen, and no message found
+    expect(find.text('Messages'), findsOneWidget);
+
+    await tester.enterText(field, 'cafe hiver');
+    await tester.pump();
+    expect(find.text('Nothing found for "cafe hiver".'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear the search'));
+    await tester.pump();
+    expect(find.textContaining('Nothing found'), findsNothing);
+    expect(find.byTooltip('Clear the search'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+}

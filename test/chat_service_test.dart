@@ -17,6 +17,7 @@ import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/chat/search.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
@@ -446,6 +447,44 @@ void main() {
     await a.chat.setSubject(group, '');
     expect(a.chat.subjectOf(group), isNull);
     await _until(() => b.chat.subjectOf(theirs) == null);
+  });
+
+  test('a search finds conversations by their names and messages by their '
+      'text', () async {
+    final carol = _factory.createWithNewKeyPair();
+    (await _relayLists(relay, carol)).forEach(relay.publish);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final direct = a.chat.conversationWith({bob.publicKey});
+    final group = a.chat.conversationWith({bob.publicKey, carol.publicKey});
+    await a.chat.send({bob.publicKey}, 'Un café demain ?');
+    await a.chat.setSubject(group, 'Trip to Lisbon');
+    await b.chat.send({alice.publicKey}, 'no coffee for me');
+    await _until(() => direct.messages.length == 2);
+
+    SearchResults find(String text) => search(
+      a.chat,
+      SearchQuery(text),
+      nameOf: (pubkey) => pubkey == bob.publicKey ? 'Bob Élan' : null,
+    );
+
+    expect(find('CAFE').messages.single.content, 'Un café demain ?');
+    expect(find('CAFE').conversations, isEmpty);
+    expect(find('coffee me').messages.single.sender, bob.publicKey);
+    expect(find('elan bob').conversations.toSet(), {direct, group});
+    expect(find('lisbon').conversations, [group]);
+    // the message that names the group has nothing to read
+    expect(find('lisbon').messages, isEmpty);
+    expect(find(Npub(carol.publicKey).encode()).conversations, [group]);
+    expect(find('o').messages.map((message) => message.content), [
+      'no coffee for me',
+    ]);
+    expect(find(' ').isEmpty, isTrue);
+
+    a.chat.setBlocked(bob.publicKey, true);
+    expect(find('coffee').isEmpty, isTrue);
+    expect(find('cafe').isEmpty, isTrue);
+    expect(find('bob').conversations, [group]);
   });
 
   test('a subject does not name a conversation between two', () async {

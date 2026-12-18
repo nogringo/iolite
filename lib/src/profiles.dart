@@ -38,8 +38,12 @@ class Profile {
 class Profiles {
   final MetadataFetcher _fetcher;
   final _lookups = <String, Future<Profile?>>{};
+  final _known = <String, Profile>{};
 
   Profiles(this._fetcher);
+
+  /// The profile of [pubkey] once it was read, without waiting for it.
+  Profile? known(String pubkey) => _known[pubkey];
 
   Future<Profile?> of(String pubkey) => _lookups[pubkey] ??= _load(pubkey);
 
@@ -50,7 +54,7 @@ class Profiles {
       _lookups.remove(pubkey);
       return null;
     }
-    return Profile.fromContent(event.content);
+    return _known[pubkey] = Profile.fromContent(event.content);
   }
 }
 

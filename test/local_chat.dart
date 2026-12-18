@@ -1,0 +1,91 @@
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_blossom/dostr_blossom.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:dostr_publish_queue/dostr_publish_queue.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/chat/chat_store.dart';
+import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
+
+import 'fake_blossom.dart';
+
+const _factory = Bip340SignerFactory();
+
+class NoProfile implements MetadataFetcher {
+  @override
+  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
+      null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A chat with one data key, and what to close once done with it.
+Future<(ChatService, Future<void> Function())> openChat(MockRelay relay) async {
+  final identity = _factory.createWithNewKeyPair();
+  final dataKey = _factory.createWithNewKeyPair();
+  final relayManager = RelayManager(
+    nostrTransportFactory: webSocketTransportFactory(),
+  );
+  final reqs = RelayReqs(
+    relayManager: relayManager,
+    eventVerifier: Bip340EventVerifier(),
+  );
+  final nip65 = Nip65Fetcher(reqs: reqs);
+  final dmRelays = DmRelaysFetcher(reqs: reqs, nip65Fetcher: nip65);
+  final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
+  final signers = DataSigners(
+    storage: const FlutterSecureStorage(),
+    identityPubkey: identity.publicKey,
+    codec: SignerCodec(
+      relayReqs: reqs,
+      relayPublishes: RelayPublishes(relayManager: relayManager),
+      signerFactory: _factory,
+      bunkerAuthCallback: (_) {},
+    ),
+    cache: MemoryDecryptionCache(),
+  );
+  await signers.add(dataKey);
+  final queue = PublishQueue.withDostr(
+    relayManager,
+    store: MemoryPublishQueueStore(),
+    relayListFn: fetcherUrlListFn(
+      nip65: nip65,
+      dmRelays: dmRelays,
+      blossomServers: blossomServers,
+    ),
+  )..start();
+  final chat = ChatService(
+    identity: identity,
+    dataSigners: signers,
+    giftWrap: GiftWrap(
+      signer: () => identity,
+      eventVerifier: Bip340EventVerifier(),
+      signerFactory: _factory,
+    ),
+    reqs: reqs,
+    queue: queue,
+    dmRelaysFetcher: dmRelays,
+    blossom: Blossom(httpClient: FakeBlossom(const []).client),
+    blossomServers: blossomServers,
+    store: ChatStore(SqliteLocalStore.inMemory()),
+    list: DataKeyList(
+      keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],
+      relays: [relay.url],
+    ),
+  );
+  return (
+    chat,
+    () async {
+      await chat.close();
+      await queue.dispose();
+      await relayManager.dispose();
+    },
+  );
+}

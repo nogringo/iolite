@@ -1,0 +1,134 @@
+import 'package:dostr_nip19/dostr_nip19.dart';
+
+import 'chat_service.dart';
+import 'models.dart';
+
+const _marked = {
+  'a': 'àáâãäåā',
+  'c': 'çćč',
+  'e': 'èéêëēėę',
+  'i': 'ìíîïī',
+  'n': 'ñń',
+  'o': 'òóôõöøō',
+  's': 'śš',
+  'u': 'ùúûüū',
+  'y': 'ýÿ',
+  'z': 'źżž',
+};
+
+final _plain = {
+  for (final MapEntry(key: plain, value: marked) in _marked.entries)
+    for (final unit in marked.codeUnits) unit: plain.codeUnitAt(0),
+};
+
+/// [text] as it is searched: in lower case and without accents, each code
+/// unit where it was, so that what is found there is found in [text] too.
+String _fold(String text) {
+  var lower = text.toLowerCase();
+  if (lower.length != text.length) {
+    // 'İ' lowers to two code units
+    lower = String.fromCharCodes([
+      for (final unit in text.codeUnits)
+        switch (String.fromCharCode(unit).toLowerCase()) {
+          final one when one.length == 1 => one.codeUnitAt(0),
+          _ => unit,
+        },
+    ]);
+  }
+  if (!lower.codeUnits.any(_plain.containsKey)) return lower;
+  return String.fromCharCodes([
+    for (final unit in lower.codeUnits) _plain[unit] ?? unit,
+  ]);
+}
+
+/// What the user looks for. A text holds it when it holds each of its words,
+/// whatever their case and their accents.
+class SearchQuery {
+  final List<String> _words;
+
+  SearchQuery(String text)
+    : _words = _fold(text)
+          .split(RegExp(r'\s+'))
+          .where((word) => word.isNotEmpty)
+          .toSet()
+          .toList();
+
+  bool get isEmpty => _words.isEmpty;
+
+  bool matches(String text) {
+    if (isEmpty) return false;
+    final folded = _fold(text);
+    return _words.every(folded.contains);
+  }
+
+  /// Where the words are in [text], as a start and an end, in order. Those
+  /// that touch are one.
+  List<(int, int)> rangesIn(String text) {
+    final folded = _fold(text);
+    final found = <(int, int)>[];
+    for (final word in _words) {
+      var at = folded.indexOf(word);
+      while (at >= 0) {
+        found.add((at, at + word.length));
+        at = folded.indexOf(word, at + word.length);
+      }
+    }
+    found.sort((a, b) => a.$1.compareTo(b.$1));
+    final ranges = <(int, int)>[];
+    for (final (start, end) in found) {
+      if (ranges.isNotEmpty && start <= ranges.last.$2) {
+        final (lastStart, lastEnd) = ranges.removeLast();
+        ranges.add((lastStart, end > lastEnd ? end : lastEnd));
+      } else {
+        ranges.add((start, end));
+      }
+    }
+    return ranges;
+  }
+}
+
+/// What a search found, the latest first.
+class SearchResults {
+  final List<Conversation> conversations;
+  final List<ChatMessage> messages;
+
+  const SearchResults({
+    this.conversations = const [],
+    this.messages = const [],
+  });
+
+  bool get isEmpty => conversations.isEmpty && messages.isEmpty;
+}
+
+/// The conversations [query] names, by the name of their group, of a member
+/// or by an npub, and the messages whose text holds it. [nameOf] gives the
+/// name of an account when this device knows it. What a blocked account
+/// wrote stays hidden.
+SearchResults search(
+  ChatService chat,
+  SearchQuery query, {
+  required String? Function(String pubkey) nameOf,
+}) {
+  if (query.isEmpty) return const SearchResults();
+  final conversations = <Conversation>[];
+  final messages = <ChatMessage>[];
+  for (final conversation in chat.conversations) {
+    final names = [
+      ?chat.subjectOf(conversation),
+      for (final pubkey in conversation.othersThan(chat.me)) ...[
+        ?nameOf(pubkey),
+        Npub(pubkey).encode(),
+      ],
+    ];
+    if (query.matches(names.join('\n'))) conversations.add(conversation);
+    for (final message in chat.messagesOf(conversation)) {
+      if (message.file != null) continue;
+      if (query.matches(chat.textOf(message))) messages.add(message);
+    }
+  }
+  messages.sort((a, b) {
+    final byTime = b.createdAt.compareTo(a.createdAt);
+    return byTime != 0 ? byTime : b.id.compareTo(a.id);
+  });
+  return SearchResults(conversations: conversations, messages: messages);
+}

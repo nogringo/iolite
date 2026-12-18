@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
+import '../chat/search.dart';
 import '../config.dart';
 import '../profiles.dart';
 import '../services.dart';
@@ -27,13 +28,54 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String? _openId;
+  MessageTarget? _target;
+  final _search = TextEditingController();
+  String _query = '';
 
   ChatService get _chat => widget.session.chat!;
   Profiles get _profiles => widget.session.services.profiles;
 
-  void _open(Conversation conversation, {required bool wide}) {
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _searchFor(String query) {
+    if (_query.isEmpty && query.isNotEmpty) _loadNames();
+    setState(() => _query = query);
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    _searchFor('');
+  }
+
+  /// A search reads the names of every conversation, and the list only asked
+  /// for those it showed.
+  void _loadNames() {
+    final unknown = {
+      for (final conversation in _chat.conversations)
+        for (final pubkey in conversation.othersThan(_chat.me))
+          if (_profiles.known(pubkey) == null) pubkey,
+    };
+    for (final pubkey in unknown) {
+      _profiles.of(pubkey).then((profile) {
+        if (profile != null && mounted && _query.isNotEmpty) {
+          setState(() {});
+        }
+      }).ignore();
+    }
+  }
+
+  /// Opens [conversation] at the message [at], or at its latest.
+  void _open(Conversation conversation, {required bool wide, ChatMessage? at}) {
+    final target = at == null ? null : MessageTarget(at.id);
     if (wide) {
-      setState(() => _openId = conversation.id);
+      setState(() {
+        _openId = conversation.id;
+        _target = target;
+      });
       return;
     }
     Navigator.of(context).push(
@@ -45,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
               profiles: _profiles,
               conversation: conversation,
               showBack: true,
+              target: target,
             ),
           ),
         ),
@@ -97,6 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             chat: _chat,
                             profiles: _profiles,
                             conversation: open,
+                            target: _target,
                           ),
                   ),
                 ],
@@ -111,6 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _list(bool wide) {
     final conversations = _chat.conversations;
     final l10n = context.l10n;
+    final query = SearchQuery(_query);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.messages),
@@ -148,24 +193,216 @@ class _HomeScreenState extends State<HomeScreen> {
               action: l10n.addKey,
               onAction: _openKeys,
             ),
+          if (conversations.isNotEmpty || _query.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: CallbackShortcuts(
+                bindings: {
+                  if (_query.isNotEmpty)
+                    const SingleActivator(LogicalKeyboardKey.escape):
+                        _clearSearch,
+                },
+                child: TextField(
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: l10n.search,
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: l10n.clearSearch,
+                            icon: const Icon(Icons.close),
+                            onPressed: _clearSearch,
+                          ),
+                  ),
+                  onChanged: _searchFor,
+                ),
+              ),
+            ),
           Expanded(
-            child: conversations.isEmpty
+            child: !query.isEmpty
+                ? _found(query, wide)
+                : conversations.isEmpty
                 ? _Empty(onNew: () => _newChat(wide: wide))
                 : ListView.builder(
                     itemCount: conversations.length,
-                    itemBuilder: (context, index) {
-                      final conversation = conversations[index];
-                      return _ConversationTile(
-                        chat: _chat,
-                        profiles: _profiles,
-                        conversation: conversation,
-                        selected: wide && conversation.id == _openId,
-                        onTap: () => _open(conversation, wide: wide),
-                      );
-                    },
+                    itemBuilder: (context, index) =>
+                        _tile(conversations[index], wide),
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _tile(Conversation conversation, bool wide) => _ConversationTile(
+    chat: _chat,
+    profiles: _profiles,
+    conversation: conversation,
+    selected: wide && conversation.id == _openId,
+    onTap: () => _open(conversation, wide: wide),
+  );
+
+  Widget _found(SearchQuery query, bool wide) {
+    final l10n = context.l10n;
+    final SearchResults(:conversations, :messages) = search(
+      _chat,
+      query,
+      nameOf: (pubkey) => _profiles.known(pubkey)?.name,
+    );
+    if (conversations.isEmpty && messages.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          l10n.nothingFound(_query.trim()),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    // each kind under its title, when it found something
+    final messagesFrom = conversations.isEmpty ? 0 : conversations.length + 1;
+    return ListView.builder(
+      itemCount: messagesFrom + (messages.isEmpty ? 0 : messages.length + 1),
+      itemBuilder: (context, index) {
+        if (index < messagesFrom) {
+          return index == 0
+              ? _SectionTitle(l10n.conversations)
+              : _tile(conversations[index - 1], wide);
+        }
+        if (index == messagesFrom) return _SectionTitle(l10n.messages);
+        final message = messages[index - messagesFrom - 1];
+        return _FoundMessage(
+          chat: _chat,
+          profiles: _profiles,
+          message: message,
+          query: query,
+          selected: wide && message.id == _target?.id,
+          onTap: () => _open(
+            _chat.conversationById(message.conversationId)!,
+            wide: wide,
+            at: message,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String title;
+
+  const _SectionTitle(this.title);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Semantics(
+        header: true,
+        child: Text(
+          title,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A message a search found, under the name of its conversation.
+class _FoundMessage extends StatelessWidget {
+  final ChatService chat;
+  final Profiles profiles;
+  final ChatMessage message;
+  final SearchQuery query;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FoundMessage({
+    required this.chat,
+    required this.profiles,
+    required this.message,
+    required this.query,
+    required this.selected,
+    required this.onTap,
+  });
+
+  /// The text on one line, with the words found marked. It starts a little
+  /// before the first of them when that one is too far in to show.
+  List<InlineSpan> _excerpt(AppLocalizations l10n, TextStyle found) {
+    final line = chat.textOf(message).replaceAll(RegExp(r'\s+'), ' ').trim();
+    final first = query.rangesIn(line).firstOrNull?.$1 ?? 0;
+    var from = 0;
+    if (first > 24) {
+      from = line.lastIndexOf(' ', first - 12) + 1;
+      // a word too long to start from, as an address is
+      if (first - from > 48) {
+        from = first - 12;
+        // not between the two halves of an emoji
+        if (line.codeUnitAt(from) & 0xFC00 == 0xDC00) from--;
+      }
+    }
+    final shown = line.substring(from);
+    final spans = <InlineSpan>[
+      if (message.sender == chat.me) TextSpan(text: l10n.ownMessagePreview('')),
+      if (from > 0) const TextSpan(text: '...'),
+    ];
+    var at = 0;
+    for (final (start, end) in query.rangesIn(shown)) {
+      spans
+        ..add(TextSpan(text: shown.substring(at, start)))
+        ..add(TextSpan(text: shown.substring(start, end), style: found));
+      at = end;
+    }
+    return spans..add(TextSpan(text: shown.substring(at)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final conversation = chat.conversationById(message.conversationId)!;
+    final others = conversation.othersThan(chat.me).toList();
+    return ListTile(
+      selected: selected,
+      selectedTileColor: theme.colorScheme.surfaceContainer,
+      onTap: onTap,
+      leading: Avatar(profiles: profiles, pubkey: others.first),
+      title: Row(
+        children: [
+          Expanded(
+            child: ConversationTitle(
+              profiles: profiles,
+              others: others,
+              subject: chat.subjectOf(conversation),
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            formatTime(message.createdAt),
+            style: theme.textTheme.labelSmall,
+          ),
+        ],
+      ),
+      subtitle: Text.rich(
+        TextSpan(
+          children: _excerpt(
+            context.l10n,
+            TextStyle(
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

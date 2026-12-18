@@ -117,6 +117,21 @@
   "noConversations": "No conversations yet.",
   "writeToSomeone": "Write to someone",
   "pickConversation": "Pick a conversation.",
+  "search": "Search",
+  "@search": {
+    "description": "Hint of the field that searches the conversations and the messages"
+  },
+  "clearSearch": "Clear the search",
+  "conversations": "Conversations",
+  "@conversations": {
+    "description": "Title of the conversations a search found, above the messages it found"
+  },
+  "nothingFound": "Nothing found for \"{query}\".",
+  "@nothingFound": {
+    "placeholders": {
+      "query": {"type": "String"}
+    }
+  },
   "notAPubkey": "\"{input}\" is not an npub, nprofile or hex key.",
   "@notAPubkey": {
     "placeholders": {

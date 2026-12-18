@@ -1,102 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dostr_bip340/dostr_bip340.dart';
-import 'package:dostr_blossom/dostr_blossom.dart';
-import 'package:dostr_core/dostr_core.dart';
-import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
-import 'package:dostr_nip59/dostr_nip59.dart';
-import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:iolite/src/chat/chat_service.dart';
-import 'package:iolite/src/chat/chat_store.dart';
-import 'package:iolite/src/data_keys/data_key_list.dart';
-import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/profiles.dart';
-import 'package:iolite/src/signers/signer_codec.dart';
-import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'fake_blossom.dart';
-
-const _factory = Bip340SignerFactory();
-
-class _NoProfile implements MetadataFetcher {
-  @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      null;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A chat with one data key, and what to close once done with it.
-Future<(ChatService, Future<void> Function())> _chat(MockRelay relay) async {
-  final identity = _factory.createWithNewKeyPair();
-  final dataKey = _factory.createWithNewKeyPair();
-  final relayManager = RelayManager(
-    nostrTransportFactory: webSocketTransportFactory(),
-  );
-  final reqs = RelayReqs(
-    relayManager: relayManager,
-    eventVerifier: Bip340EventVerifier(),
-  );
-  final nip65 = Nip65Fetcher(reqs: reqs);
-  final dmRelays = DmRelaysFetcher(reqs: reqs, nip65Fetcher: nip65);
-  final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
-  final signers = DataSigners(
-    storage: const FlutterSecureStorage(),
-    identityPubkey: identity.publicKey,
-    codec: SignerCodec(
-      relayReqs: reqs,
-      relayPublishes: RelayPublishes(relayManager: relayManager),
-      signerFactory: _factory,
-      bunkerAuthCallback: (_) {},
-    ),
-    cache: MemoryDecryptionCache(),
-  );
-  await signers.add(dataKey);
-  final queue = PublishQueue.withDostr(
-    relayManager,
-    store: MemoryPublishQueueStore(),
-    relayListFn: fetcherUrlListFn(
-      nip65: nip65,
-      dmRelays: dmRelays,
-      blossomServers: blossomServers,
-    ),
-  )..start();
-  final chat = ChatService(
-    identity: identity,
-    dataSigners: signers,
-    giftWrap: GiftWrap(
-      signer: () => identity,
-      eventVerifier: Bip340EventVerifier(),
-      signerFactory: _factory,
-    ),
-    reqs: reqs,
-    queue: queue,
-    dmRelaysFetcher: dmRelays,
-    blossom: Blossom(httpClient: FakeBlossom(const []).client),
-    blossomServers: blossomServers,
-    store: ChatStore(SqliteLocalStore.inMemory()),
-    list: DataKeyList(
-      keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],
-      relays: [relay.url],
-    ),
-  );
-  return (
-    chat,
-    () async {
-      await chat.close();
-      await queue.dispose();
-      await relayManager.dispose();
-    },
-  );
-}
+import 'local_chat.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -112,7 +26,7 @@ void main() {
     HttpOverrides.global = null;
     final relay = MockRelay();
     await tester.runAsync(relay.start);
-    final (chat, close) = (await tester.runAsync(() => _chat(relay)))!;
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
     // what the taps start waits for the relay and for the timers of the test
     Future<void> until(bool Function() done) async {
       for (var i = 0; i < 100 && !done(); i++) {
@@ -138,7 +52,7 @@ void main() {
         home: Scaffold(
           body: ChatView(
             chat: chat,
-            profiles: Profiles(_NoProfile()),
+            profiles: Profiles(NoProfile()),
             conversation: conversation,
           ),
         ),
@@ -199,7 +113,7 @@ void main() {
     HttpOverrides.global = null;
     final relay = MockRelay();
     await tester.runAsync(relay.start);
-    final (chat, close) = (await tester.runAsync(() => _chat(relay)))!;
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
     Future<void> until(bool Function() done) async {
       for (var i = 0; i < 100 && !done(); i++) {
         await tester.runAsync(
@@ -221,7 +135,7 @@ void main() {
         home: Scaffold(
           body: ChatView(
             chat: chat,
-            profiles: Profiles(_NoProfile()),
+            profiles: Profiles(NoProfile()),
             conversation: conversation,
           ),
         ),
@@ -266,7 +180,7 @@ void main() {
     HttpOverrides.global = null;
     final relay = MockRelay();
     await tester.runAsync(relay.start);
-    final (chat, close) = (await tester.runAsync(() => _chat(relay)))!;
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
     Future<void> until(bool Function() done) async {
       for (var i = 0; i < 100 && !done(); i++) {
         await tester.runAsync(
@@ -288,7 +202,7 @@ void main() {
         home: Scaffold(
           body: ChatView(
             chat: chat,
-            profiles: Profiles(_NoProfile()),
+            profiles: Profiles(NoProfile()),
             conversation: conversation,
           ),
         ),
@@ -335,6 +249,92 @@ void main() {
     expect(find.text('hello'), findsNothing);
     expect(find.text('hi back'), findsOneWidget);
     expect(find.text('Original message unavailable'), findsOneWidget);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('a conversation opens at the message a search found', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    await tester.runAsync(() async {
+      for (var i = 0; i < 40; i++) {
+        await chat.send({chat.me}, 'message $i');
+      }
+    });
+    final conversation = chat.conversationWith({chat.me});
+    final messages = conversation.messages.toList();
+    expect(messages, hasLength(40));
+
+    Future<void> openAt(ChatMessage message) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ChatView(
+              chat: chat,
+              profiles: Profiles(NoProfile()),
+              conversation: conversation,
+              target: MessageTarget(message.id),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Finder shown(ChatMessage message) =>
+        find.text(message.content).hitTestable();
+
+    await openAt(messages[20]);
+    expect(shown(messages[20]), findsOneWidget);
+    expect(shown(messages[19]), findsOneWidget);
+    expect(shown(messages[21]), findsNothing);
+    expect(shown(messages.last), findsNothing);
+
+    // those that came after are under it
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -150));
+    await tester.pump();
+    expect(shown(messages[21]), findsOneWidget);
+
+    // few messages come before this one: those after it fill the screen
+    await openAt(messages[1]);
+    expect(shown(messages[0]), findsOneWidget);
+    expect(shown(messages[1]), findsOneWidget);
+    expect(shown(messages[5]), findsOneWidget);
+    expect(shown(messages.last), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // what the user sends shows, at the end
+    await tester.enterText(find.byType(TextField), 'sent');
+    await tester.tap(find.byTooltip('Send'));
+    await until(() => conversation.messages.length == 41);
+    await tester.pumpAndSettle();
+    expect(shown(conversation.messages.last), findsOneWidget);
+    expect(shown(messages[1]), findsNothing);
 
     var closed = false;
     unawaited(close().whenComplete(() => closed = true));

@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -310,11 +313,22 @@ class _EditMessageDialogState extends State<_EditMessageDialog> {
   }
 }
 
+/// A message a conversation opens at. Each tap on a search result makes
+/// one, so the same message can be shown again.
+class MessageTarget {
+  final String id;
+
+  MessageTarget(this.id);
+}
+
 class ChatView extends StatefulWidget {
   final ChatService chat;
   final Profiles profiles;
   final Conversation conversation;
   final bool showBack;
+
+  /// Null to open at the latest message.
+  final MessageTarget? target;
 
   const ChatView({
     super.key,
@@ -322,6 +336,7 @@ class ChatView extends StatefulWidget {
     required this.profiles,
     required this.conversation,
     this.showBack = false,
+    this.target,
   });
 
   @override
@@ -333,6 +348,9 @@ class _ChatViewState extends State<ChatView> {
     text: widget.chat.draft(widget.conversation.id),
   );
   final _focus = FocusNode();
+  final _scroll = ScrollController();
+  final _fromTarget = GlobalKey();
+  late MessageTarget? _target = widget.target;
   String? _newestAtOpen;
   String? _error;
   Attachment? _attachment;
@@ -355,6 +373,15 @@ class _ChatViewState extends State<ChatView> {
       accepts: () => _focus.hasFocus && _chat.canWrite && !_sendingFile,
       onFile: (name, bytes) => _attach(() => attachmentOf(name, bytes)),
     );
+    if (_target != null) _fillAboveTarget();
+  }
+
+  @override
+  void didUpdateWidget(ChatView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(widget.target, oldWidget.target)) return;
+    _target = widget.target;
+    if (_target != null) _fillAboveTarget();
   }
 
   @override
@@ -363,7 +390,25 @@ class _ChatViewState extends State<ChatView> {
     _stopPastedFiles();
     _input.dispose();
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// The target opens on the bottom line, with what came before it above.
+  /// Where that does not fill the screen, what came after does.
+  void _fillAboveTarget() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || !_scroll.hasClients) return;
+    final shown = _fromTarget.currentContext?.findRenderObject();
+    final extent = shown is RenderSliver ? shown.geometry?.scrollExtent : null;
+    if (extent == null) return;
+    final position = _scroll.position;
+    final empty = position.viewportDimension - extent;
+    if (empty > 0) _scroll.jumpTo(max(position.minScrollExtent, -empty));
+  });
+
+  /// Back to the latest message, where what the user sends shows.
+  void _showLatest() {
+    if (_target != null) setState(() => _target = null);
   }
 
   void _onChat() {
@@ -415,6 +460,7 @@ class _ChatViewState extends State<ChatView> {
     final attachment = _attachment;
     if (attachment == null) return null;
     final replyTo = _replyTo;
+    _showLatest();
     setState(() => _sendingFile = true);
     String? error;
     try {
@@ -456,6 +502,7 @@ class _ChatViewState extends State<ChatView> {
     final replyTo = _replyTo;
     _input.clear();
     _chat.setDraft(_conversation.id, '');
+    _showLatest();
     setState(() => _replyTo = null);
     try {
       await _chat.send(
@@ -523,6 +570,73 @@ class _ChatViewState extends State<ChatView> {
     final answered = messages.any((message) => message.sender == _chat.me);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     final blocked = _chat.everyoneBlocked(_conversation);
+    int indexOfKey(Key key) {
+      final id = (key as ValueKey<String>).value;
+      return messages.indexWhere((message) => message.id == id);
+    }
+
+    // the messages up to the target, and those after it, which wait under
+    // the screen
+    final target = _target == null
+        ? -1
+        : messages.indexWhere((message) => message.id == _target!.id);
+    final upTo = target < 0 ? messages.length : target + 1;
+    final after = messages.length - upTo;
+    Widget item(int at) {
+      final message = messages[at];
+      // a bubble under the line of a new name starts over
+      final previous = at > 0 && hasBubble(messages[at - 1])
+          ? messages[at - 1]
+          : null;
+      final mine = message.sender == _chat.me;
+      // one that came in while the conversation is open
+      final announce =
+          at == messages.length - 1 && !mine && message.id != _newestAtOpen;
+      return Column(
+        key: ValueKey(message.id),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (renames.contains(message.id))
+            _Renamed(
+              message: message,
+              mine: mine,
+              announce: announce,
+              profiles: widget.profiles,
+            ),
+          if (hasBubble(message))
+            _Bubble(
+              message: message,
+              mine: mine,
+              showSender:
+                  isGroup && !mine && previous?.sender != message.sender,
+              startsGroup: previous?.sender != message.sender,
+              announce: announce,
+              found: at == target,
+              loadsImage: mine || answered,
+              reactions: _chat.reactionsOf(message),
+              answered: _chat.repliedTo(message),
+              onReact: _chat.canWrite
+                  ? (emoji) => _react(message, emoji)
+                  : null,
+              onReply: () => _replyingTo(message),
+              onEdit:
+                  mine &&
+                      _chat.canWrite &&
+                      message.rumor.kind == kChatMessageKind
+                  ? () => showDialog<void>(
+                      context: context,
+                      builder: (_) =>
+                          _EditMessageDialog(chat: _chat, message: message),
+                    )
+                  : null,
+              onDelete: mine && _chat.canWrite ? () => _delete(message) : null,
+              chat: _chat,
+              profiles: widget.profiles,
+            ),
+        ],
+      );
+    }
+
     return Column(
       children: [
         Padding(
@@ -595,79 +709,49 @@ class _ChatViewState extends State<ChatView> {
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 )
-              : ListView.builder(
+              : CustomScrollView(
+                  // a new position, at the target or at the latest message
+                  key: ObjectKey(_target),
+                  controller: _scroll,
                   reverse: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  itemCount: messages.length,
-                  // an image keeps its state when a message comes under it
-                  findChildIndexCallback: (key) {
-                    final id = (key as ValueKey<String>).value;
-                    final at = messages.indexWhere((m) => m.id == id);
-                    return at < 0 ? null : messages.length - 1 - at;
-                  },
-                  itemBuilder: (context, index) {
-                    final at = messages.length - 1 - index;
-                    final message = messages[at];
-                    // a bubble under the line of a new name starts over
-                    final previous = at > 0 && hasBubble(messages[at - 1])
-                        ? messages[at - 1]
-                        : null;
-                    final mine = message.sender == _chat.me;
-                    // one that came in while the conversation is open
-                    final announce =
-                        index == 0 && !mine && message.id != _newestAtOpen;
-                    return Column(
-                      key: ValueKey(message.id),
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (renames.contains(message.id))
-                          _Renamed(
-                            message: message,
-                            mine: mine,
-                            announce: announce,
-                            profiles: widget.profiles,
-                          ),
-                        if (hasBubble(message))
-                          _Bubble(
-                            message: message,
-                            mine: mine,
-                            showSender:
-                                isGroup &&
-                                !mine &&
-                                previous?.sender != message.sender,
-                            startsGroup: previous?.sender != message.sender,
-                            announce: announce,
-                            loadsImage: mine || answered,
-                            reactions: _chat.reactionsOf(message),
-                            answered: _chat.repliedTo(message),
-                            onReact: _chat.canWrite
-                                ? (emoji) => _react(message, emoji)
-                                : null,
-                            onReply: () => _replyingTo(message),
-                            onEdit:
-                                mine &&
-                                    _chat.canWrite &&
-                                    message.rumor.kind == kChatMessageKind
-                                ? () => showDialog<void>(
-                                    context: context,
-                                    builder: (_) => _EditMessageDialog(
-                                      chat: _chat,
-                                      message: message,
-                                    ),
-                                  )
-                                : null,
-                            onDelete: mine && _chat.canWrite
-                                ? () => _delete(message)
-                                : null,
-                            chat: _chat,
-                            profiles: widget.profiles,
-                          ),
-                      ],
-                    );
-                  },
+                  center: _fromTarget,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        0,
+                        16,
+                        after > 0 ? 12 : 0,
+                      ),
+                      sliver: SliverList.builder(
+                        itemCount: after,
+                        findChildIndexCallback: (key) {
+                          final at = indexOfKey(key);
+                          return at < upTo ? null : at - upTo;
+                        },
+                        itemBuilder: (_, index) => item(upTo + index),
+                      ),
+                    ),
+                    SliverPadding(
+                      key: _fromTarget,
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        12,
+                        16,
+                        after > 0 ? 0 : 12,
+                      ),
+                      sliver: SliverList.builder(
+                        itemCount: upTo,
+                        // an image keeps its state when a message comes
+                        // under it
+                        findChildIndexCallback: (key) {
+                          final at = indexOfKey(key);
+                          return at < 0 || at >= upTo ? null : upTo - 1 - at;
+                        },
+                        itemBuilder: (_, index) => item(upTo - 1 - index),
+                      ),
+                    ),
+                  ],
                 ),
         ),
         if (_error != null)
@@ -1001,6 +1085,9 @@ class _Bubble extends StatelessWidget {
   final bool showSender;
   final bool startsGroup;
   final bool announce;
+
+  /// Whether a search opened the conversation at this message.
+  final bool found;
   final bool loadsImage;
 
   /// Who reacted, by emoji.
@@ -1027,6 +1114,7 @@ class _Bubble extends StatelessWidget {
     required this.showSender,
     required this.startsGroup,
     required this.announce,
+    required this.found,
     required this.loadsImage,
     required this.reactions,
     required this.answered,
@@ -1164,14 +1252,18 @@ class _Bubble extends StatelessWidget {
 
   Widget _bubble(BuildContext context, String answeredWho, String? excerpt) {
     final scheme = Theme.of(context).colorScheme;
-    final foreground = mine ? scheme.onPrimary : scheme.onSurface;
+    final (background, foreground) = found
+        ? (scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        : mine
+        ? (scheme.primary, scheme.onPrimary)
+        : (scheme.surfaceContainer, scheme.onSurface);
     final content = _content(foreground);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 520),
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
         decoration: BoxDecoration(
-          color: mine ? scheme.primary : scheme.surfaceContainer,
+          color: background,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(18),
             topRight: const Radius.circular(18),
