@@ -400,6 +400,13 @@
       "input": {"type": "String"}
     }
   },
+  "notRelayAddresses": "These are not relay addresses: {inputs}.",
+  "@notRelayAddresses": {
+    "description": "The inputs are quoted and separated by commas",
+    "placeholders": {
+      "inputs": {"type": "String"}
+    }
+  },
   "identityNotPublished": "None of your relays took your relay lists. {reasons}. Check the relays and your connection, then try again.",
   "@identityNotPublished": {
     "description": "The reasons are what each relay answered, in English, joined by periods",
@@ -467,11 +474,20 @@
   "copyNsecBackup": "Copy nsec to back it up",
   "replace": "Replace",
   "keepOneRelay": "Keep at least one relay.",
-  "relayAddresses": "Relay addresses",
-  "dataRelaysHelper": "One per line. Data already stored stays on the old relays.",
-  "messageRelaysHelper": "One per line. Messages already received stay on the old relays.",
-  "profileRelaysHelper": "One per line. Your profile and your lists are copied to the relays you add.",
+  "addRelay": "Add a relay",
+  "removeRelay": "Remove {relay}",
+  "@removeRelay": {
+    "description": "Tooltip of the button next to a relay of a list being edited",
+    "placeholders": {
+      "relay": {"type": "String"}
+    }
+  },
+  "relayNotAnswering": "Does not answer",
+  "dataRelaysHelper": "Data already stored stays on the old relays.",
+  "messageRelaysHelper": "The messages you already have stay in iolite. Nothing is copied from the old relays.",
+  "profileRelaysHelper": "Your profile and your lists are copied to the relays you add.",
   "saveRelays": "Save relays",
+  "saveAnyway": "Save anyway",
 
   "report": "Report",
   "accountReported": "Account reported",

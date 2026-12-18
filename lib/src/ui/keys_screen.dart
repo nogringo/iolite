@@ -1,6 +1,7 @@
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +26,9 @@ class KeysScreen extends StatelessWidget {
   const KeysScreen({super.key, required this.session});
 
   Profiles get _profiles => session.services.profiles;
+
+  Future<bool> _answers(RelayUrl relay) async =>
+      (await session.services.relayManager.connectRelay(relay)).connected;
 
   Future<void> _addKey(
     BuildContext context, {
@@ -104,13 +108,14 @@ class KeysScreen extends StatelessWidget {
                     title: l10n.messageRelays,
                     helper: l10n.messageRelaysHelper,
                     initial: chat.identityRelays,
+                    answers: _answers,
                     onSave: chat.publishDmRelays,
                   ),
                 ),
               ],
               if (session.relayList case final editor?) ...[
                 const SizedBox(height: 20),
-                _ProfileRelays(editor: editor),
+                _ProfileRelays(editor: editor, answers: _answers),
               ],
               const SizedBox(height: 28),
               _Heading(
@@ -171,6 +176,7 @@ class KeysScreen extends StatelessWidget {
                   title: l10n.dataRelays,
                   helper: l10n.dataRelaysHelper,
                   initial: session.list.relays,
+                  answers: _answers,
                   onSave: session.setDataRelays,
                 ),
               ),
@@ -462,8 +468,9 @@ class _RelaysSection extends StatelessWidget {
 /// the screen opens: an edit rewrites what they hold.
 class _ProfileRelays extends StatefulWidget {
   final RelayListEditor editor;
+  final Future<bool> Function(RelayUrl relay) answers;
 
-  const _ProfileRelays({required this.editor});
+  const _ProfileRelays({required this.editor, required this.answers});
 
   @override
   State<_ProfileRelays> createState() => _ProfileRelaysState();
@@ -519,6 +526,7 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
               title: l10n.profileRelays,
               helper: l10n.profileRelaysHelper,
               initial: relays,
+              answers: widget.answers,
               onSave: _save,
             ),
       status: _loading
@@ -536,13 +544,18 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
   }
 }
 
-/// Has the user rewrite [initial], and closes once [onSave] took the new
-/// list. What it throws is shown, and the dialog stays open.
+/// Has the user add relays to [initial] and remove some, and closes once
+/// [onSave] took the new list. What it throws is shown, and the dialog stays
+/// open.
+///
+/// A relay the list gains is put to [answers] at once: one that does not
+/// answer says so on its row, and is saved only once the user saw that.
 Future<void> _showRelaysDialog(
   BuildContext context, {
   required String title,
   required String helper,
   required List<String> initial,
+  required Future<bool> Function(RelayUrl relay) answers,
   required Future<void> Function(List<String> relays) onSave,
 }) => showDialog<void>(
   context: context,
@@ -550,6 +563,7 @@ Future<void> _showRelaysDialog(
     title: title,
     helper: helper,
     initial: initial,
+    answers: answers,
     onSave: onSave,
   ),
 );
@@ -558,12 +572,14 @@ class _RelaysDialog extends StatefulWidget {
   final String title;
   final String helper;
   final List<String> initial;
+  final Future<bool> Function(RelayUrl relay) answers;
   final Future<void> Function(List<String> relays) onSave;
 
   const _RelaysDialog({
     required this.title,
     required this.helper,
     required this.initial,
+    required this.answers,
     required this.onSave,
   });
 
@@ -572,91 +588,218 @@ class _RelaysDialog extends StatefulWidget {
 }
 
 class _RelaysDialogState extends State<_RelaysDialog> {
-  late final _controller = TextEditingController(
-    text: widget.initial.join('\n'),
-  );
+  static final _separators = RegExp(r'[\s,]+');
+
+  late final _initial = widget.initial
+      .map(RelayUrl.tryParse)
+      .nonNulls
+      .toSet()
+      .toList();
+  late final _relays = [..._initial];
+  final _typed = TextEditingController();
+
+  /// What was typed that is not a relay address. It stays in the field.
+  var _notRelays = const <String>[];
+
+  /// The relays being asked whether they answer.
+  final _asked = <RelayUrl, Future<void>>{};
+  final _silent = <RelayUrl>{};
   var _busy = false;
-  String? _error;
+  String? _failure;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _typed.dispose();
     super.dispose();
   }
 
+  Future<void> _ask(RelayUrl relay) async {
+    final answers = await widget.answers(relay);
+    _asked.remove(relay);
+    if (!mounted) return;
+    setState(() {
+      if (!answers && _relays.contains(relay)) _silent.add(relay);
+    });
+  }
+
+  /// Moves the addresses in the field to the list, and says whether the field
+  /// held nothing else.
+  bool _addTyped() {
+    final added = <RelayUrl>[];
+    final notRelays = <String>[];
+    for (final input in _typed.text.split(_separators)) {
+      if (input.isEmpty) continue;
+      final relay = RelayUrl.fromUserInput(input);
+      relay == null ? notRelays.add(input) : added.add(relay);
+    }
+    final rest = notRelays.join(' ');
+    setState(() {
+      for (final relay in added) {
+        if (_relays.contains(relay)) continue;
+        _relays.add(relay);
+        if (!_initial.contains(relay)) _asked[relay] ??= _ask(relay);
+      }
+      _notRelays = notRelays;
+      _typed.value = TextEditingValue(
+        text: rest,
+        selection: TextSelection.collapsed(offset: rest.length),
+      );
+    });
+    return notRelays.isEmpty;
+  }
+
+  void _onTyped(String text) {
+    // a pasted list, or Enter where it breaks the line
+    if (text.contains('\n')) {
+      _addTyped();
+    } else {
+      setState(() => _notRelays = const []);
+    }
+  }
+
+  void _remove(RelayUrl relay) => setState(() {
+    _relays.remove(relay);
+    _silent.remove(relay);
+  });
+
   Future<void> _save() async {
     final l10n = context.l10n;
-    final relays = <String>[];
-    for (final line in _controller.text.split('\n')) {
-      final url = line.trim();
-      if (url.isEmpty) continue;
-      final uri = Uri.tryParse(url);
-      if (uri == null ||
-          !{'wss', 'ws'}.contains(uri.scheme) ||
-          uri.host.isEmpty) {
-        setState(() => _error = l10n.notARelayAddress(url));
-        return;
-      }
-      relays.add(url);
-    }
-    if (relays.isEmpty) {
-      setState(() => _error = l10n.keepOneRelay);
-      return;
-    }
+    // what was typed and not added yet is meant to be saved too
+    if (!_addTyped() || _relays.isEmpty) return;
+    final seen = {..._silent};
     setState(() {
       _busy = true;
-      _error = null;
+      _failure = null;
     });
     try {
-      await widget.onSave(relays);
+      await Future.wait(_asked.values);
+      if (!mounted) return;
+      if (_silent.any((relay) => !seen.contains(relay))) {
+        setState(() => _busy = false);
+        return;
+      }
+      await widget.onSave(_relays);
       if (mounted) Navigator.of(context).pop();
     } on Exception catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = l10n.notSaved('$e');
+        _failure = l10n.notSaved('$e');
       });
     }
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _controller,
-            enabled: !_busy,
-            minLines: 3,
-            maxLines: 8,
-            decoration: InputDecoration(
-              labelText: context.l10n.relayAddresses,
-              alignLabelWithHint: true,
-              helperText: widget.helper,
-              helperMaxLines: 3,
-              errorText: _error,
-              errorMaxLines: 4,
-            ),
-          ),
-          if (_busy) ...[
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final typed = _typed.text.trim().isNotEmpty;
+    final changed = typed || !listEquals(_relays, _initial);
+    return AlertDialog(
+      title: Text(widget.title),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(widget.helper),
+            const SizedBox(height: 8),
+            if (_relays.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  _initial.isEmpty ? l10n.giveOneRelay : l10n.keepOneRelay,
+                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            for (final relay in _relays)
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(relay),
+                        if (_silent.contains(relay))
+                          DefaultTextStyle.merge(
+                            style: theme.textTheme.bodySmall,
+                            child: ErrorText(l10n.relayNotAnswering),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (_asked.containsKey(relay))
+                    SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        semanticsLabel: l10n.working,
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: l10n.removeRelay(relay),
+                    icon: const Icon(Icons.close),
+                    onPressed: _busy ? null : () => _remove(relay),
+                  ),
+                ],
+              ),
             const SizedBox(height: 12),
-            LinearProgressIndicator(semanticsLabel: context.l10n.working),
+            TextField(
+              controller: _typed,
+              enabled: !_busy,
+              // not one line, which would glue the lines of a pasted list
+              minLines: 1,
+              maxLines: 4,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: _onTyped,
+              // in place of the default, which would leave the field
+              onEditingComplete: _addTyped,
+              decoration: InputDecoration(
+                labelText: l10n.addRelay,
+                hintText: 'wss://',
+                errorMaxLines: 3,
+                errorText: switch (_notRelays) {
+                  [] => null,
+                  [final input] => l10n.notARelayAddress(input),
+                  _ => l10n.notRelayAddresses(
+                    _notRelays.map((input) => '"$input"').join(', '),
+                  ),
+                },
+                suffixIcon: IconButton(
+                  tooltip: l10n.addRelay,
+                  icon: const Icon(Icons.add),
+                  onPressed: _busy ? null : _addTyped,
+                ),
+              ),
+            ),
+            if (_failure case final failure?) ...[
+              const SizedBox(height: 12),
+              ErrorText(failure),
+            ],
+            if (_busy) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(semanticsLabel: l10n.working),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: _busy ? null : () => Navigator.of(context).pop(),
-        child: Text(context.l10n.cancel),
-      ),
-      FilledButton(
-        onPressed: _busy ? null : _save,
-        child: Text(context.l10n.saveRelays),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _busy || !changed || (_relays.isEmpty && !typed)
+              ? null
+              : _save,
+          child: Text(_silent.isEmpty ? l10n.saveRelays : l10n.saveAnyway),
+        ),
+      ],
+    );
+  }
 }
