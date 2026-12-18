@@ -206,6 +206,98 @@ class _GroupNameDialogState extends State<GroupNameDialog> {
   }
 }
 
+/// Gives a message the user sent another text.
+class _EditMessageDialog extends StatefulWidget {
+  final ChatService chat;
+  final ChatMessage message;
+
+  const _EditMessageDialog({required this.chat, required this.message});
+
+  @override
+  State<_EditMessageDialog> createState() => _EditMessageDialogState();
+}
+
+class _EditMessageDialogState extends State<_EditMessageDialog> {
+  late final _text = TextEditingController(text: widget.message.content);
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final text = _text.text.trim();
+    if (_sending || text.isEmpty) return;
+    final l10n = context.l10n;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await widget.chat.editMessage(widget.message, text);
+    } on Exception catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _error = l10n.notSent('$e');
+      });
+      return;
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.editMessage),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter): _submit,
+              },
+              child: TextField(
+                controller: _text,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 6,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: l10n.messageHint,
+                  helperText: l10n.editMessageHelper,
+                  helperMaxLines: 3,
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              ErrorText(_error!),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _sending ? null : _submit,
+          child: Text(l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
 class ChatView extends StatefulWidget {
   final ChatService chat;
   final Profiles profiles;
@@ -344,6 +436,34 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  Future<void> _delete(ChatMessage message) async {
+    final l10n = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.deleteMessageTitle),
+        content: SizedBox(width: 420, child: Text(l10n.deleteMessageBody)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _error = null);
+    try {
+      await _chat.deleteMessage(message);
+    } on Exception catch (e) {
+      if (mounted) setState(() => _error = l10n.notDeleted('$e'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -474,6 +594,21 @@ class _ChatViewState extends State<ChatView> {
                             startsGroup: previous?.sender != message.sender,
                             announce: announce,
                             loadsImage: mine || answered,
+                            onEdit:
+                                mine &&
+                                    _chat.canWrite &&
+                                    message.rumor.kind == kChatMessageKind
+                                ? () => showDialog<void>(
+                                    context: context,
+                                    builder: (_) => _EditMessageDialog(
+                                      chat: _chat,
+                                      message: message,
+                                    ),
+                                  )
+                                : null,
+                            onDelete: mine && _chat.canWrite
+                                ? () => _delete(message)
+                                : null,
                             chat: _chat,
                             profiles: widget.profiles,
                           ),
@@ -671,6 +806,9 @@ class _Bubble extends StatelessWidget {
   final bool startsGroup;
   final bool announce;
   final bool loadsImage;
+
+  /// Null for a message the user cannot give another text, or take back.
+  final VoidCallback? onEdit, onDelete;
   final ChatService chat;
   final Profiles profiles;
 
@@ -681,14 +819,72 @@ class _Bubble extends StatelessWidget {
     required this.startsGroup,
     required this.announce,
     required this.loadsImage,
+    required this.onEdit,
+    required this.onDelete,
     required this.chat,
     required this.profiles,
   });
 
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: startsGroup ? 10 : 2),
+      child: Column(
+        crossAxisAlignment: mine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          if (showSender)
+            Padding(
+              padding: const EdgeInsets.only(left: 12, bottom: 2),
+              child: ExcludeSemantics(
+                child: ProfileName(
+                  profiles: profiles,
+                  pubkey: message.sender,
+                  style: theme.textTheme.labelMedium,
+                ),
+              ),
+            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (onDelete case final onDelete?)
+                PopupMenuButton<VoidCallback>(
+                  tooltip: context.l10n.messageActions,
+                  icon: Icon(
+                    Icons.more_horiz,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  // as tall as a bubble of one line
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onSelected: (action) => action(),
+                  itemBuilder: (_) => [
+                    if (onEdit != null)
+                      PopupMenuItem(
+                        value: onEdit,
+                        child: Text(context.l10n.edit),
+                      ),
+                    PopupMenuItem(
+                      value: onDelete,
+                      child: Text(context.l10n.delete),
+                    ),
+                  ],
+                ),
+              Flexible(child: _described(context)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Alignment and color say who wrote a message: a screen reader needs it
   /// in words.
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
+  Widget _described(BuildContext context) => FutureBuilder(
     future: profiles.of(message.sender),
     builder: (context, snapshot) {
       final who = mine
@@ -716,85 +912,60 @@ class _Bubble extends StatelessWidget {
   Widget _bubble(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final foreground = mine ? scheme.onPrimary : scheme.onSurface;
-    return Padding(
-      padding: EdgeInsets.only(top: startsGroup ? 10 : 2),
-      child: Column(
-        crossAxisAlignment: mine
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          if (showSender)
-            Padding(
-              padding: const EdgeInsets.only(left: 12, bottom: 2),
-              child: ExcludeSemantics(
-                child: ProfileName(
-                  profiles: profiles,
-                  pubkey: message.sender,
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
+        decoration: BoxDecoration(
+          color: mine ? scheme.primary : scheme.surfaceContainer,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
+            bottomLeft: Radius.circular(mine ? 18 : 4),
+            bottomRight: Radius.circular(mine ? 4 : 18),
+          ),
+        ),
+        child: Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 10,
+          children: [
+            if (message.file == null)
+              SelectableText(
+                message.content,
+                style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
+              )
+            else
+              FileContent(
+                chat: chat,
+                message: message,
+                foreground: foreground,
+                loadsImage: loadsImage,
               ),
-            ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
-              decoration: BoxDecoration(
-                color: mine ? scheme.primary : scheme.surfaceContainer,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(mine ? 18 : 4),
-                  bottomRight: Radius.circular(mine ? 4 : 18),
-                ),
-              ),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                spacing: 10,
+            ExcludeSemantics(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (message.file == null)
-                    SelectableText(
-                      message.content,
-                      style: TextStyle(
-                        color: foreground,
-                        fontSize: 15,
-                        height: 1.4,
-                      ),
-                    )
-                  else
-                    FileContent(
-                      chat: chat,
-                      message: message,
-                      foreground: foreground,
-                      loadsImage: loadsImage,
+                  if (message.expiresAt != null) ...[
+                    Icon(
+                      Icons.timer_outlined,
+                      size: 12,
+                      color: foreground.withValues(alpha: 0.8),
                     ),
-                  ExcludeSemantics(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (message.expiresAt != null) ...[
-                          Icon(
-                            Icons.timer_outlined,
-                            size: 12,
-                            color: foreground.withValues(alpha: 0.8),
-                          ),
-                          const SizedBox(width: 3),
-                        ],
-                        Text(
-                          formatTime(message.createdAt),
-                          style: TextStyle(
-                            color: foreground.withValues(alpha: 0.8),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(width: 3),
+                  ],
+                  Text(
+                    formatTime(message.createdAt),
+                    style: TextStyle(
+                      color: foreground.withValues(alpha: 0.8),
+                      fontSize: 11,
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

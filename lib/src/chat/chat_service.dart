@@ -65,8 +65,15 @@ class ChatService extends ChangeNotifier {
   List<RelayUrl> _identityRelays = [];
 
   final _conversations = <String, Conversation>{};
-  final _messageIds = <String>{};
+  final _messages = <String, ChatMessage>{};
   final _expiring = <String, ChatMessage>{};
+
+  /// The wrap that holds the copy of a sent message under each data key, by
+  /// rumor id.
+  final _copies = <String, Map<String, String>>{};
+
+  /// The messages taken back, each as [deletionOf] names it.
+  final _deleted = <String>{};
   final _knownWraps = <String>{};
   final _state = <String, StateEntry>{};
   final _dirtyState = <String>{};
@@ -221,20 +228,25 @@ class ChatService extends ChangeNotifier {
   Future<void> start() async {
     _knownWraps.addAll(await store.knownWraps());
     _state.addAll(await store.state());
+    _copies.addAll(await store.copies());
+    _deleted.addAll(await store.deletions());
     final expirations = await store.expirations();
-    final expired = <ChatMessage>[];
+    final gone = <ChatMessage>[];
     for (final rumor in await store.messages()) {
       final expiresAt = expirations[rumor.id];
       final message = ChatMessage.fromRumor(rumor, expiresAt: expiresAt);
-      if (_isPast(expiresAt)) {
-        expired.add(message);
+      if (_isPast(expiresAt) || _isDeleted(rumor)) {
+        gone.add(message);
       } else {
         _addMessage(message);
       }
     }
-    if (expired.isNotEmpty) {
-      await store.deleteMessages(expired.map((message) => message.id));
-      unawaited(_deleteFiles(expired));
+    if (gone.isNotEmpty) {
+      for (final message in gone) {
+        _copies.remove(message.id);
+      }
+      await store.deleteMessages(gone.map((message) => message.id));
+      unawaited(_deleteFiles(gone));
     }
     _scheduleExpiry();
     _changed();
@@ -360,8 +372,13 @@ class ChatService extends ChangeNotifier {
       customSigner: identity,
     );
     if (!opened.isPubkeyMatch) return;
-    if (!_messageKinds.contains(opened.rumor.kind)) return;
-    await _keepMessage(opened.rumor, expiresAt: _expirationOf(opened));
+    final rumor = opened.rumor;
+    switch (rumor.kind) {
+      case kChatMessageKind || kFileMessageKind:
+        await _keepMessage(rumor, expiresAt: _expirationOf(opened));
+      case kDeletionKind:
+        await _applyDeletion(rumor);
+    }
   }
 
   /// Something the user wrote for themselves. The seal must be signed by one
@@ -375,7 +392,13 @@ class ChatService extends ChangeNotifier {
     final rumor = opened.rumor;
     switch (rumor.kind) {
       case kChatMessageKind || kFileMessageKind when rumor.pubkey == me:
-        await _keepMessage(rumor, expiresAt: _expirationOf(opened));
+        await _keepMessage(
+          rumor,
+          expiresAt: _expirationOf(opened),
+          copies: {signer.publicKey: wrap.id},
+        );
+      case kDeletionKind when rumor.pubkey == me:
+        await _applyDeletion(rumor);
       case kAppStateKind when opened.isPubkeyMatch:
         final d = rumor.tags
             .where((tag) => tag.length > 1 && tag[0] == 'd')
@@ -395,23 +418,40 @@ class ChatService extends ChangeNotifier {
     return expirations.isEmpty ? null : expirations.reduce(min);
   }
 
-  static const _messageKinds = {kChatMessageKind, kFileMessageKind};
-
   static bool _isPast(int? expiresAt) =>
       expiresAt != null && expiresAt <= _now();
 
-  Future<void> _keepMessage(Nip01Event rumor, {int? expiresAt}) async {
+  bool _isDeleted(Nip01Event rumor) =>
+      _deleted.contains(deletionOf(rumor.id, rumor.pubkey));
+
+  /// [copies] names the wrap that holds [rumor] under a data key. The copy
+  /// of a message that was taken back leaves its relays.
+  Future<void> _keepMessage(
+    Nip01Event rumor, {
+    int? expiresAt,
+    Map<String, String> copies = const {},
+  }) async {
     if (_isPast(expiresAt)) return;
+    if (_isDeleted(rumor)) return copies.forEach(_deleteLater);
     final message = ChatMessage.fromRumor(rumor, expiresAt: expiresAt);
     if (!message.participants.contains(me)) return;
-    if (!_addMessage(message)) return;
+    final added = _addMessage(message);
+    await _keepCopies(rumor.id, copies);
+    if (!added) return;
     await store.putMessage(rumor, expiresAt: expiresAt);
     _scheduleExpiry();
     _changed();
   }
 
+  Future<void> _keepCopies(String id, Map<String, String> copies) async {
+    if (copies.isEmpty) return;
+    final known = _copies.putIfAbsent(id, () => {})..addAll(copies);
+    await store.putCopies(id, known);
+  }
+
   bool _addMessage(ChatMessage message) {
-    if (!_messageIds.add(message.id)) return false;
+    if (_messages.containsKey(message.id)) return false;
+    _messages[message.id] = message;
     _conversations
         .putIfAbsent(
           message.conversationId,
@@ -437,17 +477,50 @@ class ChatService extends ChangeNotifier {
       for (final message in _expiring.values)
         if (_isPast(message.expiresAt)) message,
     ];
-    for (final message in expired) {
+    await _drop(expired);
+  }
+
+  /// Takes [messages] off the screen and out of the local store, with the
+  /// files of those the user sent.
+  Future<void> _drop(List<ChatMessage> messages) async {
+    for (final message in messages) {
       _expiring.remove(message.id);
-      _messageIds.remove(message.id);
+      _messages.remove(message.id);
+      _copies.remove(message.id);
       _conversations[message.conversationId]?.messages.remove(message);
       _filesInMemory -= _files.remove(message.id)?.length ?? 0;
     }
     _scheduleExpiry();
-    if (expired.isEmpty) return;
+    if (messages.isEmpty) return;
     _changed();
-    await store.deleteMessages(expired.map((message) => message.id));
-    await _deleteFiles(expired);
+    await store.deleteMessages(messages.map((message) => message.id));
+    await _deleteFiles(messages);
+  }
+
+  /// NIP-17: a kind 5 that came in a wrap takes back the messages its `e`
+  /// tags name. It is kept for a message that comes after it. NIP-59: the
+  /// data keys delete the wraps of their copies.
+  Future<void> _applyDeletion(Nip01Event deletion) async {
+    final author = deletion.pubkey;
+    final ids = {
+      for (final tag in deletion.tags)
+        if (tag.length > 1 && tag[0] == 'e') tag[1],
+    };
+    final fresh = [
+      for (final id in ids)
+        if (_deleted.add(deletionOf(id, author))) deletionOf(id, author),
+    ];
+    if (fresh.isEmpty) return;
+    await store.markDeleted(fresh);
+    final taken = [
+      for (final id in ids)
+        if (_messages[id] case final message? when message.sender == author)
+          message,
+    ];
+    for (final message in taken) {
+      _copies[message.id]?.forEach(_deleteLater);
+    }
+    await _drop(taken);
   }
 
   /// The latest `created_at` wins. Gift wraps are not replaceable, so the
@@ -487,12 +560,67 @@ class ChatService extends ChangeNotifier {
     await send(conversation.othersThan(me), '', subject: cleaned);
   }
 
+  /// Takes [message] back from everyone it was sent to, with a kind 5 that
+  /// names it, wrapped like a message. A client that does not follow NIP-17
+  /// there keeps the message. One identity signature per recipient.
+  Future<void> deleteMessage(ChatMessage message) async {
+    if (message.sender != me) {
+      throw ArgumentError.value(message.id, 'message', 'Sent by someone else');
+    }
+    // the timer drops it
+    if (_isPast(message.expiresAt)) return;
+    final deletion = _deletionOf(message);
+    await _publishRumor(deletion, message.participants, message.expiresAt);
+    await _applyDeletion(deletion);
+  }
+
+  Nip01Event _deletionOf(ChatMessage message) => _rumorFor(
+    message.participants,
+    kind: kDeletionKind,
+    tags: [
+      ['e', message.id],
+      ['k', '${message.rumor.kind}'],
+    ],
+  );
+
+  /// Gives [message] another text for everyone it was sent to. NIP-17: the
+  /// message is deleted and one with the same `created_at` takes its place,
+  /// with the time it had left. A client that does not follow the deletion
+  /// shows both. Two identity signatures per recipient.
+  Future<void> editMessage(ChatMessage message, String content) async {
+    if (message.sender != me || message.rumor.kind != kChatMessageKind) {
+      throw ArgumentError.value(
+        message.id,
+        'message',
+        'Not a text of the user',
+      );
+    }
+    if (content == message.content || _isPast(message.expiresAt)) return;
+    final others = message.participants;
+    final expiresAt = message.expiresAt;
+    final rumor = Nip01Event(
+      pubkey: me,
+      kind: kChatMessageKind,
+      tags: message.rumor.tags,
+      content: content,
+      createdAt: message.createdAt,
+    );
+    final deletion = _deletionOf(message);
+    // both wrapped first: a signer that refuses midway leaves the message as
+    // it was
+    final replaced = await _wrapRumor(rumor, others, expiresAt);
+    final deleted = await _wrapRumor(deletion, others, expiresAt);
+    await _publishWraps([...replaced.wraps, ...deleted.wraps]);
+    await _keepMessage(rumor, expiresAt: expiresAt, copies: replaced.copies);
+    await _applyDeletion(deletion);
+  }
+
   /// Sends [content] to [others]. The identity seals one copy per recipient,
   /// and each data key seals the user's own copy. With a timer on the
   /// conversation every copy expires, unless the message only names a group:
   /// its name would go with it.
   Future<void> send(Set<String> others, String content, {String? subject}) =>
-      _sendRumor(
+      _sendMessage(
         others,
         kind: kChatMessageKind,
         content: content,
@@ -569,7 +697,7 @@ class ChatService extends ChangeNotifier {
       height: height,
       size: encrypted.length,
     );
-    final rumor = await _sendRumor(
+    final rumor = await _sendMessage(
       others,
       kind: kFileMessageKind,
       content: file.url,
@@ -628,7 +756,7 @@ class ChatService extends ChangeNotifier {
     } catch (_) {
       throw const ChatFileException(ChatFileProblem.damaged);
     }
-    if (_messageIds.contains(message.id)) _keepFile(message.id, bytes);
+    if (_messages.containsKey(message.id)) _keepFile(message.id, bytes);
     return bytes;
   }
 
@@ -703,22 +831,31 @@ class ChatService extends ChangeNotifier {
     }
   }
 
-  /// Wraps a rumor of the identity for each of [others] and for each data
-  /// key, and keeps it. Unless it [stays], it expires with the timer of the
-  /// conversation.
-  Future<Nip01Event> _sendRumor(
+  /// Sends a message of the identity to [others] and keeps it. Unless it
+  /// [stays], it expires with the timer of the conversation.
+  Future<Nip01Event> _sendMessage(
     Set<String> others, {
     required int kind,
     required String content,
     List<List<String>> tags = const [],
     bool stays = false,
   }) async {
-    final keys = writableKeys;
-    if (keys.isEmpty) {
-      throw StateError('No data key of the dm scope is reachable here');
-    }
+    final rumor = _rumorFor(others, kind: kind, content: content, tags: tags);
+    final timer = stays ? 0 : disappearAfter(conversationIdOf({me, ...others}));
+    final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
+    final copies = await _publishRumor(rumor, others, expiresAt);
+    await _keepMessage(rumor, expiresAt: expiresAt, copies: copies);
+    return rumor;
+  }
+
+  Nip01Event _rumorFor(
+    Set<String> others, {
+    required int kind,
+    String content = '',
+    List<List<String>> tags = const [],
+  }) {
     final recipients = others.difference({me});
-    final rumor = Nip01Event(
+    return Nip01Event(
       pubkey: me,
       kind: kind,
       tags: [
@@ -728,24 +865,51 @@ class ChatService extends ChangeNotifier {
       ],
       content: content,
     );
-    final timer = stays ? 0 : disappearAfter(conversationIdOf({me, ...others}));
-    final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
+  }
 
+  /// Sends [rumor] to each of [others] and to each data key. Gives the wrap
+  /// that holds it under each data key.
+  Future<Map<String, String>> _publishRumor(
+    Nip01Event rumor,
+    Set<String> others,
+    int? expiresAt,
+  ) async {
+    final (:wraps, :copies) = await _wrapRumor(rumor, others, expiresAt);
+    await _publishWraps(wraps);
+    return copies;
+  }
+
+  /// [rumor] wrapped for each of [others] and for each data key, with the
+  /// wrap that holds it under each data key.
+  Future<({List<(Nip01Event, UrlSet)> wraps, Map<String, String> copies})>
+  _wrapRumor(Nip01Event rumor, Set<String> others, int? expiresAt) async {
+    final keys = writableKeys;
+    if (keys.isEmpty) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
     final wraps = <(Nip01Event, UrlSet)>[
-      for (final recipient in recipients)
+      for (final recipient in others.difference({me}))
         (
           await _wrap(rumor, recipient, identity, expiresAt),
           UrlSet.dm(recipient),
         ),
-      ...await _wrapForDataKeys(rumor, keys, expiresAt),
     ];
+    final dataRelaySet = UrlSet.explicit(dataRelays);
+    final copies = <String, String>{};
+    for (final key in keys) {
+      final wrap = await _wrap(rumor, key.publicKey, key, expiresAt);
+      copies[key.publicKey] = wrap.id;
+      wraps.add((wrap, dataRelaySet));
+    }
+    return (wraps: wraps, copies: copies);
+  }
+
+  Future<void> _publishWraps(List<(Nip01Event, UrlSet)> wraps) async {
     for (final (wrap, relaySet) in wraps) {
       _knownWraps.add(wrap.id);
       await store.markWrap(wrap.id);
       await queue.publish(wrap, relaySet: relaySet, account: me);
     }
-    await _keepMessage(rumor, expiresAt: expiresAt);
-    return rumor;
   }
 
   /// [rumor] sealed by [signer] and wrapped for [recipient]. NIP-17: one that
@@ -797,18 +961,6 @@ class ChatService extends ChangeNotifier {
   static int _upToTwoDaysBefore(int createdAt) =>
       createdAt - _random.nextInt(2 * 24 * 60 * 60) - 1;
 
-  Future<List<(Nip01Event, UrlSet)>> _wrapForDataKeys(
-    Nip01Event rumor,
-    List<NostrSigner> keys,
-    int? expiresAt,
-  ) async {
-    final relaySet = UrlSet.explicit(dataRelays);
-    return [
-      for (final key in keys)
-        (await _wrap(rumor, key.publicKey, key, expiresAt), relaySet),
-    ];
-  }
-
   /// Wraps for [key] everything the user wrote for themselves: the copy of
   /// each message they sent and the current state. Used by a rotation.
   Future<void> copyTo(NostrSigner key) async {
@@ -828,7 +980,10 @@ class ChatService extends ChangeNotifier {
 
     for (final message in own) {
       if (_isPast(message.expiresAt)) continue;
-      await publish(message.rumor, expiresAt: message.expiresAt);
+      final wrapId = await publish(message.rumor, expiresAt: message.expiresAt);
+      if (_messages.containsKey(message.id)) {
+        await _keepCopies(message.id, {key.publicKey: wrapId});
+      }
     }
     for (final MapEntry(key: d, value: entry) in _state.entries.toList()) {
       if (entry.wraps.containsKey(key.publicKey)) continue;

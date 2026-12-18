@@ -136,6 +136,27 @@
     }
   },
   "noMessages": "No messages yet.",
+  "messageActions": "Message actions",
+  "@messageActions": {
+    "description": "Tooltip of the menu next to a message the user sent"
+  },
+  "editMessage": "Edit message",
+  "editMessageHelper": "The others see the new text in its place. An app that ignores the request shows both.",
+  "@editMessageHelper": {
+    "description": "Under the field of the dialog that edits a message the user sent"
+  },
+  "delete": "Delete",
+  "deleteMessageTitle": "Delete this message?",
+  "deleteMessageBody": "It leaves this device and your other ones, and the others are asked to remove it. An app that ignores the request keeps it.",
+  "@deleteMessageBody": {
+    "description": "Body of the dialog that confirms the deletion of a message the user sent"
+  },
+  "notDeleted": "Not deleted: {error}",
+  "@notDeleted": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "everyMemberBlocked": "You blocked every member of this conversation.",
   "accountBlocked": "You blocked this account.",
   "unblock": "Unblock",

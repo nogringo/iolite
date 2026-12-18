@@ -11,6 +11,7 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Data | Key | Why |
 |------|-----|-----|
 | Message to a recipient (seal, kind 13) | identity | The recipient must know who wrote it |
+| Deletion of a sent message, to a recipient (seal, kind 13) | identity | The recipient must know its author asks |
 | Incoming messages (kind 1059 p-tagged to the identity) | identity | The sender chose that key |
 | DM relay list (kind 10050) | identity | Senders read it |
 | Data key list | identity | Only the identity may announce or rotate data keys |
@@ -22,7 +23,7 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for four things only: sealing an outgoing message, opening an incoming one, publishing a list (data keys, DM relays), and signing a report.
+The identity is asked for four things only: sealing an outgoing message or the request that takes it back, opening an incoming one, publishing a list (data keys, DM relays), and signing a report.
 
 ## The data key list
 
@@ -105,6 +106,18 @@ State is a kind 30078 rumor (NIP-78), with the data key as `pubkey` and a `d` ta
 `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
 
 For one `d` tag, the rumor with the latest `created_at` wins. Gift wraps are not replaceable, so after a successful write the client deletes the wraps of the older versions with a kind 5 signed by the data key that targets their wrap ids. NIP-59 asks relays to honor it because the p tag matches the signer.
+
+### Deleting and editing a message
+
+The user takes back a message they sent, as NIP-17 describes: a kind 5 rumor with the identity as `pubkey`, an `e` tag with the id of the rumor to delete, a `k` tag with its kind and the `p` tags of the conversation. It is wrapped like a message, once per recipient by the identity and once per active `dm` key, so the other devices of the user follow it with a data key alone. When the message had an expiration, the wraps of the deletion carry the same one.
+
+A client that receives it removes the message, on one condition: the kind 5 has the `pubkey` of the message it names, which the seal proves. Anyone in a conversation can name any id, so iolite keeps a deletion as the pair of the id and of its author. That pair stays on the device. It holds back a message that comes after its deletion, which happens on a device that reads its relays for the first time, and the deletion of someone else leaves a message alone.
+
+The relays are tidied by the data keys. iolite keeps, for each message the user sent, the id of the wrap that holds its copy under each data key. On a deletion each of those keys signs a kind 5 that targets its wrap id, as for state: NIP-59 asks relays to honor it because the p tag matches the signer. A copy that reaches a device after its deletion is deleted the same way. The file of a deleted message leaves its Blossom servers as it does when a message disappears.
+
+Deleting costs the identity what sending cost: one encryption and one signature per recipient. Nothing is asked of it on the way in beyond opening the wrap.
+
+NIP-17 has no event for an edit: the message is deleted and another one takes its place. The user edits a text they sent (kind 14) that way. The new rumor has the tags and the `created_at` of the old one, so it holds the same place in the conversation and keeps the name it gave a group, and another id since its content differs. Its wraps carry the expiration the old ones had: an edit does not give a message more time. The wraps of the new message and of the deletion are all made before any is published, so a signer that refuses midway leaves the message as it was. Nothing marks a message as edited, on either side, and a client that does not follow the deletion shows both texts. An edit costs the identity two encryptions and two signatures per recipient.
 
 ### Disappearing messages
 
@@ -208,7 +221,8 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 
 - **Divergence between keys.** Copies under several keys are merged, but two keys that disagree raise no warning and no majority vote.
 - **Expired wraps on relays without NIP-40.** A wrap that expired stays on a relay that does not support NIP-40. The data keys could delete their own with a kind 5, as they do for state. Nothing does yet.
-- **Reactions.** Only kinds 14 and 15 are read and written.
+- **Reactions.** Only kinds 14 and 15 are read and written, and the kind 5 that takes one of them back.
+- **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A copy sent before iolite kept the ids of its wraps stays on the data relays, hidden by the deletion. A client that does not read the wrapped kind 5 keeps the message.
 - **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. An upload that fails is not retried, there is no queue for it. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A photo goes out with its metadata, the place it was taken included.
 - **Paging.** Each launch asks the relays for every wrap again, and skips the ones it already opened. There is no `since` and no paging for a long history.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

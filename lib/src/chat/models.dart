@@ -6,6 +6,7 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 
 const kChatMessageKind = 14;
 const kFileMessageKind = 15;
+const kDeletionKind = 5;
 
 /// A file is encrypted and uploaded from memory, whole.
 const kMaxFileBytes = 25 * 1000 * 1000;
@@ -28,6 +29,10 @@ String conversationIdOf(Iterable<String> participants) {
   final sorted = participants.toSet().toList()..sort();
   return sha256.convert(utf8.encode(sorted.join())).toString();
 }
+
+/// How the deletion of the message [id] by [author] is kept. Only the author
+/// of a message takes it back, and anyone can name an id.
+String deletionOf(String id, String author) => '$id:$author';
 
 /// A group name on one line, as it is sent and shown.
 String cleanSubject(String subject) =>

@@ -18,6 +18,8 @@ abstract interface class LocalStore {
 abstract final class Tables {
   static const messages = 'messages';
   static const expirations = 'expirations';
+  static const copies = 'copies';
+  static const deletions = 'deletions';
   static const wraps = 'wraps';
   static const state = 'state';
   static const dataKeyList = 'data_key_list';
@@ -27,6 +29,8 @@ abstract final class Tables {
   static const all = [
     messages,
     expirations,
+    copies,
+    deletions,
     wraps,
     state,
     dataKeyList,

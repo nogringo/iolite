@@ -6,7 +6,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 
 ## What the identity is asked
 
-- One encryption and one signature per recipient of a message.
+- One encryption and one signature per recipient of a message, as much again to take it back, and twice as much to edit it.
 - Two decryptions per incoming message, once per device.
 - One encryption and one signature when the data key list or the DM relay list changes.
 - One signature per report of an account (NIP-56), which is public.

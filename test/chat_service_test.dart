@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -145,9 +146,9 @@ Future<List<Nip01Event>> _relayLists(MockRelay relay, NostrSigner user) async =>
       ),
     ];
 
-Future<void> _until(bool Function() condition) async {
+Future<void> _until(FutureOr<bool> Function() condition) async {
   final waited = Stopwatch()..start();
-  while (!condition()) {
+  while (!await condition()) {
     if (waited.elapsed > const Duration(seconds: 15)) {
       fail('condition not met after 15 seconds');
     }
@@ -598,6 +599,264 @@ void main() {
     );
   });
 
+  Future<Nip01Event> wrapFrom(
+    NostrSigner sender,
+    String recipient, {
+    required int kind,
+    required List<List<String>> tags,
+  }) =>
+      GiftWrap(
+        signer: () => sender,
+        eventVerifier: Bip340EventVerifier(),
+        signerFactory: _factory,
+      ).toGiftWrap(
+        rumor: Nip01Event(
+          pubkey: sender.publicKey,
+          kind: kind,
+          tags: tags,
+          content: '',
+        ),
+        recipientPubkey: recipient,
+      );
+
+  List<String> contentsOf(_Device device) => [
+    for (final conversation in device.chat.conversations)
+      for (final message in conversation.messages) message.content,
+  ];
+
+  // two messages of the same second are not in the order they were sent
+  ChatMessage named(Conversation conversation, String content) =>
+      conversation.messages.singleWhere((m) => m.content == content);
+
+  test('a deleted message leaves both sides and the data relays', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    await a.chat.send({bob.publicKey}, 'stays');
+    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 1);
+    final kept = _wrapsFor(relay, aliceData.publicKey).single.id;
+    await a.chat.send({bob.publicKey}, 'oops');
+    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 2);
+    final copy = _wrapsFor(
+      relay,
+      aliceData.publicKey,
+    ).firstWhere((wrap) => wrap.id != kept).id;
+    await _until(() => contentsOf(b).length == 2);
+
+    await a.chat.deleteMessage(named(conversation, 'oops'));
+    expect(contentsOf(a), ['stays']);
+    await _until(() => contentsOf(b).length == 1);
+    expect(contentsOf(b), ['stays']);
+    expect(await a.chat.store.messages(), hasLength(1));
+    expect((await a.chat.store.copies()).values.single, {
+      aliceData.publicKey: kept,
+    });
+
+    // NIP-17: the request is one more wrap, to the other and to the data key
+    await _until(() => _wrapsFor(relay, bob.publicKey).length == 3);
+    expect(_wrapsFor(relay, alice.publicKey), isEmpty);
+    // NIP-59: the data key takes its copy of the message off the relay
+    await _until(() {
+      final ids = _wrapsFor(relay, aliceData.publicKey).map((wrap) => wrap.id);
+      return ids.length == 2 && !ids.contains(copy);
+    });
+    final deletions = relay.matchingEvents(
+      Filter(kinds: [5], authors: [aliceData.publicKey]),
+    );
+    expect(deletions.single.tags, contains(equals(['e', copy])));
+    await _until(() async => (await b.chat.store.messages()).length == 1);
+  });
+
+  test('a device that opens later does not show a deleted message', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    await a.chat.send({bob.publicKey}, 'stays');
+    await a.chat.send({bob.publicKey}, 'oops');
+    await a.chat.deleteMessage(named(conversation, 'oops'));
+    await _until(
+      () =>
+          _wrapsFor(relay, bob.publicKey).length == 3 &&
+          _wrapsFor(relay, aliceData.publicKey).length == 3,
+    );
+
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final other = await open(
+      identity: _factory.readOnly(alice.publicKey),
+      dataKeys: [_factory.create((aliceData as Bip340Signer).privateKey!)],
+    );
+    await _until(
+      () => contentsOf(b).isNotEmpty && contentsOf(other).isNotEmpty,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(contentsOf(b), ['stays']);
+    expect(contentsOf(other), ['stays']);
+  });
+
+  test('a message deleted while the app was closed is gone', () async {
+    final store = SqliteLocalStore.inMemory();
+    addTearDown(store.close);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData], store: store);
+    await a.chat.send({bob.publicKey}, 'oops');
+    await _until(() async => (await b.chat.store.messages()).length == 1);
+    await devices.removeLast().close();
+
+    await a.chat.deleteMessage(a.chat.conversations.single.last!);
+    await _until(() => _wrapsFor(relay, bob.publicKey).length == 2);
+    final again = await open(identity: bob, dataKeys: [bobData], store: store);
+    await _until(() => again.chat.conversations.isEmpty);
+    await _until(() async => (await again.chat.store.messages()).isEmpty);
+  });
+
+  test('only its author takes a message back', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    await a.chat.send({bob.publicKey}, 'mine');
+    await _until(() => contentsOf(b).isNotEmpty);
+    final message = b.chat.conversations.single.last!;
+    await expectLater(b.chat.deleteMessage(message), throwsArgumentError);
+
+    relay.publish(
+      await wrapFrom(
+        bob,
+        alice.publicKey,
+        kind: kDeletionKind,
+        tags: [
+          ['p', alice.publicKey],
+          ['e', message.id],
+        ],
+      ),
+    );
+    await b.chat.send({alice.publicKey}, 'after');
+    await _until(() => contentsOf(a).length == 2);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(contentsOf(a), unorderedEquals(['mine', 'after']));
+  });
+
+  test('a deletion that comes first holds the message back', () async {
+    final rumor = Nip01Event(
+      pubkey: bob.publicKey,
+      kind: kChatMessageKind,
+      tags: [
+        ['p', alice.publicKey],
+      ],
+      content: 'taken back',
+    );
+    relay.publish(
+      await wrapFrom(
+        bob,
+        alice.publicKey,
+        kind: kDeletionKind,
+        tags: [
+          ['p', alice.publicKey],
+          ['e', rumor.id],
+        ],
+      ),
+    );
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    await _until(() async => (await a.chat.store.deletions()).isNotEmpty);
+
+    final sender = GiftWrap(
+      signer: () => bob,
+      eventVerifier: Bip340EventVerifier(),
+      signerFactory: _factory,
+    );
+    relay.publish(
+      await sender.toGiftWrap(rumor: rumor, recipientPubkey: alice.publicKey),
+    );
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    await b.chat.send({alice.publicKey}, 'after');
+    await _until(() => contentsOf(a).isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(contentsOf(a), ['after']);
+  });
+
+  test('the deletion of a message with a timer expires with it', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    a.chat.setDisappearAfter(conversation.id, 3600);
+    await a.chat.send({bob.publicKey}, 'oops');
+    final expiresAt = conversation.last!.expiresAt;
+
+    await a.chat.deleteMessage(conversation.last!);
+    await _until(() => _wrapsFor(relay, bob.publicKey).length == 2);
+    expect(_wrapsFor(relay, bob.publicKey).map(expirationOf), [
+      expiresAt,
+      expiresAt,
+    ]);
+  });
+
+  test('an edited message takes the place of the one it replaces', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    await a.chat.send({bob.publicKey}, 'helo');
+    final before = conversation.last!;
+    await _until(() => contentsOf(b).length == 1);
+    final theirs = b.chat.conversations.single;
+    b.chat.markRead(theirs);
+    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 1);
+    final copy = _wrapsFor(relay, aliceData.publicKey).single.id;
+
+    await a.chat.editMessage(before, 'hello');
+    final after = conversation.messages.single;
+    expect(after.content, 'hello');
+    expect(after.createdAt, before.createdAt);
+    expect(after.id, isNot(before.id));
+    expect(await a.chat.store.messages(), hasLength(1));
+
+    await _until(() => contentsOf(b).join() == 'hello');
+    expect(b.chat.unreadOf(theirs), 0);
+    // one more message and its deletion, to the other and to the data key
+    await _until(() => _wrapsFor(relay, bob.publicKey).length == 3);
+    await _until(() {
+      final ids = _wrapsFor(relay, aliceData.publicKey).map((wrap) => wrap.id);
+      return ids.length == 2 && !ids.contains(copy);
+    });
+
+    final other = await open(
+      identity: _factory.readOnly(alice.publicKey),
+      dataKeys: [_factory.create((aliceData as Bip340Signer).privateKey!)],
+    );
+    await _until(() => contentsOf(other).isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(contentsOf(other), ['hello']);
+  });
+
+  test('an edited message keeps its name of the group and its timer', () async {
+    final carol = _factory.createWithNewKeyPair();
+    (await _relayLists(relay, carol)).forEach(relay.publish);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final others = {bob.publicKey, carol.publicKey};
+    final group = a.chat.conversationWith(others);
+    a.chat.setDisappearAfter(group.id, 3600);
+    await a.chat.send(others, 'wen?', subject: 'Trip');
+    final before = group.last!;
+
+    await a.chat.editMessage(before, 'when?');
+    final after = group.messages.single;
+    expect(after.content, 'when?');
+    expect(after.expiresAt, before.expiresAt);
+    expect(a.chat.subjectOf(group), 'Trip');
+    await _until(() => _wrapsFor(relay, carol.publicKey).length == 3);
+    expect(_wrapsFor(relay, carol.publicKey).map(expirationOf).toSet(), {
+      before.expiresAt,
+    });
+  });
+
+  test('only a text of the user is edited', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    await a.chat.send({bob.publicKey}, 'mine');
+    await _until(() => contentsOf(b).isNotEmpty);
+    final message = b.chat.conversations.single.last!;
+    await expectLater(b.chat.editMessage(message, 'x'), throwsArgumentError);
+
+    await a.chat.editMessage(a.chat.conversations.single.last!, 'mine');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(_wrapsFor(relay, bob.publicKey), hasLength(1));
+  });
+
   test('a report is a kind 1984 signed by the identity', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     await a.chat.report(bob.publicKey, ReportType.spam, details: 'ads');
@@ -823,6 +1082,21 @@ void main() {
             blossom.blobs[_serverOne]!.isEmpty &&
             blossom.blobs[_serverTwo]!.isEmpty,
       );
+    });
+
+    test('the file of a deleted message leaves its servers', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final conversation = a.chat.conversationWith({bob.publicKey});
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      final sent = conversation.last!;
+      expect(blossom.blobs[_serverOne], isNotEmpty);
+
+      await expectLater(a.chat.editMessage(sent, 'x'), throwsArgumentError);
+      await a.chat.deleteMessage(sent);
+      expect(conversation.messages, isEmpty);
+      expect(a.chat.openedFile(sent), isNull);
+      expect(blossom.blobs[_serverOne], isEmpty);
+      expect(blossom.blobs[_serverTwo], isEmpty);
     });
   });
 

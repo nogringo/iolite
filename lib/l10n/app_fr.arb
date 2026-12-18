@@ -61,6 +61,13 @@
 
   "notSent": "Non envoyé : {error}",
   "noMessages": "Aucun message pour l'instant.",
+  "messageActions": "Actions du message",
+  "editMessage": "Modifier le message",
+  "editMessageHelper": "Les autres voient le nouveau texte à sa place. Une application qui ignore la demande affiche les deux.",
+  "delete": "Supprimer",
+  "deleteMessageTitle": "Supprimer ce message ?",
+  "deleteMessageBody": "Il quitte cet appareil et vos autres appareils, et il est demandé aux autres de le retirer. Une application qui ignore la demande le garde.",
+  "notDeleted": "Non supprimé : {error}",
   "everyMemberBlocked": "Vous avez bloqué tous les membres de cette conversation.",
   "accountBlocked": "Vous avez bloqué ce compte.",
   "unblock": "Débloquer",
