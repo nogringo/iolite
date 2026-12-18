@@ -33,9 +33,7 @@ dependencies:
   dostr_publish_queue: ^0.1.0
   dostr_signer: ^0.2.1
   dostr_url_set: ^0.1.0
-  # not published
-  dostr_blossom:
-    path: ../dostr/packages/blossom
+  dostr_blossom: ^0.1.0
   file_picker: ^13.6.3
   http: ^1.6.0
   mime: ^2.0.0
@@ -47,9 +45,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  # not published
-  dostr_mock_relay:
-    path: ../dostr/packages/mock_relay
+  dostr_mock_relay: ^0.1.0
 
 flutter:
   generate: true

@@ -124,9 +124,10 @@ packages:
   dostr_blossom:
     dependency: "direct main"
     description:
-      path: "../dostr/packages/blossom"
-      relative: true
-    source: path
+      name: dostr_blossom
+      sha256: "90daee92bc418064c24e7687ee228e1c19474e3b5af4d4eeeaf86ca2148d138e"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   dostr_blossom_url:
     dependency: transitive
@@ -171,9 +172,18 @@ packages:
   dostr_mock_relay:
     dependency: "direct dev"
     description:
-      path: "../dostr/packages/mock_relay"
-      relative: true
-    source: path
+      name: dostr_mock_relay
+      sha256: db7129c3717006449605362913fd7dd5c262e3d445f89a181a8f9c76182e1d27
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
+  dostr_negentropy:
+    dependency: transitive
+    description:
+      name: dostr_negentropy
+      sha256: efcf3d51b8395e02f68b82dab45c71a58ec24fd1d3a305809a20f9fc677ec936
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   dostr_nip01:
     dependency: "direct main"
@@ -236,14 +246,6 @@ packages:
     description:
       name: dostr_nip59
       sha256: "43ba3dd011a01b6fafd1cd2728c5f1855afbfe4bdcc2aa69dc108ab923b90de9"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.0"
-  dostr_nip77:
-    dependency: transitive
-    description:
-      name: dostr_nip77
-      sha256: add349fd9f9e3cd1dd7340fa2ae5b6f9db6a92c4f022477bbe00c7fd5ad79c77
       url: "https://pub.dev"
     source: hosted
     version: "0.1.0"

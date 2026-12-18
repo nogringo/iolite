@@ -15,7 +15,7 @@ The copy of each sent message, the read markers, the drafts and the blocked acco
 
 ## Run
 
-iolite is built on [dostr](https://github.com/nogringo/dostr), taken from pub.dev. Two of its packages are not published, `dostr_blossom` for the files and `dostr_mock_relay` for the tests, so `flutter pub get` needs a checkout of dostr next to this one, in `../dostr`.
+iolite is built on [dostr](https://github.com/nogringo/dostr), taken from pub.dev.
 
 ```bash
 flutter pub get

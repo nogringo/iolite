@@ -667,7 +667,7 @@ class ChatService extends ChangeNotifier {
         contentType: 'application/octet-stream',
         auth: AuthPolicy.require(keys.first),
         precomputedSha256: hash,
-      );
+      ).done;
     } on Exception catch (e) {
       throw ChatFileException(ChatFileProblem.notUploaded, '$e');
     }
