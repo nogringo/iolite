@@ -47,23 +47,29 @@ class _PendingRequestsState extends State<PendingRequests> {
       if (session == null) return const SizedBox.shrink();
       return ListenableBuilder(
         listenable: session,
+        // under the toolbar: at the bottom it would cover the composer
         builder: (context, _) => Positioned(
-          left: 16,
-          right: 16,
-          bottom: 16,
-          child: Align(
-            alignment: Alignment.bottomRight,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_authUrl != null) _authCard(_authUrl!),
-                  _Waiting(signer: session.account, axis: KeyAxis.identity),
-                  for (final signer
-                      in session.dataSigners?.all ?? const <NostrSigner>[])
-                    _Waiting(signer: signer, axis: KeyAxis.data),
-                ],
+          left: 0,
+          right: 0,
+          top: 0,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, kToolbarHeight + 8, 16, 0),
+              child: Align(
+                alignment: Alignment.topRight,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_authUrl != null) _authCard(_authUrl!),
+                      _Waiting(signer: session.account, axis: KeyAxis.identity),
+                      for (final signer
+                          in session.dataSigners?.all ?? const <NostrSigner>[])
+                        _Waiting(signer: signer, axis: KeyAxis.data),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -78,7 +84,10 @@ class _PendingRequestsState extends State<PendingRequests> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Your bunker asks you to approve at:'),
+          Semantics(
+            liveRegion: true,
+            child: const Text('Your bunker asks you to approve at:'),
+          ),
           SelectableText(url, maxLines: 2),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
@@ -87,13 +96,16 @@ class _PendingRequestsState extends State<PendingRequests> {
                 onPressed: () => setState(() => _authUrl = null),
                 child: const Text('Dismiss'),
               ),
-              TextButton.icon(
-                icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
-                label: Text(_copied ? 'Copied' : 'Copy address'),
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: url));
-                  if (mounted) setState(() => _copied = true);
-                },
+              Semantics(
+                liveRegion: _copied,
+                child: TextButton.icon(
+                  icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
+                  label: Text(_copied ? 'Copied' : 'Copy address'),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: url));
+                    if (mounted) setState(() => _copied = true);
+                  },
+                ),
               ),
             ],
           ),
@@ -126,11 +138,14 @@ class _Waiting extends StatelessWidget {
               KeyMark(axis),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  requests.length == 1
-                      ? 'Your $what signer has 1 request waiting'
-                      : 'Your $what signer has ${requests.length} requests '
-                            'waiting',
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    requests.length == 1
+                        ? 'Your $what signer has 1 request waiting'
+                        : 'Your $what signer has ${requests.length} requests '
+                              'waiting',
+                  ),
                 ),
               ),
               TextButton(

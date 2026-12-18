@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/config.dart';
@@ -12,6 +14,8 @@ import 'src/ui/theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(IoliteApp(services: await Services.create()));
+  // off by default on the web, where a screen reader would find nothing
+  if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
 }
 
 class IoliteApp extends StatelessWidget {
@@ -52,7 +56,9 @@ class _Root extends StatelessWidget {
         builder: (context, _) => switch (session.status) {
           SessionStatus.loading => Scaffold(
             appBar: AppBar(actions: [IdentityMenu(session: session)]),
-            body: const Center(child: CircularProgressIndicator()),
+            body: const Center(
+              child: CircularProgressIndicator(semanticsLabel: 'Loading'),
+            ),
           ),
           SessionStatus.unknown => _Message(
             session: session,
@@ -93,7 +99,13 @@ class _Message extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleLarge),
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
               const SizedBox(height: 8),
               Text(body),
               const SizedBox(height: 24),

@@ -21,6 +21,7 @@ class IdentityMenu extends StatelessWidget {
     final services = session.services;
     return PopupMenuButton<VoidCallback>(
       tooltip: 'Account',
+      borderRadius: BorderRadius.circular(kMinInteractiveDimension / 2),
       onSelected: (action) => action(),
       itemBuilder: (_) => [
         for (final pubkey in services.identities)
@@ -55,12 +56,14 @@ class IdentityMenu extends StatelessWidget {
         ...actions,
         PopupMenuItem(value: services.logout, child: const Text('Log out')),
       ],
-      child: Padding(
-        padding: const EdgeInsets.only(left: 8, right: 4),
-        child: Avatar(
-          profiles: services.profiles,
-          pubkey: session.pubkey,
-          radius: 16,
+      child: SizedBox.square(
+        dimension: kMinInteractiveDimension,
+        child: Center(
+          child: Avatar(
+            profiles: services.profiles,
+            pubkey: session.pubkey,
+            radius: 16,
+          ),
         ),
       ),
     );

@@ -23,7 +23,13 @@ class SetupScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Add a data key', style: theme.textTheme.headlineMedium),
+              Semantics(
+                header: true,
+                child: Text(
+                  'Add a data key',
+                  style: theme.textTheme.headlineMedium,
+                ),
+              ),
               const SizedBox(height: 20),
               const _Role(
                 axis: KeyAxis.identity,

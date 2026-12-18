@@ -159,9 +159,12 @@ class KeysScreen extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      'Data relays',
-                      style: theme.textTheme.titleMedium,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Data relays',
+                        style: theme.textTheme.titleMedium,
+                      ),
                     ),
                   ),
                   TextButton(
@@ -203,7 +206,10 @@ class _Heading extends StatelessWidget {
         children: [
           KeyMark(axis),
           const SizedBox(width: 12),
-          Text(title, style: Theme.of(context).textTheme.titleLarge),
+          Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          ),
         ],
       ),
       const SizedBox(height: 6),
@@ -238,13 +244,16 @@ class _IdentityTileState extends State<_IdentityTile> {
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          tooltip: _copied ? 'Copied' : 'Copy npub',
-          icon: Icon(_copied ? Icons.check : Icons.copy),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: _npub));
-            if (mounted) setState(() => _copied = true);
-          },
+        Semantics(
+          liveRegion: _copied,
+          child: IconButton(
+            tooltip: _copied ? 'Copied' : 'Copy npub',
+            icon: Icon(_copied ? Icons.check : Icons.copy),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: _npub));
+              if (mounted) setState(() => _copied = true);
+            },
+          ),
         ),
         IconButton(
           tooltip: 'Show QR code',
@@ -377,13 +386,18 @@ class _DataKeyTileState extends State<_DataKeyTile> {
                   child: const Text('Add to this device'),
                 ),
               if (widget.nsec != null)
-                TextButton.icon(
-                  icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
-                  label: Text(_copied ? 'Copied' : 'Copy nsec to back it up'),
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: widget.nsec!));
-                    if (mounted) setState(() => _copied = true);
-                  },
+                Semantics(
+                  liveRegion: _copied,
+                  child: TextButton.icon(
+                    icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
+                    label: Text(_copied ? 'Copied' : 'Copy nsec to back it up'),
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: widget.nsec!),
+                      );
+                      if (mounted) setState(() => _copied = true);
+                    },
+                  ),
                 ),
               if (reachable && widget.dataKey.isActive)
                 TextButton(
@@ -450,6 +464,8 @@ class _RelaysDialogState extends State<_RelaysDialog> {
         minLines: 3,
         maxLines: 8,
         decoration: InputDecoration(
+          labelText: 'Relay addresses',
+          alignLabelWithHint: true,
           helperText:
               'One per line. Data already stored stays on the old relays.',
           helperMaxLines: 2,

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
+import 'form_widgets.dart';
 import 'moderation.dart';
 import 'profile_widgets.dart';
 
@@ -67,6 +68,7 @@ class _ChatViewState extends State<ChatView> {
     text: widget.chat.draft(widget.conversation.id),
   );
   final _focus = FocusNode();
+  String? _newestAtOpen;
   String? _error;
 
   ChatService get _chat => widget.chat;
@@ -75,6 +77,7 @@ class _ChatViewState extends State<ChatView> {
   @override
   void initState() {
     super.initState();
+    _newestAtOpen = _chat.messagesOf(_conversation).lastOrNull?.id;
     _chat.addListener(_onChat);
     _chat.markRead(_conversation);
   }
@@ -135,10 +138,13 @@ class _ChatViewState extends State<ChatView> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: ConversationTitle(
-                  profiles: widget.profiles,
-                  others: others,
-                  style: theme.textTheme.titleMedium,
+                child: Semantics(
+                  header: true,
+                  child: ConversationTitle(
+                    profiles: widget.profiles,
+                    others: others,
+                    style: theme.textTheme.titleMedium,
+                  ),
                 ),
               ),
               if (isGroup)
@@ -191,6 +197,11 @@ class _ChatViewState extends State<ChatView> {
                           message.sender != _chat.me &&
                           previous?.sender != message.sender,
                       startsGroup: previous?.sender != message.sender,
+                      // one that came in while the conversation is open
+                      announce:
+                          index == 0 &&
+                          message.sender != _chat.me &&
+                          message.id != _newestAtOpen,
                       profiles: widget.profiles,
                     );
                   },
@@ -199,10 +210,7 @@ class _ChatViewState extends State<ChatView> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              _error!,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+            child: ErrorText(_error!),
           ),
         if (blocked)
           _BlockedBar(
@@ -283,6 +291,7 @@ class _Bubble extends StatelessWidget {
   final bool mine;
   final bool showSender;
   final bool startsGroup;
+  final bool announce;
   final Profiles profiles;
 
   const _Bubble({
@@ -290,11 +299,32 @@ class _Bubble extends StatelessWidget {
     required this.mine,
     required this.showSender,
     required this.startsGroup,
+    required this.announce,
     required this.profiles,
   });
 
+  /// Alignment and color say who wrote a message: a screen reader needs it
+  /// in words.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder(
+    future: profiles.of(message.sender),
+    builder: (context, snapshot) {
+      final who = mine
+          ? 'You'
+          : snapshot.data?.name ?? shortNpub(message.sender);
+      return Semantics(
+        container: true,
+        excludeSemantics: true,
+        // once the name is known, or it would be read twice
+        liveRegion:
+            announce && snapshot.connectionState == ConnectionState.done,
+        label: '$who, ${message.content}, ${formatTime(message.createdAt)}',
+        child: _bubble(context),
+      );
+    },
+  );
+
+  Widget _bubble(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final foreground = mine ? scheme.onPrimary : scheme.onSurface;
     return Padding(
@@ -342,7 +372,7 @@ class _Bubble extends StatelessWidget {
                   Text(
                     formatTime(message.createdAt),
                     style: TextStyle(
-                      color: foreground.withValues(alpha: 0.65),
+                      color: foreground.withValues(alpha: 0.8),
                       fontSize: 11,
                     ),
                   ),

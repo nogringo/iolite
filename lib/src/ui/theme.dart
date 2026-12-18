@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 /// (tertiary) for what the data keys do.
 abstract final class IoliteTheme {
   static const _violet = Color(0xFF474B9C);
-  static const _honey = Color(0xFF8F6A14);
+  static const _honey = Color(0xFF856313);
 
   static final light = _theme(
     ColorScheme.fromSeed(
@@ -73,10 +73,7 @@ abstract final class IoliteTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerLow,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
@@ -193,7 +194,6 @@ class _ConversationTile extends StatelessWidget {
   /// it read.
   Future<void> _menu(BuildContext context, Offset at) async {
     final others = conversation.othersThan(chat.me);
-    if (others.first == chat.me) return;
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<VoidCallback>(
@@ -227,11 +227,34 @@ class _ConversationTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onLongPressStart: (details) => _menu(context, details.globalPosition),
-    onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
-    child: _tile(context),
-  );
+  Widget build(BuildContext context) {
+    // nobody to report in the notes to oneself
+    if (conversation.othersThan(chat.me).first == chat.me) {
+      return _tile(context);
+    }
+    void menuAtCenter() {
+      final box = context.findRenderObject()! as RenderBox;
+      _menu(context, box.localToGlobal(box.size.center(Offset.zero)));
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.contextMenu): menuAtCenter,
+        const SingleActivator(LogicalKeyboardKey.f10, shift: true):
+            menuAtCenter,
+      },
+      child: Semantics(
+        onLongPress: menuAtCenter,
+        onLongPressHint: 'show actions',
+        child: GestureDetector(
+          excludeFromSemantics: true,
+          onLongPressStart: (details) => _menu(context, details.globalPosition),
+          onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+          child: _tile(context),
+        ),
+      ),
+    );
+  }
 
   Widget _tile(BuildContext context) {
     final theme = Theme.of(context);
@@ -244,38 +267,48 @@ class _ConversationTile extends StatelessWidget {
       selectedTileColor: theme.colorScheme.surfaceContainer,
       onTap: onTap,
       leading: Avatar(profiles: profiles, pubkey: others.first),
-      title: ConversationTitle(
-        profiles: profiles,
-        others: others,
-        style: TextStyle(
-          fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500,
-        ),
-      ),
-      subtitle: draft.isNotEmpty
-          ? Text(
-              'Draft: $draft',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: theme.colorScheme.tertiary),
-            )
-          : Text(
-              last.sender == chat.me ? 'You: ${last.content}' : last.content,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
+      // the time and the count sit in the two lines, which grow with the
+      // text size where a trailing column would overflow
+      title: Row(
         children: [
+          Expanded(
+            child: ConversationTitle(
+              profiles: profiles,
+              others: others,
+              style: TextStyle(
+                fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           Text(formatTime(last.createdAt), style: theme.textTheme.labelSmall),
-          const SizedBox(height: 4),
-          if (unread > 0)
+        ],
+      ),
+      subtitle: Row(
+        children: [
+          Expanded(
+            child: draft.isNotEmpty
+                ? Text(
+                    'Draft: $draft',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: theme.colorScheme.tertiary),
+                  )
+                : Text(
+                    last.sender == chat.me
+                        ? 'You: ${last.content}'
+                        : last.content,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+          ),
+          if (unread > 0) ...[
+            const SizedBox(width: 8),
             Badge(
-              label: Text('$unread'),
+              label: Text('$unread', semanticsLabel: '$unread unread'),
               backgroundColor: theme.colorScheme.primary,
-            )
-          else
-            const SizedBox(height: 16),
+            ),
+          ],
         ],
       ),
     );

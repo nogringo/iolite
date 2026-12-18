@@ -30,7 +30,10 @@ class LoginScreen extends StatelessWidget {
                   const SizedBox(width: 6),
                   const KeyMark(KeyAxis.data, size: 14),
                   const SizedBox(width: 14),
-                  Text(appName, style: theme.textTheme.headlineMedium),
+                  Semantics(
+                    header: true,
+                    child: Text(appName, style: theme.textTheme.headlineMedium),
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -40,7 +43,10 @@ class LoginScreen extends StatelessWidget {
                 style: theme.textTheme.bodyLarge,
               ),
               const SizedBox(height: 28),
-              Text('Log in', style: theme.textTheme.titleLarge),
+              Semantics(
+                header: true,
+                child: Text('Log in', style: theme.textTheme.titleLarge),
+              ),
               const SizedBox(height: 4),
               SignerForm(
                 services: services,

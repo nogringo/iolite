@@ -6,6 +6,7 @@ import '../config.dart';
 import '../identity_creation.dart';
 import '../services.dart';
 import 'centered_scroll.dart';
+import 'form_widgets.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
@@ -100,21 +101,24 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
                 children: [
                   const KeyMark(KeyAxis.identity),
                   const SizedBox(width: 12),
-                  Text(
-                    _showKey ? 'Save your key' : 'Create an identity',
-                    style: theme.textTheme.headlineMedium,
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      _showKey ? 'Save your key' : 'Create an identity',
+                      style: theme.textTheme.headlineMedium,
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              ..._showKey ? _keyStep(theme) : _formStep(),
+              ..._showKey ? _keyStep() : _formStep(),
               if (_error != null) ...[
                 const SizedBox(height: 12),
-                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                ErrorText(_error!),
               ],
               if (_busy) ...[
                 const SizedBox(height: 16),
-                const LinearProgressIndicator(),
+                const LinearProgressIndicator(semanticsLabel: 'Working'),
               ],
             ],
           ),
@@ -158,7 +162,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
     ),
   ];
 
-  List<Widget> _keyStep(ThemeData theme) {
+  List<Widget> _keyStep() {
     final nsec = Nsec(_key!.privateKey).encode();
     return [
       const Text(
@@ -173,8 +177,8 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
         'it into a signer app or a bunker, and log in through that.',
       ),
       const SizedBox(height: 16),
-      Row(
-        children: [
+      SplitActions(
+        start: [
           TextButton(
             onPressed: _busy
                 ? null
@@ -190,12 +194,11 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
             copied: _copied,
             onCopied: () => setState(() => _copied = true),
           ),
-          const Spacer(),
-          FilledButton(
-            onPressed: _busy ? null : _create,
-            child: const Text('I saved it'),
-          ),
         ],
+        end: FilledButton(
+          onPressed: _busy ? null : _create,
+          child: const Text('I saved it'),
+        ),
       ),
     ];
   }

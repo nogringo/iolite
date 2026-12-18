@@ -4,6 +4,7 @@ import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
 import 'centered_scroll.dart';
+import 'form_widgets.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
@@ -208,6 +209,8 @@ class _ReportDialogState extends State<_ReportDialog> {
                 ],
               ),
               const SizedBox(height: 16),
+              Text('Reason', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 4,
@@ -259,7 +262,7 @@ class _ReportDialogState extends State<_ReportDialog> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
-                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                ErrorText(_error!),
               ],
             ],
           ),

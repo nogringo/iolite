@@ -35,12 +35,15 @@ class CopyButton extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    icon: Icon(copied ? Icons.check : Icons.copy, size: 18),
-    label: Text(copied ? 'Copied' : label),
-    onPressed: () async {
-      await Clipboard.setData(ClipboardData(text: text));
-      onCopied();
-    },
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: copied,
+    child: OutlinedButton.icon(
+      icon: Icon(copied ? Icons.check : Icons.copy, size: 18),
+      label: Text(copied ? 'Copied' : label),
+      onPressed: () async {
+        await Clipboard.setData(ClipboardData(text: text));
+        onCopied();
+      },
+    ),
   );
 }

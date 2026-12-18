@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../services.dart';
+import 'form_widgets.dart';
 import 'qr_code.dart';
 import 'secret_box.dart';
 import 'theme.dart';
@@ -203,13 +204,10 @@ class _SignerFormState extends State<SignerForm> {
           _Mode.bunker => _bunkerFields(),
           _Mode.nostrConnect => _nostrConnectFields(theme),
         },
-        if (_error != null) ...[
-          const SizedBox(height: 12),
-          Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-        ],
+        if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
         if (_busy) ...[
           const SizedBox(height: 16),
-          const LinearProgressIndicator(),
+          const LinearProgressIndicator(semanticsLabel: 'Working'),
         ],
       ],
     );
@@ -282,8 +280,8 @@ class _SignerFormState extends State<SignerForm> {
       const SizedBox(height: 16),
       SecretBox(text: nsec),
       const SizedBox(height: 12),
-      Row(
-        children: [
+      SplitActions(
+        start: [
           TextButton(onPressed: _back, child: const Text('Back')),
           CopyButton(
             text: nsec,
@@ -291,19 +289,18 @@ class _SignerFormState extends State<SignerForm> {
             copied: _copied,
             onCopied: () => setState(() => _copied = true),
           ),
-          const Spacer(),
-          FilledButton(
-            onPressed: _busy
-                ? null
-                : () => _run(
-                    () async => (
-                      signer: _factory.create(_created!.privateKey),
-                      bunker: null,
-                    ),
-                  ),
-            child: const Text('I saved it'),
-          ),
         ],
+        end: FilledButton(
+          onPressed: _busy
+              ? null
+              : () => _run(
+                  () async => (
+                    signer: _factory.create(_created!.privateKey),
+                    bunker: null,
+                  ),
+                ),
+          child: const Text('I saved it'),
+        ),
       ),
     ];
   }
@@ -360,17 +357,14 @@ class _SignerFormState extends State<SignerForm> {
       const SizedBox(height: 16),
       SecretBox(text: url, maxLines: 3),
       const SizedBox(height: 12),
-      Row(
-        children: [
-          TextButton(onPressed: _back, child: const Text('Back')),
-          const Spacer(),
-          CopyButton(
-            text: url,
-            label: 'Copy address',
-            copied: _copied,
-            onCopied: () => setState(() => _copied = true),
-          ),
-        ],
+      SplitActions(
+        start: [TextButton(onPressed: _back, child: const Text('Back'))],
+        end: CopyButton(
+          text: url,
+          label: 'Copy address',
+          copied: _copied,
+          onCopied: () => setState(() => _copied = true),
+        ),
       ),
     ];
   }
@@ -395,6 +389,7 @@ class _Choice extends StatelessWidget {
     leading: Icon(icon),
     title: Text(title),
     subtitle: Text(subtitle),
+    enabled: onTap != null,
     onTap: onTap,
   );
 }
@@ -411,11 +406,8 @@ class _Actions extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      TextButton(onPressed: onBack, child: const Text('Back')),
-      const Spacer(),
-      FilledButton(onPressed: onAction, child: Text(action)),
-    ],
+  Widget build(BuildContext context) => SplitActions(
+    start: [TextButton(onPressed: onBack, child: const Text('Back'))],
+    end: FilledButton(onPressed: onAction, child: Text(action)),
   );
 }

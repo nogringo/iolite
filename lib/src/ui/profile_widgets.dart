@@ -22,20 +22,30 @@ class Avatar extends StatelessWidget {
       final profile = snapshot.data;
       final hue = int.parse(pubkey.substring(0, 4), radix: 16) % 360;
       final picture = profile?.picture;
+      final background = HSLColor.fromAHSL(
+        1,
+        hue.toDouble(),
+        0.4,
+        0.5,
+      ).toColor();
       return CircleAvatar(
         radius: radius,
-        backgroundColor: HSLColor.fromAHSL(
-          1,
-          hue.toDouble(),
-          0.4,
-          0.5,
-        ).toColor(),
+        backgroundColor: background,
         foregroundImage: picture == null ? null : NetworkImage(picture),
         // a picture that does not load leaves the initial
         onForegroundImageError: picture == null ? null : (_, _) {},
-        child: Text(
-          (profile?.name ?? pubkey).characters.first.toUpperCase(),
-          style: TextStyle(color: Colors.white, fontSize: radius * 0.85),
+        // the name next to it is what a screen reader should say
+        child: ExcludeSemantics(
+          child: Text(
+            (profile?.name ?? pubkey).characters.first.toUpperCase(),
+            style: TextStyle(
+              // whichever of the two keeps 4.5:1 on this hue
+              color: background.computeLuminance() < 0.18
+                  ? Colors.white
+                  : Colors.black,
+              fontSize: radius * 0.85,
+            ),
+          ),
         ),
       );
     },
