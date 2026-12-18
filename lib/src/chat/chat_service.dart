@@ -68,11 +68,17 @@ class ChatService extends ChangeNotifier {
   final _messages = <String, ChatMessage>{};
   final _expiring = <String, ChatMessage>{};
 
-  /// The wrap that holds the copy of a sent message under each data key, by
-  /// rumor id.
+  final _reactions = <String, Reaction>{};
+
+  /// The reactions by the message they name. One may wait there for a message
+  /// that comes after it.
+  final _reactionsTo = <String, List<Reaction>>{};
+
+  /// The wrap that holds the copy of a sent message or reaction under each
+  /// data key, by rumor id.
   final _copies = <String, Map<String, String>>{};
 
-  /// The messages taken back, each as [deletionOf] names it.
+  /// The messages and reactions taken back, each as [deletionOf] names it.
   final _deleted = <String>{};
   final _knownWraps = <String>{};
   final _state = <String, StateEntry>{};
@@ -197,6 +203,27 @@ class ChatService extends ChangeNotifier {
         .firstOrNull;
   }
 
+  /// Who reacted to [message], by emoji, the first given first. Only a
+  /// member of the conversation that is not blocked counts, once per emoji.
+  Map<String, Set<String>> reactionsOf(ChatMessage message) {
+    final reactions = _reactionsTo[message.id];
+    if (reactions == null || reactions.isEmpty) return const {};
+    final blocked = this.blocked;
+    final oldestFirst = reactions.toList()
+      ..sort((a, b) {
+        final byTime = a.rumor.createdAt.compareTo(b.rumor.createdAt);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
+    final byEmoji = <String, Set<String>>{};
+    for (final reaction in oldestFirst) {
+      final sender = reaction.sender;
+      if (!message.participants.contains(sender)) continue;
+      if (blocked.contains(sender)) continue;
+      byEmoji.putIfAbsent(reaction.emoji, () => {}).add(sender);
+    }
+    return byEmoji;
+  }
+
   bool isGroup(Conversation conversation) =>
       conversation.othersThan(me).length > 1;
 
@@ -230,6 +257,10 @@ class ChatService extends ChangeNotifier {
     _state.addAll(await store.state());
     _copies.addAll(await store.copies());
     _deleted.addAll(await store.deletions());
+    for (final rumor in await store.reactions()) {
+      final reaction = Reaction.tryFromRumor(rumor);
+      if (reaction != null) _addReaction(reaction);
+    }
     final expirations = await store.expirations();
     final gone = <ChatMessage>[];
     for (final rumor in await store.messages()) {
@@ -242,10 +273,13 @@ class ChatService extends ChangeNotifier {
       }
     }
     if (gone.isNotEmpty) {
+      final reactions = <String>[];
       for (final message in gone) {
         _copies.remove(message.id);
+        reactions.addAll(_forgetReactionsTo(message.id));
       }
       await store.deleteMessages(gone.map((message) => message.id));
+      await store.deleteReactions(reactions);
       unawaited(_deleteFiles(gone));
     }
     _scheduleExpiry();
@@ -376,6 +410,8 @@ class ChatService extends ChangeNotifier {
     switch (rumor.kind) {
       case kChatMessageKind || kFileMessageKind:
         await _keepMessage(rumor, expiresAt: _expirationOf(opened));
+      case kReactionKind:
+        await _keepReaction(rumor, expiresAt: _expirationOf(opened));
       case kDeletionKind:
         await _applyDeletion(rumor);
     }
@@ -393,6 +429,12 @@ class ChatService extends ChangeNotifier {
     switch (rumor.kind) {
       case kChatMessageKind || kFileMessageKind when rumor.pubkey == me:
         await _keepMessage(
+          rumor,
+          expiresAt: _expirationOf(opened),
+          copies: {signer.publicKey: wrap.id},
+        );
+      case kReactionKind when rumor.pubkey == me:
+        await _keepReaction(
           rumor,
           expiresAt: _expirationOf(opened),
           copies: {signer.publicKey: wrap.id},
@@ -425,14 +467,19 @@ class ChatService extends ChangeNotifier {
       _deleted.contains(deletionOf(rumor.id, rumor.pubkey));
 
   /// [copies] names the wrap that holds [rumor] under a data key. The copy
-  /// of a message that was taken back leaves its relays.
+  /// of a message that was taken back leaves its relays, with the reactions
+  /// that waited for it.
   Future<void> _keepMessage(
     Nip01Event rumor, {
     int? expiresAt,
     Map<String, String> copies = const {},
   }) async {
     if (_isPast(expiresAt)) return;
-    if (_isDeleted(rumor)) return copies.forEach(_deleteLater);
+    if (_isDeleted(rumor)) {
+      copies.forEach(_deleteLater);
+      _deleteCopiesOf(rumor.id);
+      return store.deleteReactions(_forgetReactionsTo(rumor.id));
+    }
     final message = ChatMessage.fromRumor(rumor, expiresAt: expiresAt);
     if (!message.participants.contains(me)) return;
     final added = _addMessage(message);
@@ -447,6 +494,51 @@ class ChatService extends ChangeNotifier {
     if (copies.isEmpty) return;
     final known = _copies.putIfAbsent(id, () => {})..addAll(copies);
     await store.putCopies(id, known);
+  }
+
+  /// A reaction lives as long as its message: it is kept without a time of
+  /// its own, also when it comes before the message it names.
+  Future<void> _keepReaction(
+    Nip01Event rumor, {
+    int? expiresAt,
+    Map<String, String> copies = const {},
+  }) async {
+    if (_isPast(expiresAt)) return;
+    if (_isDeleted(rumor)) return copies.forEach(_deleteLater);
+    final reaction = Reaction.tryFromRumor(rumor);
+    if (reaction == null) return;
+    final added = _addReaction(reaction);
+    await _keepCopies(rumor.id, copies);
+    if (!added) return;
+    await store.putReaction(rumor);
+    _changed();
+  }
+
+  bool _addReaction(Reaction reaction) {
+    if (_reactions.containsKey(reaction.id)) return false;
+    _reactions[reaction.id] = reaction;
+    _reactionsTo.putIfAbsent(reaction.target, () => []).add(reaction);
+    return true;
+  }
+
+  /// Takes the reactions to the message [id] out of memory, and gives their
+  /// ids.
+  List<String> _forgetReactionsTo(String id) {
+    final reactions = _reactionsTo.remove(id) ?? const <Reaction>[];
+    for (final reaction in reactions) {
+      _reactions.remove(reaction.id);
+      _copies.remove(reaction.id);
+    }
+    return [for (final reaction in reactions) reaction.id];
+  }
+
+  /// Has the data keys delete the wraps of their copies of the message [id]
+  /// and of the reactions to it.
+  void _deleteCopiesOf(String id) {
+    _copies[id]?.forEach(_deleteLater);
+    for (final reaction in _reactionsTo[id] ?? const <Reaction>[]) {
+      _copies[reaction.id]?.forEach(_deleteLater);
+    }
   }
 
   bool _addMessage(ChatMessage message) {
@@ -480,26 +572,29 @@ class ChatService extends ChangeNotifier {
     await _drop(expired);
   }
 
-  /// Takes [messages] off the screen and out of the local store, with the
-  /// files of those the user sent.
+  /// Takes [messages] off the screen and out of the local store, with their
+  /// reactions and the files of those the user sent.
   Future<void> _drop(List<ChatMessage> messages) async {
+    final reactions = <String>[];
     for (final message in messages) {
       _expiring.remove(message.id);
       _messages.remove(message.id);
       _copies.remove(message.id);
       _conversations[message.conversationId]?.messages.remove(message);
       _filesInMemory -= _files.remove(message.id)?.length ?? 0;
+      reactions.addAll(_forgetReactionsTo(message.id));
     }
     _scheduleExpiry();
     if (messages.isEmpty) return;
     _changed();
     await store.deleteMessages(messages.map((message) => message.id));
+    await store.deleteReactions(reactions);
     await _deleteFiles(messages);
   }
 
-  /// NIP-17: a kind 5 that came in a wrap takes back the messages its `e`
-  /// tags name. It is kept for a message that comes after it. NIP-59: the
-  /// data keys delete the wraps of their copies.
+  /// NIP-17: a kind 5 that came in a wrap takes back the messages and the
+  /// reactions its `e` tags name. It is kept for one that comes after it.
+  /// NIP-59: the data keys delete the wraps of their copies.
   Future<void> _applyDeletion(Nip01Event deletion) async {
     final author = deletion.pubkey;
     final ids = {
@@ -517,8 +612,22 @@ class ChatService extends ChangeNotifier {
         if (_messages[id] case final message? when message.sender == author)
           message,
     ];
+    final untied = [
+      for (final id in ids)
+        if (_reactions[id] case final reaction? when reaction.sender == author)
+          reaction,
+    ];
     for (final message in taken) {
-      _copies[message.id]?.forEach(_deleteLater);
+      _deleteCopiesOf(message.id);
+    }
+    for (final reaction in untied) {
+      _copies.remove(reaction.id)?.forEach(_deleteLater);
+      _reactions.remove(reaction.id);
+      _reactionsTo[reaction.target]?.remove(reaction);
+    }
+    if (untied.isNotEmpty) {
+      _changed();
+      await store.deleteReactions(untied.map((reaction) => reaction.id));
     }
     await _drop(taken);
   }
@@ -582,6 +691,46 @@ class ChatService extends ChangeNotifier {
       ['k', '${message.rumor.kind}'],
     ],
   );
+
+  /// Reacts to [message] with [emoji], or takes that reaction back when the
+  /// user already gave it. NIP-17: a kind 7 that names the message, wrapped
+  /// like a message, and a kind 5 that names the kind 7 to take it back. One
+  /// identity signature per recipient, either way.
+  Future<void> toggleReaction(ChatMessage message, String emoji) async {
+    if (_isPast(message.expiresAt)) return;
+    final others = message.participants;
+    final given = [
+      for (final reaction in _reactionsTo[message.id] ?? const <Reaction>[])
+        if (reaction.sender == me && reaction.emoji == emoji) reaction,
+    ];
+    if (given.isEmpty) {
+      final rumor = Nip01Event(
+        pubkey: me,
+        kind: kReactionKind,
+        tags: [
+          // NIP-25: the author of the message is the last `p`
+          for (final pubkey in others)
+            if (pubkey != me && pubkey != message.sender) ['p', pubkey],
+          ['p', message.sender],
+          ['e', message.id, '', message.sender],
+          ['k', '${message.rumor.kind}'],
+        ],
+        content: emoji,
+      );
+      final copies = await _publishRumor(rumor, others, message.expiresAt);
+      return _keepReaction(rumor, copies: copies);
+    }
+    final deletion = _rumorFor(
+      others,
+      kind: kDeletionKind,
+      tags: [
+        for (final reaction in given) ['e', reaction.id],
+        ['k', '$kReactionKind'],
+      ],
+    );
+    await _publishRumor(deletion, others, message.expiresAt);
+    await _applyDeletion(deletion);
+  }
 
   /// Gives [message] another text for everyone it was sent to. NIP-17: the
   /// message is deleted and one with the same `created_at` takes its place,
@@ -661,13 +810,15 @@ class ChatService extends ChangeNotifier {
     final hash = sha256.convert(encrypted).toString();
     final List<BlobUploadResult> results;
     try {
-      results = await blossom.uploadBlob(
-        data: encrypted,
-        serverUrls: await _fileServers(),
-        contentType: 'application/octet-stream',
-        auth: AuthPolicy.require(keys.first),
-        precomputedSha256: hash,
-      ).done;
+      results = await blossom
+          .uploadBlob(
+            data: encrypted,
+            serverUrls: await _fileServers(),
+            contentType: 'application/octet-stream',
+            auth: AuthPolicy.require(keys.first),
+            precomputedSha256: hash,
+          )
+          .done;
     } on Exception catch (e) {
       throw ChatFileException(ChatFileProblem.notUploaded, '$e');
     }
@@ -962,7 +1113,8 @@ class ChatService extends ChangeNotifier {
       createdAt - _random.nextInt(2 * 24 * 60 * 60) - 1;
 
   /// Wraps for [key] everything the user wrote for themselves: the copy of
-  /// each message they sent and the current state. Used by a rotation.
+  /// each message and reaction they sent, and the current state. Used by a
+  /// rotation.
   Future<void> copyTo(NostrSigner key) async {
     final own = [
       for (final conversation in _conversations.values)
@@ -983,6 +1135,15 @@ class ChatService extends ChangeNotifier {
       final wrapId = await publish(message.rumor, expiresAt: message.expiresAt);
       if (_messages.containsKey(message.id)) {
         await _keepCopies(message.id, {key.publicKey: wrapId});
+      }
+    }
+    for (final reaction in _reactions.values.toList()) {
+      if (reaction.sender != me) continue;
+      final expiresAt = _messages[reaction.target]?.expiresAt;
+      if (_isPast(expiresAt)) continue;
+      final wrapId = await publish(reaction.rumor, expiresAt: expiresAt);
+      if (_reactions.containsKey(reaction.id)) {
+        await _keepCopies(reaction.id, {key.publicKey: wrapId});
       }
     }
     for (final MapEntry(key: d, value: entry) in _state.entries.toList()) {

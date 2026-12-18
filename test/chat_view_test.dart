@@ -188,4 +188,71 @@ void main() {
     await until(() => closed);
     await tester.runAsync(relay.stop);
   });
+
+  testWidgets('a message gets a reaction from its menu, and loses it from the '
+      'reaction', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => _chat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    await tester.runAsync(() => chat.send({chat.me}, 'hello'));
+    final conversation = chat.conversationWith({chat.me});
+    final message = conversation.last!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(_NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Message actions'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('React with 👍'));
+    await until(() => chat.reactionsOf(message).isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('👍'), findsOneWidget);
+    expect(find.bySemanticsLabel('👍, 1 reaction, yours included'), findsOne);
+
+    await tester.tap(find.byTooltip('Message actions'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Remove your 👍'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('👍'));
+    await until(() => chat.reactionsOf(message).isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('👍'), findsNothing);
+    expect(find.text('hello'), findsOneWidget);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
 }

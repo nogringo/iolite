@@ -7,6 +7,7 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 const kChatMessageKind = 14;
 const kFileMessageKind = 15;
 const kDeletionKind = 5;
+const kReactionKind = 7;
 
 /// A file is encrypted and uploaded from memory, whole.
 const kMaxFileBytes = 25 * 1000 * 1000;
@@ -194,6 +195,37 @@ class ChatMessage {
 
   /// Sent to name the conversation, with nothing to read.
   bool get onlyNames => subject != null && content.isEmpty;
+}
+
+/// A NIP-25 kind 7 that came in a wrap, as NIP-17 allows.
+class Reaction {
+  final Nip01Event rumor;
+
+  /// The id of the message it reacts to.
+  final String target;
+
+  Reaction._(this.rumor, this.target);
+
+  /// Null for a rumor that names no message, or says more than a reaction
+  /// does. NIP-25: the last `e` tag is the target.
+  static Reaction? tryFromRumor(Nip01Event rumor) {
+    final target = rumor.tags
+        .where((tag) => tag.length > 1 && tag[0] == 'e')
+        .map((tag) => tag[1])
+        .lastOrNull;
+    if (target == null || rumor.content.length > 64) return null;
+    return Reaction._(rumor, target);
+  }
+
+  String get id => rumor.id;
+  String get sender => rumor.pubkey;
+
+  /// NIP-25: `+` or nothing is a like, `-` a dislike.
+  String get emoji => switch (rumor.content.trim()) {
+    '' || '+' => '👍',
+    '-' => '👎',
+    final emoji => emoji,
+  };
 }
 
 class Conversation {

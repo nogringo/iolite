@@ -464,6 +464,16 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  Future<void> _react(ChatMessage message, String emoji) async {
+    final l10n = context.l10n;
+    setState(() => _error = null);
+    try {
+      await _chat.toggleReaction(message, emoji);
+    } on Exception catch (e) {
+      if (mounted) setState(() => _error = l10n.notSent('$e'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -594,6 +604,10 @@ class _ChatViewState extends State<ChatView> {
                             startsGroup: previous?.sender != message.sender,
                             announce: announce,
                             loadsImage: mine || answered,
+                            reactions: _chat.reactionsOf(message),
+                            onReact: _chat.canWrite
+                                ? (emoji) => _react(message, emoji)
+                                : null,
                             onEdit:
                                 mine &&
                                     _chat.canWrite &&
@@ -807,6 +821,12 @@ class _Bubble extends StatelessWidget {
   final bool announce;
   final bool loadsImage;
 
+  /// Who reacted, by emoji.
+  final Map<String, Set<String>> reactions;
+
+  /// Gives a reaction or takes it back. Null where the user cannot write.
+  final void Function(String emoji)? onReact;
+
   /// Null for a message the user cannot give another text, or take back.
   final VoidCallback? onEdit, onDelete;
   final ChatService chat;
@@ -819,15 +839,43 @@ class _Bubble extends StatelessWidget {
     required this.startsGroup,
     required this.announce,
     required this.loadsImage,
+    required this.reactions,
+    required this.onReact,
     required this.onEdit,
     required this.onDelete,
     required this.chat,
     required this.profiles,
   });
 
+  Widget _menu(BuildContext context, void Function(String emoji) onReact) {
+    final given = {
+      for (final MapEntry(key: emoji, value: senders) in reactions.entries)
+        if (senders.contains(chat.me)) emoji,
+    };
+    return PopupMenuButton<VoidCallback>(
+      tooltip: context.l10n.messageActions,
+      icon: Icon(
+        Icons.more_horiz,
+        size: 18,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      // as tall as a bubble of one line
+      style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        _QuickReactions(given: given, onReact: onReact),
+        if (onEdit != null)
+          PopupMenuItem(value: onEdit, child: Text(context.l10n.edit)),
+        if (onDelete != null)
+          PopupMenuItem(value: onDelete, child: Text(context.l10n.delete)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final menu = onReact == null ? null : _menu(context, onReact!);
     return Padding(
       padding: EdgeInsets.only(top: startsGroup ? 10 : 2),
       child: Column(
@@ -849,34 +897,30 @@ class _Bubble extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (onDelete case final onDelete?)
-                PopupMenuButton<VoidCallback>(
-                  tooltip: context.l10n.messageActions,
-                  icon: Icon(
-                    Icons.more_horiz,
-                    size: 18,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  // as tall as a bubble of one line
-                  style: IconButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onSelected: (action) => action(),
-                  itemBuilder: (_) => [
-                    if (onEdit != null)
-                      PopupMenuItem(
-                        value: onEdit,
-                        child: Text(context.l10n.edit),
-                      ),
-                    PopupMenuItem(
-                      value: onDelete,
-                      child: Text(context.l10n.delete),
-                    ),
-                  ],
-                ),
+              if (mine) ?menu,
               Flexible(child: _described(context)),
+              if (!mine) ?menu,
             ],
           ),
+          if (reactions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                alignment: mine ? WrapAlignment.end : WrapAlignment.start,
+                children: [
+                  for (final MapEntry(key: emoji, value: senders)
+                      in reactions.entries)
+                    _ReactionChip(
+                      emoji: emoji,
+                      count: senders.length,
+                      given: senders.contains(chat.me),
+                      onTap: onReact == null ? null : () => onReact!(emoji),
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -965,6 +1009,126 @@ class _Bubble extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+String _reactionTooltip(AppLocalizations l10n, String emoji, bool given) =>
+    given ? l10n.removeReaction(emoji) : l10n.reactWith(emoji);
+
+/// The reactions a tap gives, at the top of the menu of a message.
+class _QuickReactions extends PopupMenuEntry<VoidCallback> {
+  static const _emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+  /// Those the user already gave to the message.
+  final Set<String> given;
+  final void Function(String emoji) onReact;
+
+  const _QuickReactions({required this.given, required this.onReact});
+
+  @override
+  double get height => 48;
+
+  @override
+  bool represents(VoidCallback? value) => false;
+
+  @override
+  State<_QuickReactions> createState() => _QuickReactionsState();
+}
+
+class _QuickReactionsState extends State<_QuickReactions> {
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final emoji in _QuickReactions._emojis)
+            IconButton(
+              tooltip: _reactionTooltip(
+                context.l10n,
+                emoji,
+                widget.given.contains(emoji),
+              ),
+              // six of them fit the width of a menu
+              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: widget.given.contains(emoji)
+                    ? scheme.primaryContainer
+                    : null,
+              ),
+              icon: Text(emoji, style: const TextStyle(fontSize: 20)),
+              onPressed: () =>
+                  Navigator.of(context)
+                      .pop<VoidCallback>(() => widget.onReact(emoji)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A reaction under a message, with how many gave it. A tap gives it too, or
+/// takes back the one of the user.
+class _ReactionChip extends StatelessWidget {
+  final String emoji;
+  final int count;
+
+  /// Whether the user is among those who gave it.
+  final bool given;
+  final VoidCallback? onTap;
+
+  const _ReactionChip({
+    required this.emoji,
+    required this.count,
+    required this.given,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
+    return Tooltip(
+      message: onTap == null ? '' : _reactionTooltip(l10n, emoji, given),
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        button: onTap != null,
+        onTap: onTap,
+        excludeSemantics: true,
+        label: [
+          l10n.reactionCount(emoji, count),
+          if (given) l10n.youReacted,
+        ].join(', '),
+        child: Material(
+          color: given ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Text(
+                  count > 1 ? '$emoji $count' : emoji,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: given ? scheme.onPrimaryContainer : scheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

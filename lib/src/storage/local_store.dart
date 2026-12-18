@@ -20,6 +20,7 @@ abstract final class Tables {
   static const expirations = 'expirations';
   static const copies = 'copies';
   static const deletions = 'deletions';
+  static const reactions = 'reactions';
   static const wraps = 'wraps';
   static const state = 'state';
   static const dataKeyList = 'data_key_list';
@@ -31,6 +32,7 @@ abstract final class Tables {
     expirations,
     copies,
     deletions,
+    reactions,
     wraps,
     state,
     dataKeyList,

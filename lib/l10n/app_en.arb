@@ -138,7 +138,33 @@
   "noMessages": "No messages yet.",
   "messageActions": "Message actions",
   "@messageActions": {
-    "description": "Tooltip of the menu next to a message the user sent"
+    "description": "Tooltip of the menu next to a message"
+  },
+  "reactWith": "React with {emoji}",
+  "@reactWith": {
+    "description": "Tooltip of an emoji the user has not given to a message yet",
+    "placeholders": {
+      "emoji": {"type": "String"}
+    }
+  },
+  "removeReaction": "Remove your {emoji}",
+  "@removeReaction": {
+    "description": "Tooltip of an emoji the user already gave to a message",
+    "placeholders": {
+      "emoji": {"type": "String"}
+    }
+  },
+  "reactionCount": "{count, plural, =1{{emoji}, 1 reaction} other{{emoji}, {count} reactions}}",
+  "@reactionCount": {
+    "description": "Screen reader label of an emoji under a message and of how many gave it",
+    "placeholders": {
+      "emoji": {"type": "String"},
+      "count": {"type": "int"}
+    }
+  },
+  "youReacted": "yours included",
+  "@youReacted": {
+    "description": "Screen reader label, after the count of an emoji under a message, when the user is among those who gave it"
   },
   "editMessage": "Edit message",
   "editMessageHelper": "The others see the new text in its place. An app that ignores the request shows both.",

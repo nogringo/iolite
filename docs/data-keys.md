@@ -12,18 +12,19 @@ This document fixes three things: the event that lists the data keys, what iolit
 |------|-----|-----|
 | Message to a recipient (seal, kind 13) | identity | The recipient must know who wrote it |
 | Deletion of a sent message, to a recipient (seal, kind 13) | identity | The recipient must know its author asks |
+| Reaction to a message, and the request that takes it back, to a recipient (seal, kind 13) | identity | The recipient must know who reacts |
 | Incoming messages (kind 1059 p-tagged to the identity) | identity | The sender chose that key |
 | DM relay list (kind 10050) | identity | Senders read it |
 | Data key list | identity | Only the identity may announce or rotate data keys |
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
-| Copy of each sent message | data | Only the user reads it |
+| Copy of each sent message and reaction | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
 | Deletion of the user's own data wraps (kind 5) | data | The wrap is p-tagged to the data key |
 | Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for four things only: sealing an outgoing message or the request that takes it back, opening an incoming one, publishing a list (data keys, DM relays), and signing a report.
+The identity is asked for four things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, publishing a list (data keys, DM relays), and signing a report.
 
 ## The data key list
 
@@ -118,6 +119,18 @@ The relays are tidied by the data keys. iolite keeps, for each message the user 
 Deleting costs the identity what sending cost: one encryption and one signature per recipient. Nothing is asked of it on the way in beyond opening the wrap.
 
 NIP-17 has no event for an edit: the message is deleted and another one takes its place. The user edits a text they sent (kind 14) that way. The new rumor has the tags and the `created_at` of the old one, so it holds the same place in the conversation and keeps the name it gave a group, and another id since its content differs. Its wraps carry the expiration the old ones had: an edit does not give a message more time. The wraps of the new message and of the deletion are all made before any is published, so a signer that refuses midway leaves the message as it was. Nothing marks a message as edited, on either side, and a client that does not follow the deletion shows both texts. An edit costs the identity two encryptions and two signatures per recipient.
+
+### Reactions
+
+A reaction is a NIP-25 kind 7, which NIP-17 allows in a conversation. The rumor has the identity as `pubkey`, the emoji as content, an `e` tag with the id of the message and the pubkey of its author, a `k` tag with its kind, and the `p` tags of the other members, the author of the message last as NIP-25 asks. It is wrapped like a message: once per recipient by the identity, and once per active `dm` key, so the other devices of the user show it with a data key alone.
+
+On the way in, a reaction counts when its `pubkey`, which the seal proves, is a member of the conversation of the message it names: knowing an id is not enough. A member counts once per emoji, and the reactions of a blocked account are hidden with its messages. `+` or an empty content reads as 👍, and `-` as 👎. A reaction may reach a device before its message, which is common on a device that reads its relays for the first time: it is kept, and shows once the message is there.
+
+Taking a reaction back is the deletion above: a kind 5 that names the kind 7, wrapped the same way, and followed only when it comes from the author of the reaction. The data keys then delete the wraps of their copies.
+
+A reaction lives as long as its message. Its wraps carry the expiration of the message, and when the message expires or is taken back, its reactions leave the device with it. In the second case the copies of those the user gave leave the data relays too.
+
+A reaction costs the identity one encryption and one signature per recipient, and as much to take it back. A member gives a message several emojis, each its own kind 7: replacing one by another would cost a deletion more.
 
 ### Disappearing messages
 
@@ -215,13 +228,13 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 3. **Default data relays.** Proposal: start from the identity's kind 10050 relays, editable. A relay that filters by pubkey has to accept the data keys.
 4. **Default number of keys.** Proposal: one, with duplication as an opt-in setting.
 5. **Archiving incoming messages.** Once opened, an incoming message could be re-wrapped for the data key and deleted from the identity's inbox. A new device would then read the whole history with the data key alone. It costs one identity signature per deletion batch and drops the sender's original seal. Not in the first version unless wanted.
-6. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) came next, reactions later.
+6. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) and reactions (kind 7) came next.
 
 ## Not built yet
 
 - **Divergence between keys.** Copies under several keys are merged, but two keys that disagree raise no warning and no majority vote.
 - **Expired wraps on relays without NIP-40.** A wrap that expired stays on a relay that does not support NIP-40. The data keys could delete their own with a kind 5, as they do for state. Nothing does yet.
-- **Reactions.** Only kinds 14 and 15 are read and written, and the kind 5 that takes one of them back.
+- **Reactions, past the first version.** The user picks among six emojis, or one that someone else already gave. A NIP-30 custom emoji shows as its shortcode: loading its image would tell a server who reads. In a group, nothing says who gave a reaction, only how many did. A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
 - **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A copy sent before iolite kept the ids of its wraps stays on the data relays, hidden by the deletion. A client that does not read the wrapped kind 5 keeps the message.
 - **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. An upload that fails is not retried, there is no queue for it. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A photo goes out with its metadata, the place it was taken included.
 - **Paging.** Each launch asks the relays for every wrap again, and skips the ones it already opened. There is no `since` and no paging for a long history.

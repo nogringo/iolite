@@ -604,6 +604,7 @@ void main() {
     String recipient, {
     required int kind,
     required List<List<String>> tags,
+    String content = '',
   }) =>
       GiftWrap(
         signer: () => sender,
@@ -614,7 +615,7 @@ void main() {
           pubkey: sender.publicKey,
           kind: kind,
           tags: tags,
-          content: '',
+          content: content,
         ),
         recipientPubkey: recipient,
       );
@@ -855,6 +856,226 @@ void main() {
     await a.chat.editMessage(a.chat.conversations.single.last!, 'mine');
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(_wrapsFor(relay, bob.publicKey), hasLength(1));
+  });
+
+  group('reactions', () {
+    Map<String, Set<String>> reactionsOf(_Device device) {
+      final conversation = device.chat.conversations.singleOrNull;
+      final message = conversation?.last;
+      return message == null ? const {} : device.chat.reactionsOf(message);
+    }
+
+    test('a reaction reaches the other, and the copy the data key', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => contentsOf(b).isNotEmpty);
+      final message = b.chat.conversations.single.last!;
+
+      await b.chat.toggleReaction(message, '👍');
+      expect(reactionsOf(b), {
+        '👍': {bob.publicKey},
+      });
+      await _until(() => reactionsOf(a).isNotEmpty);
+      expect(reactionsOf(a), {
+        '👍': {bob.publicKey},
+      });
+      expect(a.chat.unreadOf(a.chat.conversations.single), 0);
+
+      // NIP-25: a kind 7 that names the message and its author
+      final rumor = (await b.chat.store.reactions()).single;
+      expect(rumor.kind, kReactionKind);
+      expect(rumor.pubkey, bob.publicKey);
+      expect(rumor.tags, [
+        ['p', alice.publicKey],
+        ['e', message.id, '', alice.publicKey],
+        ['k', '$kChatMessageKind'],
+      ]);
+      await _until(() => _wrapsFor(relay, bobData.publicKey).isNotEmpty);
+      expect(_wrapsFor(relay, alice.publicKey), hasLength(1));
+      expect(_wrapsFor(relay, bobData.publicKey), hasLength(1));
+      expect(_wrapsFor(relay, bob.publicKey), hasLength(1));
+
+      final later = await open(identity: bob, dataKeys: [bobData]);
+      await _until(() => reactionsOf(later).isNotEmpty);
+      expect(reactionsOf(later), {
+        '👍': {bob.publicKey},
+      });
+    });
+
+    test(
+      'a reaction taken back leaves both sides and the data relays',
+      () async {
+        final store = SqliteLocalStore.inMemory();
+        addTearDown(store.close);
+        final a = await open(identity: alice, dataKeys: [aliceData]);
+        final b = await open(identity: bob, dataKeys: [bobData], store: store);
+        await a.chat.send({bob.publicKey}, 'hello');
+        await _until(() => contentsOf(b).isNotEmpty);
+        final message = b.chat.conversations.single.last!;
+        await b.chat.toggleReaction(message, '❤️');
+        await b.chat.toggleReaction(message, '👍');
+        await _until(() => reactionsOf(a).length == 2);
+        await _until(() => _wrapsFor(relay, bobData.publicKey).length == 2);
+        final heart = (await b.chat.store.reactions()).singleWhere(
+          (rumor) => rumor.content == '❤️',
+        );
+        final copy = (await b.chat.store
+            .copies())[heart.id]![bobData.publicKey];
+
+        await b.chat.toggleReaction(message, '❤️');
+        expect(reactionsOf(b).keys, ['👍']);
+        await _until(() => reactionsOf(a).length == 1);
+        expect(reactionsOf(a).keys, ['👍']);
+        expect(contentsOf(a), ['hello']);
+        expect(await b.chat.store.reactions(), hasLength(1));
+        expect((await b.chat.store.copies()).keys, isNot(contains(heart.id)));
+        await _until(() async => (await a.chat.store.reactions()).length == 1);
+        // NIP-59: the data key takes its copy of the reaction off the relay
+        await _until(() {
+          final ids = _wrapsFor(
+            relay,
+            bobData.publicKey,
+          ).map((wrap) => wrap.id);
+          return ids.length == 2 && !ids.contains(copy);
+        });
+
+        await devices.removeLast().close();
+        final again = await open(
+          identity: bob,
+          dataKeys: [bobData],
+          store: store,
+        );
+        expect(reactionsOf(again).keys, ['👍']);
+      },
+    );
+
+    test('a reaction that comes before its message waits for it', () async {
+      final rumor = Nip01Event(
+        pubkey: bob.publicKey,
+        kind: kChatMessageKind,
+        tags: [
+          ['p', alice.publicKey],
+        ],
+        content: 'late',
+      );
+      relay.publish(
+        await wrapFrom(
+          bob,
+          alice.publicKey,
+          kind: kReactionKind,
+          tags: [
+            ['e', rumor.id],
+          ],
+          content: '🙏',
+        ),
+      );
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await _until(() async => (await a.chat.store.reactions()).isNotEmpty);
+      expect(a.chat.conversations, isEmpty);
+
+      final sender = GiftWrap(
+        signer: () => bob,
+        eventVerifier: Bip340EventVerifier(),
+        signerFactory: _factory,
+      );
+      relay.publish(
+        await sender.toGiftWrap(rumor: rumor, recipientPubkey: alice.publicKey),
+      );
+      await _until(() => a.chat.conversations.isNotEmpty);
+      expect(reactionsOf(a), {
+        '🙏': {bob.publicKey},
+      });
+    });
+
+    test('only a member who is not blocked reacts, once per emoji', () async {
+      final mallory = _factory.createWithNewKeyPair();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      final message = a.chat.conversations.single.last!;
+      final named = [
+        ['e', message.id],
+      ];
+      for (final (sender, content) in [
+        (mallory, '👎'),
+        // NIP-25: a like
+        (bob, '+'),
+        (bob, '👍'),
+      ]) {
+        relay.publish(
+          await wrapFrom(
+            sender,
+            alice.publicKey,
+            kind: kReactionKind,
+            tags: named,
+            content: content,
+          ),
+        );
+      }
+      await _until(() async => (await a.chat.store.reactions()).length == 3);
+      expect(reactionsOf(a), {
+        '👍': {bob.publicKey},
+      });
+
+      await a.chat.toggleReaction(message, '👍');
+      expect(reactionsOf(a), {
+        '👍': {bob.publicKey, alice.publicKey},
+      });
+      // the author of the message is the last p, here the user
+      expect(
+        (await a.chat.store.reactions())
+            .singleWhere((rumor) => rumor.pubkey == alice.publicKey)
+            .tags
+            .where((tag) => tag[0] == 'p'),
+        [
+          ['p', bob.publicKey],
+          ['p', alice.publicKey],
+        ],
+      );
+      a.chat.setBlocked(bob.publicKey, true);
+      expect(a.chat.reactionsOf(message), {
+        '👍': {alice.publicKey},
+      });
+    });
+
+    test('the reactions to a deleted message leave with it', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'oops');
+      await _until(() => contentsOf(b).isNotEmpty);
+      await b.chat.toggleReaction(b.chat.conversations.single.last!, '😂');
+      await _until(() => reactionsOf(a).isNotEmpty);
+      await _until(() => _wrapsFor(relay, bobData.publicKey).length == 1);
+
+      await a.chat.deleteMessage(a.chat.conversations.single.last!);
+      expect(await a.chat.store.reactions(), isEmpty);
+      await _until(() async => (await b.chat.store.reactions()).isEmpty);
+      expect(await b.chat.store.copies(), isEmpty);
+      await _until(() => _wrapsFor(relay, bobData.publicKey).isEmpty);
+    });
+
+    test('a reaction to a message with a timer expires with it', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      final conversation = a.chat.conversationWith({bob.publicKey});
+      a.chat.setDisappearAfter(conversation.id, 3600);
+      await a.chat.send({bob.publicKey}, 'for an hour');
+      final expiresAt = conversation.last!.expiresAt;
+      await _until(() => contentsOf(b).isNotEmpty);
+
+      await b.chat.toggleReaction(b.chat.conversations.single.last!, '👍');
+      await _until(
+        () =>
+            _wrapsFor(relay, alice.publicKey).isNotEmpty &&
+            _wrapsFor(relay, bobData.publicKey).isNotEmpty,
+      );
+      expect(expirationOf(_wrapsFor(relay, alice.publicKey).single), expiresAt);
+      expect(
+        expirationOf(_wrapsFor(relay, bobData.publicKey).single),
+        expiresAt,
+      );
+      expect(expirationOf((await b.chat.store.reactions()).single), isNull);
+    });
   });
 
   test('a report is a kind 1984 signed by the identity', () async {
