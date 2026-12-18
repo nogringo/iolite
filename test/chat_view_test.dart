@@ -255,4 +255,90 @@ void main() {
     await until(() => closed);
     await tester.runAsync(relay.stop);
   });
+
+  testWidgets('a message is answered from its menu, and the answer quotes '
+      'it', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => _chat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    await tester.runAsync(() => chat.send({chat.me}, 'hello'));
+    final conversation = chat.conversationWith({chat.me});
+    final message = conversation.last!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(_NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    Future<void> startReply() async {
+      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reply'));
+      await tester.pumpAndSettle();
+    }
+
+    await startReply();
+    expect(find.text('Replying to yourself'), findsOneWidget);
+    // in its bubble and above the field
+    expect(find.text('hello'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Cancel the reply'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replying to yourself'), findsNothing);
+    expect(find.text('hello'), findsOneWidget);
+
+    await startReply();
+    await tester.enterText(find.byType(TextField), 'hi back');
+    await tester.tap(find.byTooltip('Send'));
+    await until(() => conversation.messages.length == 2);
+    await tester.pumpAndSettle();
+    final answer = conversation.messages.singleWhere((m) => m != message);
+    expect(answer.replyTo, message.id);
+    expect(find.text('Replying to yourself'), findsNothing);
+    // in its bubble and at the top of the answer
+    expect(find.text('hello'), findsNWidgets(2));
+    expect(
+      find.bySemanticsLabel(RegExp('^You, in reply to You: hello, hi back, ')),
+      findsOne,
+    );
+    expect(tester.takeException(), isNull);
+
+    // the quote goes with the message it shows
+    unawaited(chat.deleteMessage(message));
+    await until(() => conversation.messages.length == 1);
+    await tester.pumpAndSettle();
+    expect(find.text('hello'), findsNothing);
+    expect(find.text('hi back'), findsOneWidget);
+    expect(find.text('Original message unavailable'), findsOneWidget);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
 }

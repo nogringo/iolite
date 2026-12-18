@@ -224,6 +224,27 @@ class ChatService extends ChangeNotifier {
     return byEmoji;
   }
 
+  /// The message [message] answers or cites, when this device holds it.
+  /// Anyone can name an id: one of another conversation does not count, and
+  /// one of a blocked account stays hidden.
+  ChatMessage? repliedTo(ChatMessage message) {
+    for (final id in [?message.replyTo, ...message.cited]) {
+      final answered = _messages[id];
+      if (answered == null || isBlocked(answered.sender)) continue;
+      if (answered.conversationId == message.conversationId) return answered;
+    }
+    return null;
+  }
+
+  /// The id of the message [message] is shown with, on this device or not.
+  String? _quotedBy(ChatMessage message) =>
+      repliedTo(message)?.id ?? message.replyTo;
+
+  /// What [message] says, without the address of the message it is shown
+  /// with.
+  String textOf(ChatMessage message) =>
+      message.contentWithout(_quotedBy(message));
+
   bool isGroup(Conversation conversation) =>
       conversation.othersThan(me).length > 1;
 
@@ -732,11 +753,12 @@ class ChatService extends ChangeNotifier {
     await _applyDeletion(deletion);
   }
 
-  /// Gives [message] another text for everyone it was sent to. NIP-17: the
-  /// message is deleted and one with the same `created_at` takes its place,
-  /// with the time it had left. A client that does not follow the deletion
-  /// shows both. Two identity signatures per recipient.
-  Future<void> editMessage(ChatMessage message, String content) async {
+  /// Gives [message] another text for everyone it was sent to, under the
+  /// address of the message it quotes. NIP-17: the message is deleted and
+  /// one with the same `created_at` takes its place, with the time it had
+  /// left. A client that does not follow the deletion shows both. Two
+  /// identity signatures per recipient.
+  Future<void> editMessage(ChatMessage message, String text) async {
     if (message.sender != me || message.rumor.kind != kChatMessageKind) {
       throw ArgumentError.value(
         message.id,
@@ -744,7 +766,9 @@ class ChatService extends ChangeNotifier {
         'Not a text of the user',
       );
     }
-    if (content == message.content || _isPast(message.expiresAt)) return;
+    if (text == textOf(message) || _isPast(message.expiresAt)) return;
+    final address = message.addressIn(_quotedBy(message));
+    final content = address == null ? text : '$address\n\n$text';
     final others = message.participants;
     final expiresAt = message.expiresAt;
     final rumor = Nip01Event(
@@ -767,21 +791,42 @@ class ChatService extends ChangeNotifier {
   /// Sends [content] to [others]. The identity seals one copy per recipient,
   /// and each data key seals the user's own copy. With a timer on the
   /// conversation every copy expires, unless the message only names a group:
-  /// its name would go with it.
-  Future<void> send(Set<String> others, String content, {String? subject}) =>
-      _sendMessage(
-        others,
-        kind: kChatMessageKind,
-        content: content,
-        tags: [
-          if (subject != null) ['subject', subject],
-        ],
-        stays: subject != null && content.isEmpty,
+  /// its name would go with it. NIP-17: an `e` tag names the message of the
+  /// conversation it answers, [replyTo].
+  Future<void> send(
+    Set<String> others,
+    String content, {
+    String? subject,
+    ChatMessage? replyTo,
+  }) async {
+    await _sendMessage(
+      others,
+      kind: kChatMessageKind,
+      content: content,
+      tags: [
+        ?_replyTag(others, replyTo),
+        if (subject != null) ['subject', subject],
+      ],
+      stays: subject != null && content.isEmpty,
+    );
+  }
+
+  List<String>? _replyTag(Set<String> others, ChatMessage? replyTo) {
+    if (replyTo == null) return null;
+    if (replyTo.conversationId != conversationIdOf({me, ...others})) {
+      throw ArgumentError.value(
+        replyTo.id,
+        'replyTo',
+        'Of another conversation',
       );
+    }
+    return replyTagOf(replyTo);
+  }
 
   /// Sends a file to [others], as a NIP-17 kind 15. It is encrypted with a
   /// key only the message carries, and a data key uploads it: the servers do
-  /// not learn the identity, which signs no more than for a text.
+  /// not learn the identity, which signs no more than for a text. It answers
+  /// [replyTo] as a text does.
   ///
   /// Throws a [ChatFileException] when the file is too large or no server
   /// took it.
@@ -791,11 +836,13 @@ class ChatService extends ChangeNotifier {
     required String mimeType,
     int? width,
     int? height,
+    ChatMessage? replyTo,
   }) async {
     final keys = writableKeys;
     if (keys.isEmpty) {
       throw StateError('No data key of the dm scope is reachable here');
     }
+    final replyTag = _replyTag(others, replyTo);
     if (bytes.length > kMaxFileBytes) {
       throw const ChatFileException(ChatFileProblem.tooLarge);
     }
@@ -852,7 +899,7 @@ class ChatService extends ChangeNotifier {
       others,
       kind: kFileMessageKind,
       content: file.url,
-      tags: file.toTags(),
+      tags: [?replyTag, ...file.toTags()],
     );
     _keepFile(rumor.id, bytes);
   }

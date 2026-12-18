@@ -275,7 +275,7 @@ class _ConversationTile extends StatelessWidget {
           : l10n.groupNamed(last.subject!);
     } else {
       final file = last.file;
-      final content = file == null ? last.content : fileLabel(l10n, file);
+      final content = file == null ? chat.textOf(last) : fileLabel(l10n, file);
       preview = last.sender == chat.me
           ? l10n.ownMessagePreview(content)
           : content;

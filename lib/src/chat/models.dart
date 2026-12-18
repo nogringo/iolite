@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dostr_nip01/dostr_nip01.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 
 const kChatMessageKind = 14;
 const kFileMessageKind = 15;
@@ -65,6 +66,39 @@ Uint8List? _bytesOf(String? text) {
     return null;
   }
 }
+
+/// The tag of a message that answers [message], as NIP-17 writes it on a
+/// kind 15. A wrap lives on no relay worth naming.
+List<String> replyTagOf(ChatMessage message) => ['e', message.id, '', 'reply'];
+
+/// NIP-10: the `e` tag marked `reply` names the message [rumor] answers, or
+/// the last one that is not a mention.
+String? _replyToIn(Nip01Event rumor) {
+  String? markerOf(List<String> tag) => tag.length > 3 ? tag[3] : null;
+  final named = [
+    for (final tag in rumor.tags)
+      if (tag.length > 1 && tag[0] == 'e' && markerOf(tag) != 'mention') tag,
+  ];
+  final marked = named.where((tag) => markerOf(tag) == 'reply');
+  return (marked.firstOrNull ?? named.lastOrNull)?[1];
+}
+
+/// The NIP-21 address of an event, as a client that quotes writes it in the
+/// text.
+final _eventAddress = RegExp(r'nostr:(?:note|nevent)1[02-9ac-hj-np-z]+');
+
+String? _eventIdIn(String address) => switch (Nip19Entity.tryDecode(address)) {
+  Note(:final eventId) || Nevent(:final eventId) => eventId,
+  _ => null,
+};
+
+/// NIP-17: the events [rumor] cites, in its `q` tags and in its content.
+List<String> _citedIn(Nip01Event rumor) => {
+  for (final tag in rumor.tags)
+    if (tag.length > 1 && tag[0] == 'q') tag[1],
+  for (final match in _eventAddress.allMatches(rumor.content))
+    ?_eventIdIn(match[0]!),
+}.toList();
 
 /// The encrypted file a NIP-17 kind 15 points to.
 class ChatFile {
@@ -171,8 +205,17 @@ class ChatMessage {
   /// What a kind 15 sends, null for a text and for a file iolite cannot open.
   final ChatFile? file;
 
+  /// The id of the message this one answers, null when it answers none.
+  final String? replyTo;
+
+  /// The ids of the events this one cites. Flotilla answered a message that
+  /// way, up to 1.16.0.
+  final List<String> cited;
+
   ChatMessage._(this.rumor, this.participants, this.expiresAt)
     : conversationId = conversationIdOf(participants),
+      replyTo = _replyToIn(rumor),
+      cited = _citedIn(rumor),
       file = rumor.kind == kFileMessageKind
           ? ChatFile.tryFromRumor(rumor)
           : null,
@@ -195,6 +238,25 @@ class ChatMessage {
 
   /// Sent to name the conversation, with nothing to read.
   bool get onlyNames => subject != null && content.isEmpty;
+
+  /// The content without the addresses of the event [id], for where that
+  /// event shows in their place.
+  String contentWithout(String? id) {
+    if (id == null || !cited.contains(id)) return content;
+    return content
+        .replaceAllMapped(
+          _eventAddress,
+          (match) => _eventIdIn(match[0]!) == id ? '' : match[0]!,
+        )
+        .trim();
+  }
+
+  /// The address the content cites the event [id] by, as it is written.
+  String? addressIn(String? id) => _eventAddress
+      .allMatches(content)
+      .map((match) => match[0]!)
+      .where((address) => _eventIdIn(address) == id)
+      .firstOrNull;
 }
 
 /// A NIP-25 kind 7 that came in a wrap, as NIP-17 allows.

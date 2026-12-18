@@ -166,6 +166,34 @@
   "@youReacted": {
     "description": "Screen reader label, after the count of an emoji under a message, when the user is among those who gave it"
   },
+  "reply": "Reply",
+  "@reply": {
+    "description": "Entry of the menu of a message that makes it the one the next message answers"
+  },
+  "replyingTo": "Replying to {who}",
+  "@replyingTo": {
+    "description": "Above the field where a message is typed, over the message it answers",
+    "placeholders": {
+      "who": {"type": "String"}
+    }
+  },
+  "replyingToYourself": "Replying to yourself",
+  "cancelReply": "Cancel the reply",
+  "@cancelReply": {
+    "description": "Tooltip of the button that makes the message being typed answer no other"
+  },
+  "inReplyTo": "in reply to {who}: {excerpt}",
+  "@inReplyTo": {
+    "description": "Read by a screen reader after the sender of a message that answers another. Who is a name, or the word for the user",
+    "placeholders": {
+      "who": {"type": "String"},
+      "excerpt": {"type": "String"}
+    }
+  },
+  "answeredMessageUnavailable": "Original message unavailable",
+  "@answeredMessageUnavailable": {
+    "description": "In place of the message another one answers, when this device does not have it"
+  },
   "editMessage": "Edit message",
   "editMessageHelper": "The others see the new text in its place. An app that ignores the request shows both.",
   "@editMessageHelper": {

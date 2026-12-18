@@ -8,6 +8,7 @@ import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -856,6 +857,306 @@ void main() {
     await a.chat.editMessage(a.chat.conversations.single.last!, 'mine');
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(_wrapsFor(relay, bob.publicKey), hasLength(1));
+  });
+
+  group('replies', () {
+    // an answer that cites has the address of what it quotes in its content
+    ChatMessage saying(
+      _Device device,
+      Conversation conversation,
+      String text,
+    ) =>
+        conversation.messages.singleWhere((m) => device.chat.textOf(m) == text);
+
+    test('a reply names the message it answers, for the other too', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'when?');
+      await _until(() => contentsOf(b).isNotEmpty);
+      final theirs = b.chat.conversations.single;
+      final question = theirs.last!;
+      expect(question.replyTo, isNull);
+      expect(b.chat.repliedTo(question), isNull);
+
+      await b.chat.send({alice.publicKey}, 'at noon', replyTo: question);
+      final answer = saying(b, theirs, 'at noon');
+      // NIP-17: an `e` tag names the message a kind 14 answers, and the
+      // content is the text alone, or a client that reads both quotes twice
+      expect(answer.rumor.tags, [
+        ['p', alice.publicKey],
+        ['e', question.id, '', 'reply'],
+      ]);
+      expect(answer.content, 'at noon');
+      expect(b.chat.repliedTo(answer), same(question));
+
+      await _until(() => contentsOf(a).length == 2);
+      final mine = a.chat.conversations.single;
+      expect(
+        a.chat.repliedTo(saying(a, mine, 'at noon')),
+        same(named(mine, 'when?')),
+      );
+      // a reply costs what a message costs
+      expect(_wrapsFor(relay, alice.publicKey), hasLength(1));
+
+      final later = await open(identity: bob, dataKeys: [bobData]);
+      await _until(() => contentsOf(later).length == 2);
+      final again = later.chat.conversations.single;
+      expect(
+        later.chat.repliedTo(saying(later, again, 'at noon'))?.content,
+        'when?',
+      );
+    });
+
+    test('a file answers a message as a text does', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'a photo?');
+      await _until(() => contentsOf(b).isNotEmpty);
+      final theirs = b.chat.conversations.single;
+      final question = theirs.last!;
+
+      await b.chat.sendFile(
+        {alice.publicKey},
+        Uint8List.fromList(List.generate(500, (i) => i % 251)),
+        mimeType: 'image/png',
+        replyTo: question,
+      );
+      final answer = theirs.messages.singleWhere((m) => m.file != null);
+      expect(answer.rumor.tags.take(2), [
+        ['p', alice.publicKey],
+        ['e', question.id, '', 'reply'],
+      ]);
+
+      await _until(() => contentsOf(a).length == 2);
+      final mine = a.chat.conversations.single;
+      final received = mine.messages.singleWhere((m) => m.file != null);
+      expect(a.chat.repliedTo(received)?.content, 'a photo?');
+    });
+
+    test('an edited reply still answers its message', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final conversation = a.chat.conversationWith({bob.publicKey});
+      await a.chat.send({bob.publicKey}, 'first');
+      final first = conversation.last!;
+      await a.chat.send({bob.publicKey}, 'secnd', replyTo: first);
+
+      final before = saying(a, conversation, 'secnd');
+      await a.chat.editMessage(before, 'second');
+      final after = saying(a, conversation, 'second');
+      expect(a.chat.repliedTo(after), same(first));
+      expect(after.content, 'second');
+      expect(after.rumor.tags, before.rumor.tags);
+
+      // the same text asks nothing of the identity
+      await a.chat.editMessage(after, 'second');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(_wrapsFor(relay, bob.publicKey), hasLength(4));
+    });
+
+    test('a reply outlives the message it answers', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'oops');
+      await _until(() => contentsOf(b).isNotEmpty);
+      final theirs = b.chat.conversations.single;
+      await b.chat.send({alice.publicKey}, 'what?', replyTo: theirs.last!);
+      await _until(() => contentsOf(a).length == 2);
+      final mine = a.chat.conversations.single;
+
+      await a.chat.deleteMessage(named(mine, 'oops'));
+      await _until(() => contentsOf(b).length == 1);
+      for (final device in [a, b]) {
+        final answer = device.chat.conversations.single.messages.single;
+        expect(device.chat.textOf(answer), 'what?');
+        expect(answer.replyTo, isNotNull);
+        expect(device.chat.repliedTo(answer), isNull);
+      }
+    });
+
+    test('a message of another conversation or of a blocked account is not '
+        'quoted', () async {
+      final carol = _factory.createWithNewKeyPair();
+      (await _relayLists(relay, carol)).forEach(relay.publish);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({bob.publicKey}, 'between us');
+      final secret = a.chat.conversations.single.last!;
+      await expectLater(
+        a.chat.send({carol.publicKey}, 'x', replyTo: secret),
+        throwsArgumentError,
+      );
+      await expectLater(
+        a.chat.sendFile(
+          {carol.publicKey},
+          Uint8List(8),
+          mimeType: 'image/png',
+          replyTo: secret,
+        ),
+        throwsArgumentError,
+      );
+      expect(contentsOf(a), ['between us']);
+
+      // anyone can name an id
+      relay.publish(
+        await wrapFrom(
+          carol,
+          alice.publicKey,
+          kind: kChatMessageKind,
+          tags: [
+            ['p', alice.publicKey],
+            ['e', secret.id],
+          ],
+          content: 'I know',
+        ),
+      );
+      await _until(() => contentsOf(a).length == 2);
+      final theirs = a.chat.conversationWith({carol.publicKey});
+      expect(theirs.last!.replyTo, secret.id);
+      expect(a.chat.repliedTo(theirs.last!), isNull);
+
+      await a.chat.send({carol.publicKey}, 'so?', replyTo: theirs.last!);
+      final answer = saying(a, theirs, 'so?');
+      expect(a.chat.repliedTo(answer)?.content, 'I know');
+      a.chat.setBlocked(carol.publicKey, true);
+      expect(a.chat.repliedTo(answer), isNull);
+    });
+
+    test('a message that cites another one of its conversation quotes '
+        'it', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({bob.publicKey}, 'when?');
+      final conversation = a.chat.conversations.single;
+      final question = conversation.last!;
+      Future<ChatMessage> fromBob(String content, [List<String>? tag]) async {
+        relay.publish(
+          await wrapFrom(
+            bob,
+            alice.publicKey,
+            kind: kChatMessageKind,
+            tags: [
+              ['p', alice.publicKey],
+              ?tag,
+            ],
+            content: content,
+          ),
+        );
+        await _until(
+          () => conversation.messages.any((m) => m.content == content),
+        );
+        return named(conversation, content);
+      }
+
+      // NIP-21, as a client that quotes writes it in the text
+      final address = Nevent(
+        eventId: question.id,
+        relays: const ['wss://relay.test'],
+        author: alice.publicKey,
+        kind: kChatMessageKind,
+      ).uri;
+      final answer = await fromBob('$address\n\nat noon');
+      expect(answer.replyTo, isNull);
+      expect(a.chat.repliedTo(answer), same(question));
+      expect(a.chat.textOf(answer), 'at noon');
+      expect(answer.content, startsWith('nostr:nevent1'));
+
+      final tagged = await fromBob('or later', ['q', question.id, '', '']);
+      expect(a.chat.repliedTo(tagged), same(question));
+      expect(a.chat.textOf(tagged), 'or later');
+
+      // what is not a message of the conversation stays an address
+      final note = Note('f' * 64).uri;
+      final shared = await fromBob('read $note');
+      expect(a.chat.repliedTo(shared), isNull);
+      expect(a.chat.textOf(shared), 'read $note');
+      final both = await fromBob('${Note(question.id).uri} like $note');
+      expect(a.chat.repliedTo(both), same(question));
+      expect(a.chat.textOf(both), 'like $note');
+
+      // an edit keeps the address the user does not see, here on a message
+      // the user sent from a client that cites
+      relay.publish(
+        await wrapFrom(
+          alice,
+          alice.publicKey,
+          kind: kChatMessageKind,
+          tags: [
+            ['p', bob.publicKey],
+          ],
+          content: '${Note(answer.id).uri}\n\nto late',
+        ),
+      );
+      await _until(() => conversation.messages.length == 6);
+      final mine = saying(a, conversation, 'to late');
+      await a.chat.editMessage(mine, 'too late');
+      final edited = saying(a, conversation, 'too late');
+      expect(edited.content, '${Note(answer.id).uri}\n\ntoo late');
+      expect(a.chat.repliedTo(edited), same(answer));
+    });
+
+    test('the tag marked as the reply is the one a message answers', () {
+      final ids = [for (final char in 'abc'.split('')) char * 64];
+      String? replyToOf(List<List<String>> tags) => ChatMessage.fromRumor(
+        Nip01Event(
+          pubkey: alice.publicKey,
+          kind: kChatMessageKind,
+          tags: [
+            ['p', bob.publicKey],
+            ...tags,
+          ],
+          content: '',
+        ),
+      ).replyTo;
+
+      expect(replyToOf([]), isNull);
+      // NIP-17, on a kind 14 and on a kind 15
+      expect(
+        replyToOf([
+          ['e', ids[0], 'wss://relay.test'],
+        ]),
+        ids[0],
+      );
+      expect(
+        replyToOf([
+          ['e', ids[0], '', 'reply'],
+        ]),
+        ids[0],
+      );
+      // NIP-10: the root, then the parent, marked or by their place
+      expect(
+        replyToOf([
+          ['e', ids[0], '', 'root'],
+          ['e', ids[1], '', 'reply'],
+          ['e', ids[2], '', 'mention'],
+        ]),
+        ids[1],
+      );
+      expect(
+        replyToOf([
+          ['e', ids[1], '', 'reply'],
+          ['e', ids[0], '', 'root'],
+        ]),
+        ids[1],
+      );
+      expect(
+        replyToOf([
+          ['e', ids[0]],
+          ['e', ids[1]],
+        ]),
+        ids[1],
+      );
+      expect(
+        replyToOf([
+          ['e', ids[0], '', 'root'],
+        ]),
+        ids[0],
+      );
+      expect(
+        replyToOf([
+          ['e', ids[2], '', 'mention'],
+          ['q', ids[1]],
+        ]),
+        isNull,
+      );
+    });
   });
 
   group('reactions', () {

@@ -31,6 +31,16 @@ String formatTimer(AppLocalizations l10n, int seconds) {
   return l10n.minutes((seconds / 60).ceil());
 }
 
+/// What stands for [message] where it is quoted, on one line.
+String _excerptOf(
+  AppLocalizations l10n,
+  ChatService chat,
+  ChatMessage message,
+) => switch (message.file) {
+  final file? => fileLabel(l10n, file),
+  null => chat.textOf(message).replaceAll(RegExp(r'\s+'), ' ').trim(),
+};
+
 /// Sets after how long what the user sends to a conversation disappears.
 class DisappearMenu extends StatelessWidget {
   static const _timers = [300, 3600, 86400, 604800, 2419200];
@@ -218,7 +228,9 @@ class _EditMessageDialog extends StatefulWidget {
 }
 
 class _EditMessageDialogState extends State<_EditMessageDialog> {
-  late final _text = TextEditingController(text: widget.message.content);
+  late final _text = TextEditingController(
+    text: widget.chat.textOf(widget.message),
+  );
   bool _sending = false;
   String? _error;
 
@@ -325,6 +337,9 @@ class _ChatViewState extends State<ChatView> {
   String? _error;
   Attachment? _attachment;
   bool _sendingFile = false;
+
+  /// The message the next one answers.
+  ChatMessage? _replyTo;
   late final void Function() _stopPastedFiles;
 
   ChatService get _chat => widget.chat;
@@ -357,7 +372,15 @@ class _ChatViewState extends State<ChatView> {
     // a draft written on another device, while nothing is typed here
     final draft = _chat.draft(_conversation.id);
     if (!_focus.hasFocus && _input.text != draft) _input.text = draft;
-    setState(() {});
+    setState(() {
+      // deleted, expired or blocked while the answer was typed
+      if (!_chat.messagesOf(_conversation).contains(_replyTo)) _replyTo = null;
+    });
+  }
+
+  void _replyingTo(ChatMessage? message) {
+    setState(() => _replyTo = message);
+    if (message != null) _focus.requestFocus();
   }
 
   /// Makes what [source] gives the file that waits to be sent. False when
@@ -386,11 +409,12 @@ class _ChatViewState extends State<ChatView> {
   Future<void> _pick({bool fromGallery = false}) =>
       _attach(() => pickAttachment(fromGallery: fromGallery));
 
-  /// Sends the file that waits, then the text. Null once the file is sent,
-  /// or why it was not.
+  /// Sends the file that waits, which answers the message the user picked.
+  /// Null once the file is sent, or why it was not.
   Future<String?> _sendAttachment(AppLocalizations l10n) async {
     final attachment = _attachment;
     if (attachment == null) return null;
+    final replyTo = _replyTo;
     setState(() => _sendingFile = true);
     String? error;
     try {
@@ -400,6 +424,7 @@ class _ChatViewState extends State<ChatView> {
         mimeType: attachment.mimeType,
         width: attachment.width,
         height: attachment.height,
+        replyTo: replyTo,
       );
     } on ChatFileException catch (e) {
       error = fileProblemText(l10n, e.problem, e.details);
@@ -409,7 +434,9 @@ class _ChatViewState extends State<ChatView> {
     if (mounted) {
       setState(() {
         _sendingFile = false;
-        if (error == null) _attachment = null;
+        if (error != null) return;
+        _attachment = null;
+        if (identical(_replyTo, replyTo)) _replyTo = null;
       });
     }
     return error;
@@ -425,14 +452,24 @@ class _ChatViewState extends State<ChatView> {
     if (fileError != null) return setState(() => _error = fileError);
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    // a file sent just before already carried the answer
+    final replyTo = _replyTo;
     _input.clear();
     _chat.setDraft(_conversation.id, '');
+    setState(() => _replyTo = null);
     try {
-      await _chat.send(_conversation.othersThan(_chat.me), text);
+      await _chat.send(
+        _conversation.othersThan(_chat.me),
+        text,
+        replyTo: replyTo,
+      );
     } on Exception catch (e) {
       if (!mounted) return;
       _input.text = text;
-      setState(() => _error = l10n.notSent('$e'));
+      setState(() {
+        _replyTo ??= replyTo;
+        _error = l10n.notSent('$e');
+      });
     }
   }
 
@@ -605,9 +642,11 @@ class _ChatViewState extends State<ChatView> {
                             announce: announce,
                             loadsImage: mine || answered,
                             reactions: _chat.reactionsOf(message),
+                            answered: _chat.repliedTo(message),
                             onReact: _chat.canWrite
                                 ? (emoji) => _react(message, emoji)
                                 : null,
+                            onReply: () => _replyingTo(message),
                             onEdit:
                                 mine &&
                                     _chat.canWrite &&
@@ -649,6 +688,14 @@ class _ChatViewState extends State<ChatView> {
               attachment: attachment,
               sending: _sendingFile,
               onRemove: () => setState(() => _attachment = null),
+            ),
+          if (_replyTo case final replyTo?)
+            _ReplyBar(
+              message: replyTo,
+              excerpt: _excerptOf(l10n, _chat, replyTo),
+              mine: replyTo.sender == _chat.me,
+              profiles: widget.profiles,
+              onCancel: () => _replyingTo(null),
             ),
           _composer(),
         ],
@@ -700,7 +747,12 @@ class _ChatViewState extends State<ChatView> {
         const SizedBox(width: 4),
         Expanded(
           child: CallbackShortcuts(
-            bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.enter): _send,
+              if (_replyTo != null)
+                const SingleActivator(LogicalKeyboardKey.escape): () =>
+                    _replyingTo(null),
+            },
             child: PasteAttachments(
               onPaste: () => _attach(pasteAttachment),
               child: TextField(
@@ -813,6 +865,136 @@ class _BlockedBar extends StatelessWidget {
   );
 }
 
+/// The message the next one answers, above the field where it is typed.
+class _ReplyBar extends StatelessWidget {
+  final ChatMessage message;
+  final String excerpt;
+  final bool mine;
+  final Profiles profiles;
+  final VoidCallback onCancel;
+
+  const _ReplyBar({
+    required this.message,
+    required this.excerpt,
+    required this.mine,
+    required this.profiles,
+    required this.onCancel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 4, 0, 4),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.reply,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FutureBuilder(
+                  future: profiles.of(message.sender),
+                  builder: (context, snapshot) => Text(
+                    mine
+                        ? l10n.replyingToYourself
+                        : l10n.replyingTo(
+                            snapshot.data?.name ?? shortNpub(message.sender),
+                          ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Text(excerpt, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.cancelReply,
+            icon: const Icon(Icons.close),
+            onPressed: onCancel,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The message a bubble answers, at its top.
+class _Quote extends StatelessWidget {
+  /// What it says on one line, null when this device does not hold it.
+  final String? excerpt;
+
+  /// Who wrote it, as the user reads it.
+  final String who;
+  final Color foreground;
+
+  const _Quote({
+    required this.excerpt,
+    required this.who,
+    required this.foreground,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final faded = foreground.withValues(alpha: 0.8);
+    final excerpt = this.excerpt;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(left: 8),
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: faded, width: 3)),
+      ),
+      child: excerpt == null
+          ? Text(
+              l10n.answeredMessageUnavailable,
+              style: TextStyle(
+                color: faded,
+                fontSize: 13,
+                fontStyle: FontStyle.italic,
+              ),
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  who,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  excerpt,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: faded, fontSize: 13, height: 1.3),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
 class _Bubble extends StatelessWidget {
   final ChatMessage message;
   final bool mine;
@@ -824,8 +1006,15 @@ class _Bubble extends StatelessWidget {
   /// Who reacted, by emoji.
   final Map<String, Set<String>> reactions;
 
+  /// The message this one answers, null when it answers none or this device
+  /// does not hold it.
+  final ChatMessage? answered;
+
   /// Gives a reaction or takes it back. Null where the user cannot write.
   final void Function(String emoji)? onReact;
+
+  /// Makes this message the one the next answers.
+  final VoidCallback onReply;
 
   /// Null for a message the user cannot give another text, or take back.
   final VoidCallback? onEdit, onDelete;
@@ -840,7 +1029,9 @@ class _Bubble extends StatelessWidget {
     required this.announce,
     required this.loadsImage,
     required this.reactions,
+    required this.answered,
     required this.onReact,
+    required this.onReply,
     required this.onEdit,
     required this.onDelete,
     required this.chat,
@@ -864,6 +1055,7 @@ class _Bubble extends StatelessWidget {
       onSelected: (action) => action(),
       itemBuilder: (_) => [
         _QuickReactions(given: given, onReact: onReact),
+        PopupMenuItem(value: onReply, child: Text(context.l10n.reply)),
         if (onEdit != null)
           PopupMenuItem(value: onEdit, child: Text(context.l10n.edit)),
         if (onDelete != null)
@@ -930,32 +1122,50 @@ class _Bubble extends StatelessWidget {
   /// in words.
   Widget _described(BuildContext context) => FutureBuilder(
     future: profiles.of(message.sender),
-    builder: (context, snapshot) {
-      final who = mine
-          ? context.l10n.you
-          : snapshot.data?.name ?? shortNpub(message.sender);
-      final file = message.file;
-      return Semantics(
-        container: true,
-        // a file keeps the button that opens it
-        excludeSemantics: file == null,
-        // once the name is known, or it would be read twice
-        liveRegion:
-            announce && snapshot.connectionState == ConnectionState.done,
-        label: [
-          who,
-          if (file == null) message.content,
-          formatTime(message.createdAt),
-          if (message.expiresAt != null) context.l10n.disappearingMessage,
-        ].join(', '),
-        child: _bubble(context),
-      );
-    },
+    builder: (context, sender) => FutureBuilder(
+      future: answered == null ? null : profiles.of(answered!.sender),
+      builder: (context, answeredSender) {
+        final l10n = context.l10n;
+        String nameOf(String pubkey, Profile? profile) =>
+            pubkey == chat.me ? l10n.you : profile?.name ?? shortNpub(pubkey);
+        final answered = this.answered;
+        final answeredWho = answered == null
+            ? ''
+            : nameOf(answered.sender, answeredSender.data);
+        final excerpt = answered == null
+            ? null
+            : _excerptOf(l10n, chat, answered);
+        final file = message.file;
+        return Semantics(
+          container: true,
+          // a file keeps the button that opens it
+          excludeSemantics: file == null,
+          // once the names are known, or it would be read twice
+          liveRegion:
+              announce &&
+              sender.connectionState == ConnectionState.done &&
+              (answered == null ||
+                  answeredSender.connectionState == ConnectionState.done),
+          label: [
+            nameOf(message.sender, sender.data),
+            if (excerpt != null)
+              l10n.inReplyTo(answeredWho, excerpt)
+            else if (message.replyTo != null)
+              l10n.answeredMessageUnavailable,
+            if (file == null) chat.textOf(message),
+            formatTime(message.createdAt),
+            if (message.expiresAt != null) l10n.disappearingMessage,
+          ].join(', '),
+          child: _bubble(context, answeredWho, excerpt),
+        );
+      },
+    ),
   );
 
-  Widget _bubble(BuildContext context) {
+  Widget _bubble(BuildContext context, String answeredWho, String? excerpt) {
     final scheme = Theme.of(context).colorScheme;
     final foreground = mine ? scheme.onPrimary : scheme.onSurface;
+    final content = _content(foreground);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 520),
       child: Container(
@@ -969,50 +1179,67 @@ class _Bubble extends StatelessWidget {
             bottomRight: Radius.circular(mine ? 4 : 18),
           ),
         ),
-        child: Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          spacing: 10,
-          children: [
-            if (message.file == null)
-              SelectableText(
-                message.content,
-                style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
-              )
-            else
-              FileContent(
-                chat: chat,
-                message: message,
-                foreground: foreground,
-                loadsImage: loadsImage,
-              ),
-            ExcludeSemantics(
-              child: Row(
+        child: message.replyTo == null && excerpt == null
+            ? content
+            : Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (message.expiresAt != null) ...[
-                    Icon(
-                      Icons.timer_outlined,
-                      size: 12,
-                      color: foreground.withValues(alpha: 0.8),
-                    ),
-                    const SizedBox(width: 3),
-                  ],
-                  Text(
-                    formatTime(message.createdAt),
-                    style: TextStyle(
-                      color: foreground.withValues(alpha: 0.8),
-                      fontSize: 11,
+                  ExcludeSemantics(
+                    child: _Quote(
+                      excerpt: excerpt,
+                      who: answeredWho,
+                      foreground: foreground,
                     ),
                   ),
+                  content,
                 ],
+              ),
+      ),
+    );
+  }
+
+  Widget _content(Color foreground) => Wrap(
+    alignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.end,
+    spacing: 10,
+    children: [
+      if (message.file == null)
+        SelectableText(
+          chat.textOf(message),
+          style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
+        )
+      else
+        FileContent(
+          chat: chat,
+          message: message,
+          foreground: foreground,
+          loadsImage: loadsImage,
+        ),
+      ExcludeSemantics(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (message.expiresAt != null) ...[
+              Icon(
+                Icons.timer_outlined,
+                size: 12,
+                color: foreground.withValues(alpha: 0.8),
+              ),
+              const SizedBox(width: 3),
+            ],
+            Text(
+              formatTime(message.createdAt),
+              style: TextStyle(
+                color: foreground.withValues(alpha: 0.8),
+                fontSize: 11,
               ),
             ),
           ],
         ),
       ),
-    );
-  }
+    ],
+  );
 }
 
 String _reactionTooltip(AppLocalizations l10n, String emoji, bool given) =>
