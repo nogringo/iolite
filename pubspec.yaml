@@ -1,0 +1,44 @@
+name: iolite
+description: "A NIP-17 client that keeps the identity for what others read and data keys for the rest."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.0
+  crypto: ^3.0.6
+  flutter_secure_storage: ^10.0.0
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  sqlite3: ^3.9.2
+  web: ^1.1.1
+  dostr_bip340: ^0.1.0
+  dostr_core: ^0.1.1
+  dostr_fetchers: ^0.1.0
+  dostr_nip01: ^0.1.1
+  dostr_nip07: ^0.1.1
+  dostr_nip19: ^0.1.0
+  dostr_nip46: ^0.2.0
+  dostr_nip49: ^0.1.0
+  dostr_nip55: ^0.1.1
+  dostr_noble: ^0.1.0
+  dostr_nip59: ^0.1.0
+  dostr_publish_queue: ^0.1.0
+  dostr_signer: ^0.2.1
+  dostr_url_set: ^0.1.0
+  qr: ^4.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  # not published
+  dostr_mock_relay:
+    path: ../dostr/packages/mock_relay
+
+flutter:
+  uses-material-design: true

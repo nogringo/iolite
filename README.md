@@ -1,0 +1,34 @@
+# iolite
+
+A NIP-17 client that applies [Separation of Identity and Data](https://jumble.social/notes/naddr1qvzqqqr4gupzpv3tq6c9rl2jx2tx4y6y5c6dj4krmse60a0vmjkea5gam3qjpfljq9v8wumn8ghj7un9d3shjtnrd3skgmmwd9sjumn9wshkuur4vgckkee5wdj8v73nds6xvu3e89hry6ny0ge8vercv5ex6urpvdmxzwphdp4kget5wcmnv7thv93hxen3x4kx2ut3w4mn2ar9qythwumn8ghj7un9d3shjtnswf5k6ctv9ehx2ap0qqg8zuj8t9mnwutewfax24t32dh85svadm3): the identity signs and opens only what involves other people, and data keys keep everything the user writes for themselves.
+
+[docs/data-keys.md](docs/data-keys.md) is the protocol: the event that lists the data keys, what is stored under them, and how each signer type reaches them.
+
+## What the identity is asked
+
+- One encryption and one signature per recipient of a message.
+- Two decryptions per incoming message, once per device.
+- One encryption and one signature when the data key list or the DM relay list changes.
+
+The copy of each sent message, the read markers and the drafts are sealed by the data keys.
+
+## Run
+
+iolite is built on [dostr](https://github.com/nogringo/dostr), taken from pub.dev. The tests also use `dostr_mock_relay`, which is not published, so `flutter pub get` needs a checkout of dostr next to this one, in `../dostr`.
+
+```bash
+flutter pub get
+flutter run
+flutter test
+```
+
+The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two accounts against a local relay and check where each wrap lands.
+
+## Layout
+
+- [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, how it is fetched and published, and the signers of the keys this device can reach.
+- [lib/src/chat/](lib/src/chat/): messages and state (read markers, drafts) on top of NIP-59.
+- [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike.
+- [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
+- [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity.
+- [lib/src/ui/](lib/src/ui/): the screens.

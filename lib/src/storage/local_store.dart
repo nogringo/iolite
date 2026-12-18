@@ -1,0 +1,41 @@
+/// Where iolite keeps its data on a device: text records under text keys, in
+/// a few named tables. Everything is read by key or whole, so nothing here
+/// needs a query.
+abstract interface class LocalStore {
+  Future<String?> read(String table, String key);
+
+  Future<Map<String, String>> readAll(String table);
+
+  Future<void> write(String table, Map<String, String> records);
+
+  Future<void> delete(String table, Iterable<String> keys);
+
+  Future<void> deleteByPrefix(String table, String keyPrefix);
+
+  Future<void> close();
+}
+
+abstract final class Tables {
+  static const messages = 'messages';
+  static const wraps = 'wraps';
+  static const state = 'state';
+  static const dataKeyList = 'data_key_list';
+  static const decryptions = 'decryptions';
+  static const publishQueue = 'publish_queue';
+
+  static const all = [
+    messages,
+    wraps,
+    state,
+    dataKeyList,
+    decryptions,
+    publishQueue,
+  ];
+}
+
+/// The first key after those that start with [prefix], which must not be
+/// empty.
+String endOfPrefix(String prefix) {
+  final last = prefix.codeUnitAt(prefix.length - 1);
+  return prefix.substring(0, prefix.length - 1) + String.fromCharCode(last + 1);
+}

@@ -1,0 +1,377 @@
+import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../chat/chat_service.dart';
+import '../chat/models.dart';
+import '../config.dart';
+import '../profiles.dart';
+import '../services.dart';
+import 'chat_view.dart';
+import 'keys_screen.dart';
+import 'profile_widgets.dart';
+import 'theme.dart';
+
+class HomeScreen extends StatefulWidget {
+  final Session session;
+
+  const HomeScreen({super.key, required this.session});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String? _openId;
+
+  ChatService get _chat => widget.session.chat!;
+  Profiles get _profiles => widget.session.services.profiles;
+
+  void _open(Conversation conversation, {required bool wide}) {
+    if (wide) {
+      setState(() => _openId = conversation.id);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: SafeArea(
+            child: ChatView(
+              chat: _chat,
+              profiles: _profiles,
+              conversation: conversation,
+              showBack: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _newChat({required bool wide}) async {
+    final others = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => const _NewChatDialog(),
+    );
+    if (others == null || others.isEmpty || !mounted) return;
+    _open(_chat.conversationWith(others), wide: wide);
+  }
+
+  void _openKeys() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => KeysScreen(session: widget.session),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 840;
+      return ListenableBuilder(
+        listenable: _chat,
+        builder: (context, _) {
+          final list = _list(wide);
+          if (!wide) return list;
+          final open = _chat.conversationById(_openId);
+          return Scaffold(
+            body: SafeArea(
+              child: Row(
+                children: [
+                  SizedBox(width: 340, child: list),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    child: open == null
+                        ? const _NothingOpen()
+                        : ChatView(
+                            key: ValueKey(open.id),
+                            chat: _chat,
+                            profiles: _profiles,
+                            conversation: open,
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  Widget _list(bool wide) {
+    final conversations = _chat.conversations;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Messages'),
+        actions: [
+          IconButton(
+            tooltip: 'New conversation',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _newChat(wide: wide),
+          ),
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'Account',
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: _openKeys,
+                child: const Text('Keys and relays'),
+              ),
+              PopupMenuItem(
+                value: widget.session.services.logout,
+                child: const Text('Log out'),
+              ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              child: Avatar(
+                profiles: _profiles,
+                pubkey: widget.session.pubkey,
+                radius: 16,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (!_chat.hasDmRelays)
+            _Notice(
+              axis: KeyAxis.identity,
+              text:
+                  "Nobody can write to you yet: your identity hasn't said "
+                  'where it receives messages.',
+              action: 'Publish ${fallbackRelays.length} relays',
+              onAction: () => _chat.publishDmRelays(fallbackRelays),
+            ),
+          if (!_chat.canWrite)
+            _Notice(
+              axis: KeyAxis.data,
+              text:
+                  'Read only on this device: none of your data keys is '
+                  'reachable here.',
+              action: 'Add a key',
+              onAction: _openKeys,
+            ),
+          Expanded(
+            child: conversations.isEmpty
+                ? _Empty(onNew: () => _newChat(wide: wide))
+                : ListView.builder(
+                    itemCount: conversations.length,
+                    itemBuilder: (context, index) {
+                      final conversation = conversations[index];
+                      return _ConversationTile(
+                        chat: _chat,
+                        profiles: _profiles,
+                        conversation: conversation,
+                        selected: wide && conversation.id == _openId,
+                        onTap: () => _open(conversation, wide: wide),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConversationTile extends StatelessWidget {
+  final ChatService chat;
+  final Profiles profiles;
+  final Conversation conversation;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ConversationTile({
+    required this.chat,
+    required this.profiles,
+    required this.conversation,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final others = conversation.othersThan(chat.me).toList();
+    final last = conversation.last!;
+    final unread = chat.unreadOf(conversation);
+    final draft = chat.draft(conversation.id);
+    return ListTile(
+      selected: selected,
+      selectedTileColor: theme.colorScheme.surfaceContainer,
+      onTap: onTap,
+      leading: Avatar(profiles: profiles, pubkey: others.first),
+      title: ConversationTitle(
+        profiles: profiles,
+        others: others,
+        style: TextStyle(
+          fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500,
+        ),
+      ),
+      subtitle: draft.isNotEmpty
+          ? Text(
+              'Draft: $draft',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: theme.colorScheme.tertiary),
+            )
+          : Text(
+              last.sender == chat.me ? 'You: ${last.content}' : last.content,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(formatTime(last.createdAt), style: theme.textTheme.labelSmall),
+          const SizedBox(height: 4),
+          if (unread > 0)
+            Badge(
+              label: Text('$unread'),
+              backgroundColor: theme.colorScheme.primary,
+            )
+          else
+            const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  final KeyAxis axis;
+  final String text;
+  final String action;
+  final VoidCallback onAction;
+
+  const _Notice({
+    required this.axis,
+    required this.text,
+    required this.action,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
+    child: Row(
+      children: [
+        KeyMark(axis),
+        const SizedBox(width: 14),
+        Expanded(child: Text(text)),
+        TextButton(onPressed: onAction, child: Text(action)),
+      ],
+    ),
+  );
+}
+
+class _Empty extends StatelessWidget {
+  final VoidCallback onNew;
+
+  const _Empty({required this.onNew});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('No conversations yet.'),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: onNew, child: const Text('Write to someone')),
+        ],
+      ),
+    ),
+  );
+}
+
+class _NothingOpen extends StatelessWidget {
+  const _NothingOpen();
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Text(
+      'Pick a conversation.',
+      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
+}
+
+class _NewChatDialog extends StatefulWidget {
+  const _NewChatDialog();
+
+  @override
+  State<_NewChatDialog> createState() => _NewChatDialogState();
+}
+
+class _NewChatDialogState extends State<_NewChatDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final pubkeys = <String>{};
+    for (final part in _controller.text.split(RegExp(r'[\s,]+'))) {
+      if (part.isEmpty) continue;
+      final pubkey = _pubkeyOf(part);
+      if (pubkey == null) {
+        setState(() => _error = '"$part" is not an npub, nprofile or hex key.');
+        return;
+      }
+      pubkeys.add(pubkey);
+    }
+    if (pubkeys.isEmpty) return;
+    Navigator.of(context).pop(pubkeys);
+  }
+
+  static final _hex = RegExp(r'^[0-9a-f]{64}$');
+
+  static String? _pubkeyOf(String input) {
+    if (_hex.hasMatch(input)) return input;
+    try {
+      return switch (Nip19Entity.decode(input)) {
+        Npub(:final pubkey) || Nprofile(:final pubkey) => pubkey,
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('New conversation'),
+    content: SizedBox(
+      width: 420,
+      child: TextField(
+        controller: _controller,
+        autofocus: true,
+        minLines: 1,
+        maxLines: 4,
+        decoration: InputDecoration(
+          labelText: 'npub',
+          helperText: 'Several keys, one per line, start a group.',
+          errorText: _error,
+          errorMaxLines: 3,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('Start')),
+    ],
+  );
+}
