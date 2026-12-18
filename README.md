@@ -10,6 +10,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One encryption and one signature per recipient of a reaction, and as much again to take it back.
 - Two decryptions per incoming message, once per device.
 - One encryption and one signature when the data key list or the DM relay list changes.
+- One signature when the relay list (kind 10002) changes. What lives on its write relays is copied to the ones it gains as it is, already signed.
 - One signature per report of an account (NIP-56), which is public.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.
 

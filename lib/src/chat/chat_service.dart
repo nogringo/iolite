@@ -64,6 +64,7 @@ class ChatService extends ChangeNotifier {
 
   DataKeyList list;
   List<RelayUrl> _identityRelays = [];
+  var _dmRelaysAt = 0;
 
   final _conversations = <String, Conversation>{};
   final _messages = <String, ChatMessage>{};
@@ -312,6 +313,7 @@ class ChatService extends ChangeNotifier {
     switch (lookup) {
       case EventFound(:final event):
         _identityRelays = dmRelaysOf(event);
+        _dmRelaysAt = event.createdAt;
         hasDmRelays = _identityRelays.isNotEmpty;
       case EventNotFound():
         hasDmRelays = false;
@@ -325,6 +327,7 @@ class ChatService extends ChangeNotifier {
   /// Publishes the identity's kind 10050, the relays where others send it
   /// messages. One identity signature.
   Future<void> publishDmRelays(List<String> urls) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final event = await identity.sign(
       Nip01Event(
         pubkey: me,
@@ -333,8 +336,12 @@ class ChatService extends ChangeNotifier {
           for (final url in urls) ['relay', url],
         ],
         content: '',
+        // a relay keeps the newer of two versions
+        createdAt: max(now, _dmRelaysAt + 1),
       ),
     );
+    _dmRelaysAt = event.createdAt;
+    await dmRelaysFetcher.cache?.save(event);
     await queue.publish(
       event,
       relaySet: UrlSet.fallback([UrlSet.outbox(me), UrlSet.explicit(urls)]),

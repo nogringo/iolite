@@ -16,10 +16,12 @@ import 'config.dart';
 import 'data_keys/data_key_list.dart';
 import 'data_keys/data_key_list_repository.dart';
 import 'data_keys/data_signers.dart';
+import 'event_cache.dart';
 import 'identity_creation.dart';
 import 'platform.dart';
 import 'profile_editor.dart';
 import 'profiles.dart';
+import 'relay_list_editor.dart';
 import 'signers/saved_identities.dart';
 import 'signers/signer_codec.dart';
 import 'storage/local_decryption_cache.dart';
@@ -93,8 +95,17 @@ class Services {
     final signerFactory = platformSignerFactory();
     final reqs = RelayReqs(relayManager: relayManager, eventVerifier: verifier);
     final publishes = RelayPublishes(relayManager: relayManager);
-    final nip65 = Nip65Fetcher(reqs: reqs);
-    final dmRelays = DmRelaysFetcher(reqs: reqs, nip65Fetcher: nip65);
+    // With both, a list this device published is read from the cache at
+    // once, and never replaced by an older one a relay still gives.
+    final cache = MemoryEventCache();
+    final checks = MemoryLookupCheckStore();
+    final nip65 = Nip65Fetcher(reqs: reqs, cache: cache, checks: checks);
+    final dmRelays = DmRelaysFetcher(
+      reqs: reqs,
+      nip65Fetcher: nip65,
+      cache: cache,
+      checks: checks,
+    );
     final blossomServers = BlossomServersFetcher(
       reqs: reqs,
       nip65Fetcher: nip65,
@@ -290,6 +301,7 @@ class Session extends ChangeNotifier {
   DataKeyListRepository? _lists;
   ChatService? chat;
   ProfileEditor? profile;
+  RelayListEditor? relayList;
   DataKeyList _list = const DataKeyList();
   bool _closed = false;
 
@@ -301,13 +313,14 @@ class Session extends ChangeNotifier {
     final store = _store = await openLocalStore('iolite_$pubkey');
     final cache = LocalDecryptionCache(store);
     final identity = this.identity = CachedNostrSigner(account, cache: cache);
+    final metadata = MetadataFetcher(
+      reqs: services.reqs,
+      nip65Fetcher: services.nip65,
+      maxAge: Duration.zero,
+    );
     profile = ProfileEditor(
       identity: identity,
-      fetcher: MetadataFetcher(
-        reqs: services.reqs,
-        nip65Fetcher: services.nip65,
-        maxAge: Duration.zero,
-      ),
+      fetcher: metadata,
       queue: services.queue,
       blossom: services.blossom,
       blossomServers: services.blossomServers,
@@ -326,6 +339,21 @@ class Session extends ChangeNotifier {
       queue: services.queue,
       reqs: services.reqs,
       nip65Fetcher: services.nip65,
+    );
+    relayList = RelayListEditor(
+      identity: identity,
+      fetcher: Nip65Fetcher(
+        reqs: services.reqs,
+        cache: services.nip65.cache,
+        maxAge: Duration.zero,
+      ),
+      queue: services.queue,
+      hosted: [
+        metadata,
+        services.dmRelays,
+        services.blossomServers,
+        lists.fetcher,
+      ],
     );
 
     final cached = await lists.cached();

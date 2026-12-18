@@ -43,7 +43,9 @@ class DataKeyListRepository {
   final LocalStore store;
   final NostrSigner identity;
   final PublishQueue queue;
-  final OutboxFetcher _fetcher;
+
+  /// Finds the list on the write relays of the identity.
+  final OutboxFetcher fetcher;
 
   static const _current = 'current';
 
@@ -53,7 +55,7 @@ class DataKeyListRepository {
     required this.queue,
     required RelayReqs reqs,
     required Nip65Fetcher nip65Fetcher,
-  }) : _fetcher = OutboxFetcher(
+  }) : fetcher = OutboxFetcher(
          reqs: reqs,
          kind: kDataKeyListKind,
          name: 'data-keys',
@@ -85,7 +87,7 @@ class DataKeyListRepository {
   /// cached one.
   Future<DataKeyListState> refresh() async {
     final cached = await _cached();
-    final lookup = await _fetcher.lookup(identity.publicKey);
+    final lookup = await fetcher.lookup(identity.publicKey);
     switch (lookup) {
       case EventFound(:final event)
           when cached == null || event.createdAt > cached.createdAt:

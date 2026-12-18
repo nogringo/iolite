@@ -431,6 +431,17 @@
   "replaceKeyBody": "Your data moves to the new key, then the old key asks the relays to forget it. Someone who already has the old key keeps what they downloaded.",
   "addSecondKey": "Add a second key",
   "secondKeyBody": "Every write then goes under both keys. If one is lost or overwritten, the other copy remains.",
+  "messageRelays": "Message relays",
+  "messageRelaysBody": "Where others send you their messages.",
+  "profileRelays": "Profile relays",
+  "profileRelaysBody": "Where your profile lives, and where other apps look for your message relays.",
+  "relayListNotRead": "Your relay list could not be read, so iolite will not rewrite it: {detail}",
+  "@relayListNotRead": {
+    "description": "The detail is what each relay did, in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
   "dataRelays": "Data relays",
   "dataRelaysBody": "Where your data keys store their wraps. They see a pubkey with no visible link to your identity.",
   "showQrCode": "Show QR code",
@@ -458,6 +469,8 @@
   "keepOneRelay": "Keep at least one relay.",
   "relayAddresses": "Relay addresses",
   "dataRelaysHelper": "One per line. Data already stored stays on the old relays.",
+  "messageRelaysHelper": "One per line. Messages already received stay on the old relays.",
+  "profileRelaysHelper": "One per line. Your profile and your lists are copied to the relays you add.",
   "saveRelays": "Save relays",
 
   "report": "Report",
