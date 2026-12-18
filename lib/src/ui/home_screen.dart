@@ -195,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           if (conversations.isNotEmpty || _query.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: CallbackShortcuts(
                 bindings: {
                   if (_query.isNotEmpty)
@@ -208,6 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   decoration: InputDecoration(
                     hintText: l10n.search,
                     isDense: true,
+                    enabledBorder: quietFieldBorder,
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _query.isEmpty
                         ? null
@@ -316,6 +317,10 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
+TextStyle? _timeStyle(ThemeData theme) => theme.textTheme.labelSmall?.copyWith(
+  color: theme.colorScheme.onSurfaceVariant,
+);
+
 /// A message a search found, under the name of its conversation.
 class _FoundMessage extends StatelessWidget {
   final ChatService chat;
@@ -371,9 +376,12 @@ class _FoundMessage extends StatelessWidget {
     final others = conversation.othersThan(chat.me).toList();
     return ListTile(
       selected: selected,
-      selectedTileColor: theme.colorScheme.surfaceContainer,
       onTap: onTap,
-      leading: Avatar(profiles: profiles, pubkey: others.first),
+      leading: ConversationAvatar(
+        profiles: profiles,
+        conversationId: conversation.id,
+        others: others,
+      ),
       title: Row(
         children: [
           Expanded(
@@ -385,10 +393,7 @@ class _FoundMessage extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            formatTime(message.createdAt),
-            style: theme.textTheme.labelSmall,
-          ),
+          Text(formatTime(message.createdAt), style: _timeStyle(theme)),
         ],
       ),
       subtitle: Text.rich(
@@ -403,6 +408,7 @@ class _FoundMessage extends StatelessWidget {
         ),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
       ),
     );
   }
@@ -436,28 +442,12 @@ class _ConversationTile extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       items: others.length > 1
-          ? [
-              PopupMenuItem(
-                enabled: chat.canWrite,
-                value: () => showDialog<void>(
-                  context: context,
-                  builder: (_) =>
-                      GroupNameDialog(chat: chat, conversation: conversation),
-                ),
-                child: Text(context.l10n.nameGroup),
-              ),
-              PopupMenuItem(
-                value: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => MembersDialog(
-                    chat: chat,
-                    profiles: profiles,
-                    conversation: conversation,
-                  ),
-                ),
-                child: Text(context.l10n.members),
-              ),
-            ]
+          ? groupActions(
+              context,
+              chat: chat,
+              profiles: profiles,
+              conversation: conversation,
+            )
           : accountActions(
               context,
               chat: chat,
@@ -519,9 +509,12 @@ class _ConversationTile extends StatelessWidget {
     }
     return ListTile(
       selected: selected,
-      selectedTileColor: theme.colorScheme.surfaceContainer,
       onTap: onTap,
-      leading: Avatar(profiles: profiles, pubkey: others.first),
+      leading: ConversationAvatar(
+        profiles: profiles,
+        conversationId: conversation.id,
+        others: others,
+      ),
       // the time and the count sit in the two lines, which grow with the
       // text size where a trailing column would overflow
       title: Row(
@@ -537,7 +530,7 @@ class _ConversationTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(formatTime(last.createdAt), style: theme.textTheme.labelSmall),
+          Text(formatTime(last.createdAt), style: _timeStyle(theme)),
         ],
       ),
       subtitle: Row(
@@ -550,7 +543,12 @@ class _ConversationTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: theme.colorScheme.tertiary),
                   )
-                : Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis),
+                : Text(
+                    preview,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                  ),
           ),
           if (unread > 0) ...[
             const SizedBox(width: 8),

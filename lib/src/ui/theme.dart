@@ -39,36 +39,46 @@ abstract final class IoliteTheme {
 
   static ThemeData _theme(ColorScheme scheme) {
     final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+    // Material spaces out the letters of its small sizes, which reads loose
+    // next to the tight titles
+    TextStyle? flat(TextStyle? style) => style?.copyWith(letterSpacing: 0);
+    final text = base.textTheme;
     return base.copyWith(
       scaffoldBackgroundColor: scheme.surface,
-      textTheme: base.textTheme.copyWith(
-        headlineMedium: base.textTheme.headlineMedium?.copyWith(
+      textTheme: text.copyWith(
+        headlineMedium: text.headlineMedium?.copyWith(
           fontWeight: FontWeight.w600,
           letterSpacing: -0.6,
         ),
-        titleLarge: base.textTheme.titleLarge?.copyWith(
+        titleLarge: text.titleLarge?.copyWith(
           fontWeight: FontWeight.w600,
           letterSpacing: -0.3,
         ),
-        titleMedium: base.textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-        bodyLarge: base.textTheme.bodyLarge?.copyWith(
-          fontSize: 15,
-          height: 1.45,
-        ),
-        bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.45),
+        titleMedium: flat(text.titleMedium)
+            ?.copyWith(fontWeight: FontWeight.w600),
+        titleSmall: flat(text.titleSmall),
+        bodyLarge: flat(text.bodyLarge)?.copyWith(fontSize: 15, height: 1.45),
+        bodyMedium: flat(text.bodyMedium)?.copyWith(height: 1.45),
+        bodySmall: flat(text.bodySmall),
+        labelLarge: flat(text.labelLarge),
+        labelMedium: flat(text.labelMedium),
+        labelSmall: flat(text.labelSmall),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        actionsPadding: const EdgeInsets.only(right: 12),
+        actionsPadding: const EdgeInsets.only(right: 8),
       ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant.withValues(alpha: 0.5),
         space: 1,
+      ),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        selectedColor: scheme.onSurface,
+        selectedTileColor: scheme.surfaceContainer,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -78,6 +88,12 @@ abstract final class IoliteTheme {
     );
   }
 }
+
+/// For a field without a label: its fill alone, until it has the focus.
+final quietFieldBorder = OutlineInputBorder(
+  borderRadius: BorderRadius.circular(12),
+  borderSide: BorderSide.none,
+);
 
 /// Which key a piece of interface is about.
 enum KeyAxis {

@@ -293,20 +293,24 @@
       }
     }
   },
+  "conversationActions": "Conversation actions",
+  "@conversationActions": {
+    "description": "Tooltip of the button that opens the menu of the open conversation"
+  },
   "disappearingMessages": "Disappearing messages",
   "@disappearingMessages": {
-    "description": "Tooltip and title of the menu that sets after how long the messages the user sends to a conversation disappear"
+    "description": "Entry of the menu of a conversation, and title of the dialog it opens, which sets after how long the messages the user sends to the conversation disappear"
   },
   "disappearingMessagesOn": "Disappearing messages: {duration}",
   "@disappearingMessagesOn": {
-    "description": "Tooltip of the same menu once a timer is set. The duration is one of minutes, hours, days or weeks",
+    "description": "Tooltip of the button that shows a timer is set and opens the same dialog. The duration is one of minutes, hours, days or weeks",
     "placeholders": {
       "duration": {"type": "String"}
     }
   },
   "disappearOff": "Off",
   "@disappearOff": {
-    "description": "Entry of the disappearing messages menu that keeps the messages"
+    "description": "Entry of the disappearing messages dialog that keeps the messages"
   },
   "disappearingMessage": "disappearing message",
   "@disappearingMessage": {

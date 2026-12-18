@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/models.dart';
@@ -170,6 +172,125 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('a mouse shows the menu of the message it is over, and nothing '
+      'is sent from an empty field', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    await tester.runAsync(() async {
+      await chat.send({chat.me}, 'first');
+      await chat.send({chat.me}, 'second');
+    });
+    final conversation = chat.conversationWith({chat.me});
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    bool sendEnabled() =>
+        tester.widget<IconButton>(find.byType(IconButton).last).onPressed !=
+        null;
+    expect(sendEnabled(), isFalse);
+    await tester.enterText(find.byType(TextField), '  ');
+    await tester.pump();
+    expect(sendEnabled(), isFalse);
+    await tester.enterText(find.byType(TextField), 'third');
+    await tester.pump();
+    expect(sendEnabled(), isTrue);
+
+    double menuOpacityOf(String content) => tester
+        .widget<Opacity>(
+          find.descendant(
+            of: find
+                .ancestor(of: find.text(content), matching: find.byType(Row))
+                .first,
+            matching: find.byType(Opacity),
+          ),
+        )
+        .opacity;
+    // a touch screen has no mouse to show them
+    expect(menuOpacityOf('first'), 1);
+    expect(menuOpacityOf('second'), 1);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(5, 5));
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    expect(menuOpacityOf('first'), 0);
+    expect(menuOpacityOf('second'), 0);
+
+    await mouse.moveTo(tester.getCenter(find.text('first')));
+    await tester.pump();
+    expect(menuOpacityOf('first'), 1);
+    expect(menuOpacityOf('second'), 0);
+
+    // it stays while its menu is open, with the mouse on the menu
+    Future<void> clickAt(Offset position) async {
+      await mouse.moveTo(position);
+      await mouse.down(position);
+      await mouse.up();
+      await tester.pumpAndSettle();
+    }
+
+    await clickAt(
+      tester.getCenter(
+        find.descendant(
+          of: find
+              .ancestor(of: find.text('first'), matching: find.byType(Row))
+              .first,
+          matching: find.byTooltip('Message actions'),
+        ),
+      ),
+    );
+    await mouse.moveTo(tester.getCenter(find.text('Reply')));
+    await tester.pump();
+    expect(menuOpacityOf('first'), 1);
+    await clickAt(const Offset(5, 5));
+    expect(find.text('Reply'), findsNothing);
+    expect(menuOpacityOf('first'), 0);
+
+    // the keyboard shows the one it is on
+    for (var i = 0; i < 20 && menuOpacityOf('first') == 0; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(menuOpacityOf('first'), 1);
+    expect(menuOpacityOf('second'), 0);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('a message is answered from its menu, and the answer quotes '
       'it', (tester) async {
     tester.view.physicalSize = const Size(340, 640);
@@ -228,6 +349,7 @@ void main() {
 
     await startReply();
     await tester.enterText(find.byType(TextField), 'hi back');
+    await tester.pump();
     await tester.tap(find.byTooltip('Send'));
     await until(() => conversation.messages.length == 2);
     await tester.pumpAndSettle();
@@ -330,6 +452,7 @@ void main() {
 
     // what the user sends shows, at the end
     await tester.enterText(find.byType(TextField), 'sent');
+    await tester.pump();
     await tester.tap(find.byTooltip('Send'));
     await until(() => conversation.messages.length == 41);
     await tester.pumpAndSettle();

@@ -14,6 +14,7 @@ import 'l10n.dart';
 import 'moderation.dart';
 import 'pasted_files.dart';
 import 'profile_widgets.dart';
+import 'theme.dart';
 
 String formatTime(int createdAt) {
   final time = DateTime.fromMillisecondsSinceEpoch(createdAt * 1000);
@@ -44,44 +45,66 @@ String _excerptOf(
   null => chat.textOf(message).replaceAll(RegExp(r'\s+'), ' ').trim(),
 };
 
+const _timers = [300, 3600, 86400, 604800, 2419200];
+
 /// Sets after how long what the user sends to a conversation disappears.
-class DisappearMenu extends StatelessWidget {
-  static const _timers = [300, 3600, 86400, 604800, 2419200];
-
-  final ChatService chat;
-  final String conversationId;
-
-  const DisappearMenu({
-    super.key,
-    required this.chat,
-    required this.conversationId,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final current = chat.disappearAfter(conversationId);
-    return PopupMenuButton<int>(
-      tooltip: current > 0
-          ? l10n.disappearingMessagesOn(formatTimer(l10n, current))
-          : l10n.disappearingMessages,
-      enabled: chat.canWrite,
-      icon: Icon(current > 0 ? Icons.timer_outlined : Icons.timer_off_outlined),
-      onSelected: (seconds) => chat.setDisappearAfter(conversationId, seconds),
-      itemBuilder: (_) => [
-        PopupMenuItem(enabled: false, child: Text(l10n.disappearingMessages)),
+Future<void> _pickDisappearAfter(
+  BuildContext context,
+  ChatService chat,
+  String conversationId,
+) async {
+  final l10n = context.l10n;
+  final current = chat.disappearAfter(conversationId);
+  final picked = await showDialog<int>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: Text(l10n.disappearingMessages),
+      children: [
         for (final seconds in [0, ..._timers])
-          CheckedPopupMenuItem(
-            value: seconds,
-            checked: seconds == current,
-            child: Text(
+          ListTile(
+            selected: seconds == current,
+            selectedTileColor: Colors.transparent,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            title: Text(
               seconds == 0 ? l10n.disappearOff : formatTimer(l10n, seconds),
             ),
+            trailing: seconds == current ? const Icon(Icons.check) : null,
+            onTap: () => Navigator.of(context).pop(seconds),
           ),
       ],
-    );
-  }
+    ),
+  );
+  if (picked != null) chat.setDisappearAfter(conversationId, picked);
 }
+
+/// Name and members of the group [conversation], as the entries of a menu
+/// whose value is called once picked.
+List<PopupMenuEntry<VoidCallback>> groupActions(
+  BuildContext context, {
+  required ChatService chat,
+  required Profiles profiles,
+  required Conversation conversation,
+}) => [
+  PopupMenuItem(
+    enabled: chat.canWrite,
+    value: () => showDialog<void>(
+      context: context,
+      builder: (_) => GroupNameDialog(chat: chat, conversation: conversation),
+    ),
+    child: Text(context.l10n.nameGroup),
+  ),
+  PopupMenuItem(
+    value: () => showDialog<void>(
+      context: context,
+      builder: (_) => MembersDialog(
+        chat: chat,
+        profiles: profiles,
+        conversation: conversation,
+      ),
+    ),
+    child: Text(context.l10n.members),
+  ),
+];
 
 /// The name of a group, or the names of the others.
 class ConversationTitle extends StatelessWidget {
@@ -570,6 +593,8 @@ class _ChatViewState extends State<ChatView> {
     final answered = messages.any((message) => message.sender == _chat.me);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     final blocked = _chat.everyoneBlocked(_conversation);
+    final timer = _chat.disappearAfter(_conversation.id);
+    void pickTimer() => _pickDisappearAfter(context, _chat, _conversation.id);
     int indexOfKey(Key key) {
       final id = (key as ValueKey<String>).value;
       return messages.indexWhere((message) => message.id == id);
@@ -647,9 +672,10 @@ class _ChatViewState extends State<ChatView> {
                 const BackButton()
               else
                 const SizedBox(width: 8),
-              Avatar(
+              ConversationAvatar(
                 profiles: widget.profiles,
-                pubkey: others.first,
+                conversationId: _conversation.id,
+                others: others,
                 radius: 16,
               ),
               const SizedBox(width: 12),
@@ -664,43 +690,42 @@ class _ChatViewState extends State<ChatView> {
                   ),
                 ),
               ),
-              DisappearMenu(chat: _chat, conversationId: _conversation.id),
-              if (isGroup) ...[
+              if (timer > 0)
                 IconButton(
-                  tooltip: l10n.nameGroup,
-                  icon: const Icon(Icons.drive_file_rename_outline),
-                  onPressed: _chat.canWrite
-                      ? () => showDialog<void>(
-                          context: context,
-                          builder: (_) => GroupNameDialog(
-                            chat: _chat,
-                            conversation: _conversation,
-                          ),
-                        )
-                      : null,
+                  tooltip: l10n.disappearingMessagesOn(
+                    formatTimer(l10n, timer),
+                  ),
+                  icon: const Icon(Icons.timer_outlined),
+                  onPressed: _chat.canWrite ? pickTimer : null,
                 ),
-                IconButton(
-                  tooltip: l10n.members,
-                  icon: const Icon(Icons.group_outlined),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => MembersDialog(
+              PopupMenuButton<VoidCallback>(
+                tooltip: l10n.conversationActions,
+                onSelected: (action) => action(),
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    enabled: _chat.canWrite,
+                    value: pickTimer,
+                    child: Text(l10n.disappearingMessages),
+                  ),
+                  if (isGroup)
+                    ...groupActions(
+                      context,
                       chat: _chat,
                       profiles: widget.profiles,
                       conversation: _conversation,
+                    )
+                  else if (others.first != _chat.me)
+                    ...accountActions(
+                      context,
+                      chat: _chat,
+                      profiles: widget.profiles,
+                      pubkey: others.first,
                     ),
-                  ),
-                ),
-              ] else if (others.first != _chat.me)
-                AccountMenu(
-                  chat: _chat,
-                  profiles: widget.profiles,
-                  pubkey: others.first,
-                ),
+                ],
+              ),
             ],
           ),
         ),
-        const Divider(),
         Expanded(
           child: messages.isEmpty
               ? Center(
@@ -823,7 +848,16 @@ class _ChatViewState extends State<ChatView> {
   }
 
   Widget _composer() => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 8, 8, 12),
+    // the send button ends where the bubbles do, and a padded tap target
+    // already keeps it 4 from the edge
+    padding: EdgeInsets.fromLTRB(
+      4,
+      8,
+      Theme.of(context).materialTapTargetSize == MaterialTapTargetSize.padded
+          ? 12
+          : 16,
+      12,
+    ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -848,6 +882,8 @@ class _ChatViewState extends State<ChatView> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
                   hintText: _hint(context.l10n),
+                  enabledBorder: quietFieldBorder,
+                  disabledBorder: quietFieldBorder,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 12,
@@ -859,10 +895,18 @@ class _ChatViewState extends State<ChatView> {
           ),
         ),
         const SizedBox(width: 4),
-        IconButton.filled(
-          tooltip: context.l10n.send,
-          icon: const Icon(Icons.arrow_upward),
-          onPressed: _chat.canWrite && !_sendingFile ? _send : null,
+        ListenableBuilder(
+          listenable: _input,
+          builder: (context, _) => IconButton.filled(
+            tooltip: context.l10n.send,
+            icon: const Icon(Icons.arrow_upward),
+            onPressed:
+                _chat.canWrite &&
+                    !_sendingFile &&
+                    (_attachment != null || _input.text.trim().isNotEmpty)
+                ? _send
+                : null,
+          ),
         ),
       ],
     ),
@@ -1126,36 +1170,36 @@ class _Bubble extends StatelessWidget {
     required this.profiles,
   });
 
-  Widget _menu(BuildContext context, void Function(String emoji) onReact) {
-    final given = {
-      for (final MapEntry(key: emoji, value: senders) in reactions.entries)
-        if (senders.contains(chat.me)) emoji,
-    };
-    return PopupMenuButton<VoidCallback>(
-      tooltip: context.l10n.messageActions,
-      icon: Icon(
-        Icons.more_horiz,
-        size: 18,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-      // as tall as a bubble of one line
-      style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
-      onSelected: (action) => action(),
-      itemBuilder: (_) => [
-        _QuickReactions(given: given, onReact: onReact),
-        PopupMenuItem(value: onReply, child: Text(context.l10n.reply)),
-        if (onEdit != null)
-          PopupMenuItem(value: onEdit, child: Text(context.l10n.edit)),
-        if (onDelete != null)
-          PopupMenuItem(value: onDelete, child: Text(context.l10n.delete)),
-      ],
-    );
-  }
+  List<PopupMenuEntry<VoidCallback>> _actions(
+    BuildContext context,
+    void Function(String emoji) onReact,
+  ) => [
+    _QuickReactions(
+      given: {
+        for (final MapEntry(key: emoji, value: senders) in reactions.entries)
+          if (senders.contains(chat.me)) emoji,
+      },
+      onReact: onReact,
+    ),
+    PopupMenuItem(value: onReply, child: Text(context.l10n.reply)),
+    if (onEdit != null)
+      PopupMenuItem(value: onEdit, child: Text(context.l10n.edit)),
+    if (onDelete != null)
+      PopupMenuItem(value: onDelete, child: Text(context.l10n.delete)),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final onReact = this.onReact;
+    if (onReact == null) return _row(context, null);
+    return _MenuOnHover(
+      items: (context) => _actions(context, onReact),
+      builder: _row,
+    );
+  }
+
+  Widget _row(BuildContext context, Widget? menu) {
     final theme = Theme.of(context);
-    final menu = onReact == null ? null : _menu(context, onReact!);
     return Padding(
       padding: EdgeInsets.only(top: startsGroup ? 10 : 2),
       child: Column(
@@ -1183,22 +1227,26 @@ class _Bubble extends StatelessWidget {
             ],
           ),
           if (reactions.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                alignment: mine ? WrapAlignment.end : WrapAlignment.start,
-                children: [
-                  for (final MapEntry(key: emoji, value: senders)
-                      in reactions.entries)
-                    _ReactionChip(
-                      emoji: emoji,
-                      count: senders.length,
-                      given: senders.contains(chat.me),
-                      onTap: onReact == null ? null : () => onReact!(emoji),
-                    ),
-                ],
+            // over the edge of the bubble they are about
+            Transform.translate(
+              offset: const Offset(0, -6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Wrap(
+                  spacing: 2,
+                  runSpacing: 2,
+                  alignment: mine ? WrapAlignment.end : WrapAlignment.start,
+                  children: [
+                    for (final MapEntry(key: emoji, value: senders)
+                        in reactions.entries)
+                      _ReactionChip(
+                        emoji: emoji,
+                        count: senders.length,
+                        given: senders.contains(chat.me),
+                        onTap: onReact == null ? null : () => onReact!(emoji),
+                      ),
+                  ],
+                ),
               ),
             ),
         ],
@@ -1334,6 +1382,69 @@ class _Bubble extends StatelessWidget {
   );
 }
 
+/// A message beside the button of its menu. Where there is a mouse, the
+/// button shows only on the message under it, or once the keyboard is on it.
+class _MenuOnHover extends StatefulWidget {
+  final PopupMenuItemBuilder<VoidCallback> items;
+  final Widget Function(BuildContext context, Widget menu) builder;
+
+  const _MenuOnHover({required this.items, required this.builder});
+
+  @override
+  State<_MenuOnHover> createState() => _MenuOnHoverState();
+}
+
+class _MenuOnHoverState extends State<_MenuOnHover> {
+  bool _hovered = false;
+  bool _focused = false;
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final mouse = RendererBinding.instance.mouseTracker;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: widget.builder(
+        context,
+        ListenableBuilder(
+          listenable: mouse,
+          builder: (context, button) => Opacity(
+            opacity: _hovered || _focused || _open || !mouse.mouseIsConnected
+                ? 1
+                : 0,
+            // hidden from the eye only
+            alwaysIncludeSemantics: true,
+            child: button,
+          ),
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (focused) => setState(() => _focused = focused),
+            child: PopupMenuButton<VoidCallback>(
+              tooltip: context.l10n.messageActions,
+              icon: Icon(
+                Icons.more_horiz,
+                size: 18,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              // as tall as a bubble of one line
+              style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+              onOpened: () => setState(() => _open = true),
+              onCanceled: () => setState(() => _open = false),
+              onSelected: (action) {
+                setState(() => _open = false);
+                action();
+              },
+              itemBuilder: widget.items,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 String _reactionTooltip(AppLocalizations l10n, String emoji, bool given) =>
     given ? l10n.removeReaction(emoji) : l10n.reactWith(emoji);
 
@@ -1428,7 +1539,10 @@ class _ReactionChip extends StatelessWidget {
         ].join(', '),
         child: Material(
           color: given ? scheme.primaryContainer : scheme.surfaceContainerHigh,
-          shape: const StadiumBorder(),
+          // a rim, where it lies over the bubble
+          shape: StadiumBorder(
+            side: BorderSide(color: scheme.surface, width: 2),
+          ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,

@@ -107,6 +107,7 @@
   "fileNotSaved": "Ce fichier n'a pas pu être enregistré.",
   "kilobytes": "{count} ko",
   "megabytes": "{count} Mo",
+  "conversationActions": "Actions de la conversation",
   "disappearingMessages": "Messages éphémères",
   "disappearingMessagesOn": "Messages éphémères : {duration}",
   "disappearOff": "Désactivés",

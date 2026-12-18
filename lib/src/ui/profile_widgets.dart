@@ -2,6 +2,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../profiles.dart';
 
+/// A color of [seed], which is hexadecimal, and the one that reads on it.
+(Color, Color) _colorsOf(String seed) {
+  final hue = int.parse(seed.substring(0, 4), radix: 16) % 360;
+  final background = HSLColor.fromAHSL(1, hue.toDouble(), 0.4, 0.5).toColor();
+  // whichever of the two keeps 4.5:1 on this hue
+  final foreground = background.computeLuminance() < 0.18
+      ? Colors.white
+      : Colors.black;
+  return (background, foreground);
+}
+
 /// The picture of a profile, or its initial on a color of its pubkey.
 class Avatar extends StatelessWidget {
   final Profiles profiles;
@@ -20,14 +31,9 @@ class Avatar extends StatelessWidget {
     future: profiles.of(pubkey),
     builder: (context, snapshot) {
       final profile = snapshot.data;
-      final hue = int.parse(pubkey.substring(0, 4), radix: 16) % 360;
       final picture = profile?.picture;
-      final background = HSLColor.fromAHSL(
-        1,
-        hue.toDouble(),
-        0.4,
-        0.5,
-      ).toColor();
+      final name = profile?.name;
+      final (background, foreground) = _colorsOf(pubkey);
       return CircleAvatar(
         radius: radius,
         backgroundColor: background,
@@ -36,20 +42,47 @@ class Avatar extends StatelessWidget {
         onForegroundImageError: picture == null ? null : (_, _) {},
         // the name next to it is what a screen reader should say
         child: ExcludeSemantics(
-          child: Text(
-            (profile?.name ?? pubkey).characters.first.toUpperCase(),
-            style: TextStyle(
-              // whichever of the two keeps 4.5:1 on this hue
-              color: background.computeLuminance() < 0.18
-                  ? Colors.white
-                  : Colors.black,
-              fontSize: radius * 0.85,
-            ),
-          ),
+          child: name == null
+              // the first character of a pubkey would say nothing
+              ? Icon(Icons.person, size: radius * 1.1, color: foreground)
+              : Text(
+                  name.characters.first.toUpperCase(),
+                  style: TextStyle(color: foreground, fontSize: radius * 0.85),
+                ),
         ),
       );
     },
   );
+}
+
+/// The avatar of the other in a conversation, or the sign of a group on a
+/// color of its id.
+class ConversationAvatar extends StatelessWidget {
+  final Profiles profiles;
+  final String conversationId;
+  final List<String> others;
+  final double radius;
+
+  const ConversationAvatar({
+    super.key,
+    required this.profiles,
+    required this.conversationId,
+    required this.others,
+    this.radius = 20,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (others.length == 1) {
+      return Avatar(profiles: profiles, pubkey: others.single, radius: radius);
+    }
+    final (background, foreground) = _colorsOf(conversationId);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: background,
+      child: Icon(Icons.group, size: radius * 1.1, color: foreground),
+    );
+  }
 }
 
 /// The name of a profile, or its shortened npub.
