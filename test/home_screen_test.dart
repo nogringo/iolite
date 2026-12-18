@@ -16,9 +16,9 @@ import 'package:material_ui/material_ui.dart';
 import 'local_chat.dart';
 
 class _Named implements MetadataFetcher {
-  final String name;
+  final String profileName;
 
-  _Named(this.name);
+  _Named(this.profileName);
 
   @override
   Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
@@ -26,7 +26,7 @@ class _Named implements MetadataFetcher {
         pubkey: pubkey,
         kind: 0,
         tags: const [],
-        content: jsonEncode({'name': name}),
+        content: jsonEncode({'name': profileName}),
       );
 
   @override
