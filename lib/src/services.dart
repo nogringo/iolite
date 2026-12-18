@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
@@ -19,6 +18,7 @@ import 'data_keys/data_signers.dart';
 import 'identity_creation.dart';
 import 'platform.dart';
 import 'profiles.dart';
+import 'signers/saved_identities.dart';
 import 'signers/signer_codec.dart';
 import 'storage/local_decryption_cache.dart';
 import 'storage/local_publish_queue_store.dart';
@@ -27,11 +27,9 @@ import 'storage/open_local_store.dart';
 
 const clientMetadata = Nip46ClientMetadata(name: appName);
 
-/// What lives as long as the app: relays, the publish queue, and the session
-/// of the identity that is logged in.
+/// What lives as long as the app: relays, the publish queue, the identities
+/// this device keeps and the session of the one that is logged in.
 class Services {
-  static const _identityKey = 'iolite_identity';
-
   final RelayManager relayManager;
   final RelayReqs reqs;
   final RelayPublishes publishes;
@@ -48,6 +46,12 @@ class Services {
 
   /// The session of the logged identity, null when logged out.
   final session = ValueNotifier<Session?>(null);
+
+  late final _saved = SavedIdentities(storage: secureStorage, codec: codec);
+  Future<void> _sessionChange = Future.value();
+
+  /// The identities this device keeps, in the order they were added.
+  List<String> get identities => _saved.pubkeys;
 
   Services._({
     required this.relayManager,
@@ -133,21 +137,23 @@ class Services {
   }
 
   Future<void> _restore() async {
-    final saved = await secureStorage.read(key: _identityKey);
-    if (saved == null) return;
-    final signer = codec.decode(jsonDecode(saved));
-    if (signer != null) _open(signer);
+    final signer = await _saved.restore();
+    if (signer != null) unawaited(_show(signer));
   }
 
-  /// Logs [signer] in as the identity, and keeps it for the next launch.
+  /// Logs [signer] in as the identity, next to the ones this device already
+  /// keeps, and keeps it for the next launch.
   Future<void> login(NostrSigner signer) async {
-    final saved = codec.encode(signer);
-    if (saved == null) {
-      throw ArgumentError('This kind of signer cannot be kept');
-    }
-    await logout();
-    await secureStorage.write(key: _identityKey, value: jsonEncode(saved));
-    _open(signer);
+    await _saved.add(signer);
+    await _show(signer);
+  }
+
+  /// Moves to another identity this device keeps. The one before stays
+  /// logged in.
+  Future<void> switchTo(String pubkey) async {
+    if (pubkey == session.value?.pubkey) return;
+    final signer = await _saved.select(pubkey);
+    if (signer != null) await _show(signer);
   }
 
   /// Creates an identity whose key iolite holds, announces it on [relays]
@@ -183,23 +189,33 @@ class Services {
     await login(signer);
   }
 
-  /// Forgets the identity on this device, and tells a bunker that the
-  /// session ends. The data keys of the identity and its local data stay,
-  /// for its next login.
+  /// Forgets the logged identity on this device, tells a bunker that the
+  /// session ends, and moves to another identity when one is kept. The data
+  /// keys of the identity and its local data stay, for its next login.
   Future<void> logout() async {
-    final previous = session.value;
-    if (previous == null) return;
-    session.value = null;
-    await secureStorage.delete(key: _identityKey);
-    await previous.close();
-    final signer = previous.account;
-    if (signer is Nip46Signer) await signer.logout();
-    await signer.dispose();
+    final current = session.value;
+    if (current == null) return;
+    await _show(await _saved.remove(current.pubkey), endBunkerSession: true);
   }
 
-  void _open(NostrSigner signer) {
-    final opened = session.value = Session(this, signer);
-    unawaited(opened.open());
+  /// Shows the session of [signer] at once, and opens it when the one before
+  /// is closed. Sessions change one after the other, so two never hold the
+  /// same local database.
+  Future<void> _show(NostrSigner? signer, {bool endBunkerSession = false}) {
+    final previous = session.value;
+    final next = session.value = signer == null ? null : Session(this, signer);
+    final before = _sessionChange;
+    return _sessionChange = () async {
+      // a change that failed must not hold back the next ones
+      try {
+        await before;
+      } catch (_) {}
+      await previous?.close();
+      await next?.open();
+      final left = previous?.account;
+      if (endBunkerSession && left is Nip46Signer) await left.logout();
+      await left?.dispose();
+    }();
   }
 
   /// A wrap for a data key and a deletion by one may authenticate as that
@@ -282,7 +298,7 @@ class Session extends ChangeNotifier {
 
     final cached = await lists.cached();
     if (cached != null) await _apply(cached);
-    await refresh();
+    unawaited(refresh());
   }
 
   /// Reads the list again from the relays.

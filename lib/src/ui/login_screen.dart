@@ -16,6 +16,8 @@ class LoginScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
+      // pushed over a session to add an account, it needs a way back
+      appBar: Navigator.of(context).canPop() ? AppBar() : null,
       body: SafeArea(
         child: CenteredScroll(
           maxWidth: 440,
@@ -43,7 +45,12 @@ class LoginScreen extends StatelessWidget {
               SignerForm(
                 services: services,
                 axis: KeyAxis.identity,
-                onSigner: (picked) => services.login(picked.signer),
+                onSigner: (picked) async {
+                  await services.login(picked.signer);
+                  if (context.mounted) {
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                  }
+                },
               ),
               const Divider(height: 32),
               Row(

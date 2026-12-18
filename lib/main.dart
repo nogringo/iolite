@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'src/config.dart';
 import 'src/services.dart';
 import 'src/ui/home_screen.dart';
+import 'src/ui/identity_menu.dart';
 import 'src/ui/login_screen.dart';
 import 'src/ui/pending_requests.dart';
 import 'src/ui/setup_screen.dart';
@@ -45,13 +46,16 @@ class _Root extends StatelessWidget {
     builder: (context, session, _) {
       if (session == null) return LoginScreen(services: services);
       return ListenableBuilder(
+        // the screens of one identity keep nothing for the next
+        key: ObjectKey(session),
         listenable: session,
         builder: (context, _) => switch (session.status) {
-          SessionStatus.loading => const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          SessionStatus.loading => Scaffold(
+            appBar: AppBar(actions: [IdentityMenu(session: session)]),
+            body: const Center(child: CircularProgressIndicator()),
           ),
           SessionStatus.unknown => _Message(
-            services: services,
+            session: session,
             title: "Your data keys can't be read right now",
             body: session.problem ?? '',
             onRetry: session.refresh,
@@ -65,13 +69,13 @@ class _Root extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  final Services services;
+  final Session session;
   final String title;
   final String body;
   final VoidCallback? onRetry;
 
   const _Message({
-    required this.services,
+    required this.session,
     required this.title,
     required this.body,
     this.onRetry,
@@ -79,6 +83,7 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(actions: [IdentityMenu(session: session)]),
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
@@ -92,21 +97,11 @@ class _Message extends StatelessWidget {
               const SizedBox(height: 8),
               Text(body),
               const SizedBox(height: 24),
-              Row(
-                children: [
-                  if (onRetry != null) ...[
-                    FilledButton(
-                      onPressed: onRetry,
-                      child: const Text('Try again'),
-                    ),
-                    const SizedBox(width: 12),
-                  ],
-                  TextButton(
-                    onPressed: services.logout,
-                    child: const Text('Log out'),
-                  ),
-                ],
-              ),
+              if (onRetry != null)
+                FilledButton(
+                  onPressed: onRetry,
+                  child: const Text('Try again'),
+                ),
             ],
           ),
         ),

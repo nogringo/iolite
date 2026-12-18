@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
 import 'centered_scroll.dart';
+import 'identity_menu.dart';
 import 'signer_form.dart';
 import 'theme.dart';
 
@@ -15,14 +16,7 @@ class SetupScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        actions: [
-          TextButton(
-            onPressed: session.services.logout,
-            child: const Text('Log out'),
-          ),
-        ],
-      ),
+      appBar: AppBar(actions: [IdentityMenu(session: session)]),
       body: SafeArea(
         child: CenteredScroll(
           maxWidth: 480,

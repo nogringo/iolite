@@ -7,6 +7,7 @@ import '../config.dart';
 import '../profiles.dart';
 import '../services.dart';
 import 'chat_view.dart';
+import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'moderation.dart';
 import 'profile_widgets.dart';
@@ -115,10 +116,9 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => _newChat(wide: wide),
           ),
-          PopupMenuButton<VoidCallback>(
-            tooltip: 'Account',
-            onSelected: (action) => action(),
-            itemBuilder: (_) => [
+          IdentityMenu(
+            session: widget.session,
+            actions: [
               PopupMenuItem(
                 value: _openKeys,
                 child: const Text('Keys and relays'),
@@ -127,19 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 value: _openBlocked,
                 child: const Text('Blocked accounts'),
               ),
-              PopupMenuItem(
-                value: widget.session.services.logout,
-                child: const Text('Log out'),
-              ),
             ],
-            child: Padding(
-              padding: const EdgeInsets.only(left: 8, right: 4),
-              child: Avatar(
-                profiles: _profiles,
-                pubkey: widget.session.pubkey,
-                radius: 16,
-              ),
-            ),
           ),
         ],
       ),

@@ -29,7 +29,7 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 
 - [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, how it is fetched and published, and the signers of the keys this device can reach.
 - [lib/src/chat/](lib/src/chat/): messages and state (read markers, drafts) on top of NIP-59.
-- [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike.
+- [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
-- [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity.
+- [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.
 - [lib/src/ui/](lib/src/ui/): the screens.

@@ -73,7 +73,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
         name: _name.text.trim(),
         relays: _relayList,
       );
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
     } on IdentityNotPublishedException catch (e) {
       _error =
           '${e.message} Check the relays and your connection, then try '
