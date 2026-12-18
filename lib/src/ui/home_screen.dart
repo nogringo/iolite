@@ -8,6 +8,7 @@ import '../config.dart';
 import '../profiles.dart';
 import '../services.dart';
 import 'chat_view.dart';
+import 'file_widgets.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
@@ -272,10 +273,12 @@ class _ConversationTile extends StatelessWidget {
       preview = last.subject!.isEmpty
           ? l10n.groupNameRemoved
           : l10n.groupNamed(last.subject!);
-    } else if (last.sender == chat.me) {
-      preview = l10n.ownMessagePreview(last.content);
     } else {
-      preview = last.content;
+      final file = last.file;
+      final content = file == null ? last.content : fileLabel(l10n, file);
+      preview = last.sender == chat.me
+          ? l10n.ownMessagePreview(content)
+          : content;
     }
     return ListTile(
       selected: selected,

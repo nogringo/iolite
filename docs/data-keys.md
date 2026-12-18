@@ -19,6 +19,7 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
 | Deletion of the user's own data wraps (kind 5) | data | The wrap is p-tagged to the data key |
+| Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
 The identity is asked for four things only: sealing an outgoing message, opening an incoming one, publishing a list (data keys, DM relays), and signing a report.
@@ -121,6 +122,18 @@ A message that only names a group is sent without the tag, or the name would go 
 
 This tidies up, it does not protect: a recipient whose client ignores NIP-40 keeps the message, and so does anyone who copied it.
 
+### Files
+
+A file is a NIP-17 kind 15. Its bytes are encrypted with AES-256-GCM under a key and a 12-byte nonce made for that file alone, with the 16 bytes of the tag at the end. The rumor carries the key and the nonce in hex, next to the address of the encrypted blob. NIP-17 does not say how they are written, so on the way in iolite also reads them in base64, with a nonce of any length.
+
+The blob goes to Blossom. The upload is authorized (kind 24242) by the first active `dm` key this device reaches, never by the identity: the server gets bytes it cannot read from a pubkey nothing ties to the user, and a file costs the identity what a text costs, one encryption and one signature per recipient. The servers are the ones the identity lists in its kind 10063, or `blossom.primal.net` and `nostr.download` when it lists none. The address of the first that takes the blob is the content of the rumor, and the others are `fallback` tags.
+
+The rumor is wrapped like a text: once per recipient by the identity, and once per active `dm` key for the user's own copy. Another device needs nothing but a data key to open a file the user sent.
+
+On the way in, the blob is read from the address in the rumor, then from its `fallback` addresses, then from the Blossom servers of the sender (BUD-03). It has to hash to the `x` tag and to decrypt. An image shows itself in a conversation the user already wrote in. Where they never did, it waits to be asked for: downloading it tells its server the address of the reader and the time they read, and anyone can send a message.
+
+When a message that disappears carried a file, the data keys ask its servers to delete the blob. Only the key that uploaded it can, so every `dm` key this device reaches tries in turn. This tidies up, as the rest does: a server that was not reached keeps a blob whose key went with the message.
+
 ### Blocking and reporting
 
 Blocking is local and private. The blocked pubkeys are state under the data keys, not a NIP-51 mute list (kind 10000): nobody learns who the user blocked, and the identity signs nothing. A blocked account's messages are still received and kept, since the sender is only known once the wrap is opened. They are hidden: a conversation where everyone else is blocked leaves the list, and a group keeps the messages of its other members. Unblocking shows them again.
@@ -174,7 +187,7 @@ Every wrap goes through a persistent publish queue. A copy that reached key A bu
 
 ## Stack
 
-Flutter, on the dostr packages: `dostr_core`, `dostr_nip59`, `dostr_nip46`, `dostr_nip55`, `dostr_nip07`, `dostr_noble`, `dostr_fetchers`, `dostr_url_set` and `dostr_publish_queue`. iolite does not use `dostr_accounts` or `dostr_flutter`: it has its own login and profile widgets.
+Flutter, on the dostr packages: `dostr_core`, `dostr_nip59`, `dostr_nip46`, `dostr_nip55`, `dostr_nip07`, `dostr_noble`, `dostr_fetchers`, `dostr_url_set`, `dostr_publish_queue` and `dostr_blossom`. iolite does not use `dostr_accounts` or `dostr_flutter`: it has its own login and profile widgets.
 
 Local data sits behind one `LocalStore` interface: SQLite (`sqlite3`) on native platforms, IndexedDB on the web. The publish queue is kept there too.
 
@@ -189,12 +202,13 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 3. **Default data relays.** Proposal: start from the identity's kind 10050 relays, editable. A relay that filters by pubkey has to accept the data keys.
 4. **Default number of keys.** Proposal: one, with duplication as an opt-in setting.
 5. **Archiving incoming messages.** Once opened, an incoming message could be re-wrapped for the data key and deleted from the identity's inbox. A new device would then read the whole history with the data key alone. It costs one identity signature per deletion batch and drops the sender's original seal. Not in the first version unless wanted.
-6. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) and reactions later.
+6. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) came next, reactions later.
 
 ## Not built yet
 
 - **Divergence between keys.** Copies under several keys are merged, but two keys that disagree raise no warning and no majority vote.
 - **Expired wraps on relays without NIP-40.** A wrap that expired stays on a relay that does not support NIP-40. The data keys could delete their own with a kind 5, as they do for state. Nothing does yet.
-- **Files and reactions.** Only kind 14 is read and written.
+- **Reactions.** Only kinds 14 and 15 are read and written.
+- **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. An upload that fails is not retried, there is no queue for it. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A photo goes out with its metadata, the place it was taken included.
 - **Paging.** Each launch asks the relays for every wrap again, and skips the ones it already opened. There is no `since` and no paging for a long history.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

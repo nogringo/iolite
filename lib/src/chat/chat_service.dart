@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
+import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
@@ -13,7 +15,35 @@ import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_signers.dart';
 import 'chat_store.dart';
+import 'file_cipher.dart';
 import 'models.dart';
+
+enum ChatFileProblem {
+  /// Over [kMaxFileBytes].
+  tooLarge,
+
+  /// No server took the file.
+  notUploaded,
+
+  /// No server gave the file.
+  notFound,
+
+  /// What came is not the file the message names, or does not decrypt.
+  damaged,
+}
+
+class ChatFileException implements Exception {
+  final ChatFileProblem problem;
+
+  /// What the servers answered, when they did.
+  final String? details;
+
+  const ChatFileException(this.problem, [this.details]);
+
+  @override
+  String toString() =>
+      'ChatFileException: ${problem.name}${details == null ? '' : ', $details'}';
+}
 
 /// NIP-17 messages of one identity, with everything the user writes for
 /// themselves kept under the data keys of the `dm` scope.
@@ -24,6 +54,11 @@ class ChatService extends ChangeNotifier {
   final RelayReqs reqs;
   final PublishQueue queue;
   final DmRelaysFetcher dmRelaysFetcher;
+  final Blossom blossom;
+  final BlossomServersFetcher blossomServers;
+
+  /// Where a file goes when the identity lists no Blossom server.
+  final List<String> defaultFileServers;
   final ChatStore store;
 
   DataKeyList list;
@@ -39,6 +74,13 @@ class ChatService extends ChangeNotifier {
   StateEntry? _blockedEntry;
   Set<String> _blocked = const {};
 
+  /// The files opened in this session, decrypted, by message id. The oldest
+  /// leave first once they weigh more than [_maxFilesInMemory].
+  final _files = <String, Uint8List>{};
+  final _openingFiles = <String, Future<Uint8List>>{};
+  var _filesInMemory = 0;
+  static const _maxFilesInMemory = 64 * 1024 * 1024;
+
   final _subscriptions = <StreamSubscription<RelayReqEvent>>[];
   Timer? _stateTimer;
   Timer? _deletionTimer;
@@ -53,6 +95,9 @@ class ChatService extends ChangeNotifier {
     required this.reqs,
     required this.queue,
     required this.dmRelaysFetcher,
+    required this.blossom,
+    required this.blossomServers,
+    this.defaultFileServers = defaultBlossomServers,
     required this.store,
     required this.list,
   });
@@ -177,16 +222,20 @@ class ChatService extends ChangeNotifier {
     _knownWraps.addAll(await store.knownWraps());
     _state.addAll(await store.state());
     final expirations = await store.expirations();
-    final expired = <String>[];
+    final expired = <ChatMessage>[];
     for (final rumor in await store.messages()) {
       final expiresAt = expirations[rumor.id];
+      final message = ChatMessage.fromRumor(rumor, expiresAt: expiresAt);
       if (_isPast(expiresAt)) {
-        expired.add(rumor.id);
+        expired.add(message);
       } else {
-        _addMessage(ChatMessage.fromRumor(rumor, expiresAt: expiresAt));
+        _addMessage(message);
       }
     }
-    if (expired.isNotEmpty) await store.deleteMessages(expired);
+    if (expired.isNotEmpty) {
+      await store.deleteMessages(expired.map((message) => message.id));
+      unawaited(_deleteFiles(expired));
+    }
     _scheduleExpiry();
     _changed();
 
@@ -311,7 +360,7 @@ class ChatService extends ChangeNotifier {
       customSigner: identity,
     );
     if (!opened.isPubkeyMatch) return;
-    if (opened.rumor.kind != kChatMessageKind) return;
+    if (!_messageKinds.contains(opened.rumor.kind)) return;
     await _keepMessage(opened.rumor, expiresAt: _expirationOf(opened));
   }
 
@@ -325,7 +374,7 @@ class ChatService extends ChangeNotifier {
     if (!list.trustedPubkeysOf(kDmScope).contains(opened.sender)) return;
     final rumor = opened.rumor;
     switch (rumor.kind) {
-      case kChatMessageKind when rumor.pubkey == me:
+      case kChatMessageKind || kFileMessageKind when rumor.pubkey == me:
         await _keepMessage(rumor, expiresAt: _expirationOf(opened));
       case kAppStateKind when opened.isPubkeyMatch:
         final d = rumor.tags
@@ -345,6 +394,8 @@ class ChatService extends ChangeNotifier {
     ];
     return expirations.isEmpty ? null : expirations.reduce(min);
   }
+
+  static const _messageKinds = {kChatMessageKind, kFileMessageKind};
 
   static bool _isPast(int? expiresAt) =>
       expiresAt != null && expiresAt <= _now();
@@ -390,11 +441,13 @@ class ChatService extends ChangeNotifier {
       _expiring.remove(message.id);
       _messageIds.remove(message.id);
       _conversations[message.conversationId]?.messages.remove(message);
+      _filesInMemory -= _files.remove(message.id)?.length ?? 0;
     }
     _scheduleExpiry();
     if (expired.isEmpty) return;
     _changed();
     await store.deleteMessages(expired.map((message) => message.id));
+    await _deleteFiles(expired);
   }
 
   /// The latest `created_at` wins. Gift wraps are not replaceable, so the
@@ -438,10 +491,227 @@ class ChatService extends ChangeNotifier {
   /// and each data key seals the user's own copy. With a timer on the
   /// conversation every copy expires, unless the message only names a group:
   /// its name would go with it.
-  Future<void> send(
+  Future<void> send(Set<String> others, String content, {String? subject}) =>
+      _sendRumor(
+        others,
+        kind: kChatMessageKind,
+        content: content,
+        tags: [
+          if (subject != null) ['subject', subject],
+        ],
+        stays: subject != null && content.isEmpty,
+      );
+
+  /// Sends a file to [others], as a NIP-17 kind 15. It is encrypted with a
+  /// key only the message carries, and a data key uploads it: the servers do
+  /// not learn the identity, which signs no more than for a text.
+  ///
+  /// Throws a [ChatFileException] when the file is too large or no server
+  /// took it.
+  Future<void> sendFile(
     Set<String> others,
-    String content, {
-    String? subject,
+    Uint8List bytes, {
+    required String mimeType,
+    int? width,
+    int? height,
+  }) async {
+    final keys = writableKeys;
+    if (keys.isEmpty) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    if (bytes.length > kMaxFileBytes) {
+      throw const ChatFileException(ChatFileProblem.tooLarge);
+    }
+    final key = _randomBytes(32);
+    final nonce = _randomBytes(12);
+    final encrypted = await aesGcm(
+      encrypt: true,
+      data: bytes,
+      key: key,
+      nonce: nonce,
+    );
+    final hash = sha256.convert(encrypted).toString();
+    final List<BlobUploadResult> results;
+    try {
+      results = await blossom.uploadBlob(
+        data: encrypted,
+        serverUrls: await _fileServers(),
+        contentType: 'application/octet-stream',
+        auth: AuthPolicy.require(keys.first),
+        precomputedSha256: hash,
+      );
+    } on Exception catch (e) {
+      throw ChatFileException(ChatFileProblem.notUploaded, '$e');
+    }
+    final urls = [
+      for (final result in results)
+        if (result.success) _urlOf(result, hash),
+    ];
+    if (urls.isEmpty) {
+      throw ChatFileException(
+        ChatFileProblem.notUploaded,
+        results
+            .map((result) {
+              final why = result.reason ?? result.error ?? result.statusCode;
+              return '${result.serverUrl}: $why';
+            })
+            .join(', '),
+      );
+    }
+    final file = ChatFile(
+      url: urls.first,
+      mimeType: mimeType,
+      key: key,
+      nonce: nonce,
+      sha256: hash,
+      fallbacks: urls.skip(1).toList(),
+      width: width,
+      height: height,
+      size: encrypted.length,
+    );
+    final rumor = await _sendRumor(
+      others,
+      kind: kFileMessageKind,
+      content: file.url,
+      tags: file.toTags(),
+    );
+    _keepFile(rumor.id, bytes);
+  }
+
+  static String _urlOf(BlobUploadResult result, String hash) {
+    final url = result.descriptor?.url ?? '';
+    final uri = Uri.tryParse(url);
+    return uri != null && uri.hasScheme && uri.host.isNotEmpty
+        ? url
+        : '${result.serverUrl}/$hash';
+  }
+
+  /// The Blossom servers the identity lists (kind 10063), or the default
+  /// ones.
+  Future<List<String>> _fileServers() async {
+    final lookup = await blossomServers.lookup(me);
+    final listed = lookup is EventFound
+        ? blossomServersOf(lookup.event)
+        : const <BlossomServerUrl>[];
+    return listed.isEmpty
+        ? defaultFileServers
+        : [for (final server in listed) '$server'];
+  }
+
+  /// The file of [message] when this session already opened it.
+  Uint8List? openedFile(ChatMessage message) => _files[message.id];
+
+  /// Downloads and decrypts the file of [message]. Throws a
+  /// [ChatFileException] when no server has it or it is not what the message
+  /// names.
+  Future<Uint8List> openFile(ChatMessage message) {
+    final opened = _files[message.id];
+    if (opened != null) return Future.value(opened);
+    // a block: whenComplete would wait for the future that remove returns
+    return _openingFiles[message.id] ??= _openFile(message).whenComplete(() {
+      _openingFiles.remove(message.id);
+    });
+  }
+
+  Future<Uint8List> _openFile(ChatMessage message) async {
+    final file = message.file;
+    if (file == null) throw const ChatFileException(ChatFileProblem.damaged);
+    final encrypted = await _download(file, message.sender);
+    final Uint8List bytes;
+    try {
+      bytes = await aesGcm(
+        encrypt: false,
+        data: encrypted,
+        key: file.key,
+        nonce: file.nonce,
+      );
+    } catch (_) {
+      throw const ChatFileException(ChatFileProblem.damaged);
+    }
+    if (_messageIds.contains(message.id)) _keepFile(message.id, bytes);
+    return bytes;
+  }
+
+  Future<Uint8List> _download(ChatFile file, String sender) async {
+    var problem = ChatFileProblem.notFound;
+    final hash = file.sha256;
+    for (final url in [file.url, ...file.fallbacks]) {
+      try {
+        final data = (await Files(blossom).download(url: url)).data;
+        // dostr already checked a Blossom url against the hash it names
+        final checked = Blossom.sha256Regex.firstMatch(url)?.group(1) == hash;
+        if (hash == null || checked || '${sha256.convert(data)}' == hash) {
+          return data;
+        }
+        problem = ChatFileProblem.damaged;
+      } on Exception {
+        // the next address may have it
+      }
+    }
+    // BUD-03: a blob that left its url may be on the servers of its sender
+    if (hash != null) {
+      try {
+        final blob = await blossom.getBlob(
+          sha256: hash,
+          pubkeyToFetchUserServerList: sender,
+        );
+        return blob.data;
+      } on Exception {
+        // not there either
+      }
+    }
+    throw ChatFileException(problem);
+  }
+
+  void _keepFile(String id, Uint8List bytes) {
+    _filesInMemory += bytes.length - (_files.remove(id)?.length ?? 0);
+    _files[id] = bytes;
+    while (_filesInMemory > _maxFilesInMemory && _files.length > 1) {
+      _filesInMemory -= _files.remove(_files.keys.first)!.length;
+    }
+  }
+
+  /// Has the data keys ask the servers to drop the files of those of
+  /// [messages] the user sent. Only the key that uploaded a file can, and a
+  /// server that is not reached keeps it: what stays there is encrypted with
+  /// a key that went with the message.
+  Future<void> _deleteFiles(Iterable<ChatMessage> messages) async {
+    final signers = [
+      for (final key in list.keysOf(kDmScope))
+        ?dataSigners.signerOf(key.pubkey),
+    ];
+    for (final message in messages) {
+      final file = message.file;
+      final hash = file?.sha256;
+      if (file == null || hash == null || message.sender != me) continue;
+      final servers = {
+        for (final url in [file.url, ...file.fallbacks]) Uri.parse(url).origin,
+      }.toList();
+      for (final signer in signers) {
+        if (_disposed) return;
+        try {
+          final results = await blossom.deleteBlob(
+            sha256: hash,
+            serverUrls: servers,
+            auth: AuthPolicy.require(signer),
+          );
+          if (results.any((result) => result.success)) break;
+        } catch (_) {
+          // nobody waits for it: the next key may be the one that uploaded
+        }
+      }
+    }
+  }
+
+  /// Wraps a rumor of the identity for each of [others] and for each data
+  /// key, and keeps it. Unless it [stays], it expires with the timer of the
+  /// conversation.
+  Future<Nip01Event> _sendRumor(
+    Set<String> others, {
+    required int kind,
+    required String content,
+    List<List<String>> tags = const [],
+    bool stays = false,
   }) async {
     final keys = writableKeys;
     if (keys.isEmpty) {
@@ -450,17 +720,15 @@ class ChatService extends ChangeNotifier {
     final recipients = others.difference({me});
     final rumor = Nip01Event(
       pubkey: me,
-      kind: kChatMessageKind,
+      kind: kind,
       tags: [
         for (final pubkey in recipients.isEmpty ? {me} : recipients)
           ['p', pubkey],
-        if (subject != null) ['subject', subject],
+        ...tags,
       ],
       content: content,
     );
-    final timer = subject != null && content.isEmpty
-        ? 0
-        : disappearAfter(conversationIdOf({me, ...others}));
+    final timer = stays ? 0 : disappearAfter(conversationIdOf({me, ...others}));
     final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
 
     final wraps = <(Nip01Event, UrlSet)>[
@@ -477,6 +745,7 @@ class ChatService extends ChangeNotifier {
       await queue.publish(wrap, relaySet: relaySet, account: me);
     }
     await _keepMessage(rumor, expiresAt: expiresAt);
+    return rumor;
   }
 
   /// [rumor] sealed by [signer] and wrapped for [recipient]. NIP-17: one that
@@ -520,6 +789,10 @@ class ChatService extends ChangeNotifier {
   }
 
   static final _random = Random.secure();
+
+  static Uint8List _randomBytes(int length) => Uint8List.fromList([
+    for (var i = 0; i < length; i++) _random.nextInt(256),
+  ]);
 
   static int _upToTwoDaysBefore(int createdAt) =>
       createdAt - _random.nextInt(2 * 24 * 60 * 60) - 1;

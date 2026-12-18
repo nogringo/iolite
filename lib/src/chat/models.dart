@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dostr_nip01/dostr_nip01.dart';
 
 const kChatMessageKind = 14;
+const kFileMessageKind = 15;
+
+/// A file is encrypted and uploaded from memory, whole.
+const kMaxFileBytes = 25 * 1000 * 1000;
 const kAppStateKind = 30078;
 const kReportKind = 1984;
 
@@ -32,6 +37,118 @@ String cleanSubject(String subject) =>
 int? expirationOf(Nip01Event event) =>
     int.tryParse(event.getFirstTag('expiration') ?? '');
 
+final _hex = RegExp(r'^([0-9a-fA-F]{2})+$');
+final _sha256Hex = RegExp(r'^[0-9a-f]{64}$');
+
+String hexOf(List<int> bytes) =>
+    bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+
+/// NIP-17 does not say how a key and a nonce are written: hex as most clients
+/// do, or base64.
+Uint8List? _bytesOf(String? text) {
+  if (text == null || text.isEmpty) return null;
+  if (_hex.hasMatch(text)) {
+    return Uint8List.fromList([
+      for (var i = 0; i < text.length; i += 2)
+        int.parse(text.substring(i, i + 2), radix: 16),
+    ]);
+  }
+  try {
+    return base64.decode(base64.normalize(text));
+  } on FormatException {
+    return null;
+  }
+}
+
+/// The encrypted file a NIP-17 kind 15 points to.
+class ChatFile {
+  static const algorithm = 'aes-gcm';
+
+  final String url;
+
+  /// What the file is, before encryption.
+  final String mimeType;
+  final Uint8List key;
+  final Uint8List nonce;
+
+  /// The sha256 of the encrypted file, null when the message does not say.
+  final String? sha256;
+
+  /// The other places that hold the encrypted file.
+  final List<String> fallbacks;
+
+  /// In pixels, when the message says them.
+  final int? width, height;
+
+  /// Of the encrypted file, in bytes.
+  final int? size;
+
+  const ChatFile({
+    required this.url,
+    required this.mimeType,
+    required this.key,
+    required this.nonce,
+    this.sha256,
+    this.fallbacks = const [],
+    this.width,
+    this.height,
+    this.size,
+  });
+
+  bool get isImage => mimeType.startsWith('image/');
+  bool get isPdf => mimeType == 'application/pdf';
+
+  /// Null for a rumor iolite cannot open: another algorithm, a key that is
+  /// not one of AES, or an address that is not on the web.
+  static ChatFile? tryFromRumor(Nip01Event rumor) {
+    String? tag(String name) => rumor.getFirstTag(name);
+    if (tag('encryption-algorithm')?.toLowerCase() != algorithm) return null;
+    final key = _bytesOf(tag('decryption-key'));
+    final nonce = _bytesOf(tag('decryption-nonce'));
+    if (key == null || nonce == null) return null;
+    if (!const [16, 24, 32].contains(key.length)) return null;
+    final url = rumor.content.trim();
+    if (!_isWebUrl(url)) return null;
+    final x = tag('x')?.toLowerCase();
+    final dim = RegExp(r'^(\d+)x(\d+)$').firstMatch(tag('dim') ?? '');
+    return ChatFile(
+      url: url,
+      mimeType: tag('file-type')?.toLowerCase() ?? 'application/octet-stream',
+      key: key,
+      nonce: nonce,
+      sha256: x != null && _sha256Hex.hasMatch(x) ? x : null,
+      fallbacks: [
+        for (final tag in rumor.tags)
+          if (tag.length > 1 && tag[0] == 'fallback' && _isWebUrl(tag[1]))
+            tag[1],
+      ],
+      width: dim == null ? null : int.tryParse(dim[1]!),
+      height: dim == null ? null : int.tryParse(dim[2]!),
+      size: int.tryParse(tag('size') ?? ''),
+    );
+  }
+
+  static bool _isWebUrl(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        uri.host.isNotEmpty &&
+        (uri.isScheme('https') || uri.isScheme('http'));
+  }
+
+  /// The tags of the kind 15 that sends this file.
+  List<List<String>> toTags() => [
+    ['file-type', mimeType],
+    ['encryption-algorithm', algorithm],
+    ['decryption-key', hexOf(key)],
+    ['decryption-nonce', hexOf(nonce)],
+    if (sha256 case final sha256?) ['x', sha256],
+    if (size case final size?) ['size', '$size'],
+    if ((width, height) case (final width?, final height?))
+      ['dim', '${width}x$height'],
+    for (final fallback in fallbacks) ['fallback', fallback],
+  ];
+}
+
 class ChatMessage {
   final Nip01Event rumor;
   final Set<String> participants;
@@ -45,8 +162,14 @@ class ChatMessage {
   /// takes the name away, null when it says nothing of it.
   final String? subject;
 
+  /// What a kind 15 sends, null for a text and for a file iolite cannot open.
+  final ChatFile? file;
+
   ChatMessage._(this.rumor, this.participants, this.expiresAt)
     : conversationId = conversationIdOf(participants),
+      file = rumor.kind == kFileMessageKind
+          ? ChatFile.tryFromRumor(rumor)
+          : null,
       subject = rumor.tags
           .where((tag) => tag.length > 1 && tag[0] == 'subject')
           .map((tag) => cleanSubject(tag[1]))

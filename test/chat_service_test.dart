@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
@@ -8,6 +13,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
+import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
@@ -15,7 +21,11 @@ import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
+import 'fake_blossom.dart';
+
 const _factory = Bip340SignerFactory();
+const _serverOne = 'https://one.blossom.test';
+const _serverTwo = 'https://two.blossom.test';
 
 class _Device {
   final RelayManager relayManager;
@@ -32,7 +42,8 @@ class _Device {
 }
 
 Future<_Device> _device(
-  MockRelay relay, {
+  MockRelay relay,
+  FakeBlossom blossom, {
   required NostrSigner identity,
   required List<NostrSigner> dataKeys,
   DataKeyList? list,
@@ -65,13 +76,14 @@ Future<_Device> _device(
   for (final key in dataKeys) {
     await signers.add(key);
   }
+  final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
   final queue = PublishQueue.withDostr(
     relayManager,
     store: MemoryPublishQueueStore(),
     relayListFn: fetcherUrlListFn(
       nip65: nip65,
       dmRelays: dmRelays,
-      blossomServers: BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65),
+      blossomServers: blossomServers,
     ),
   )..start();
   final chat = ChatService(
@@ -85,6 +97,15 @@ Future<_Device> _device(
     reqs: reqs,
     queue: queue,
     dmRelaysFetcher: dmRelays,
+    blossom: Blossom(
+      httpClient: blossom.client,
+      getUserServerList: (pubkey) async {
+        final lookup = await blossomServers.lookup(pubkey);
+        return lookup is EventFound ? blossomServersOf(lookup.event) : null;
+      },
+    ),
+    blossomServers: blossomServers,
+    defaultFileServers: const [_serverOne, _serverTwo],
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list:
         list ??
@@ -141,6 +162,7 @@ List<Nip01Event> _wrapsFor(MockRelay relay, String pubkey) =>
 
 void main() {
   late MockRelay relay;
+  late FakeBlossom blossom;
   late NostrSigner alice, aliceData, bob, bobData;
   final devices = <_Device>[];
 
@@ -152,6 +174,7 @@ void main() {
   }) async {
     final device = await _device(
       relay,
+      blossom,
       identity: identity,
       dataKeys: dataKeys,
       list: list,
@@ -167,6 +190,7 @@ void main() {
     aliceData = _factory.createWithNewKeyPair();
     bob = _factory.createWithNewKeyPair();
     bobData = _factory.createWithNewKeyPair();
+    blossom = FakeBlossom([_serverOne, _serverTwo]);
     relay = MockRelay();
     await relay.start(
       events: [
@@ -586,6 +610,220 @@ void main() {
       ['p', bob.publicKey, 'spam'],
     ]);
     expect(reports().single.content, 'ads');
+  });
+
+  group('files', () {
+    final photo = Uint8List.fromList(List.generate(5000, (i) => i % 251));
+
+    Future<Nip01Event> serverList(NostrSigner user, List<String> servers) =>
+        user.sign(
+          Nip01Event(
+            pubkey: user.publicKey,
+            kind: 10063,
+            tags: [
+              for (final server in servers) ['server', server],
+            ],
+            content: '',
+          ),
+        );
+
+    test('a file is uploaded encrypted, by the data key', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+
+      await a.chat.sendFile(
+        {bob.publicKey},
+        photo,
+        mimeType: 'image/png',
+        width: 40,
+        height: 30,
+      );
+
+      await _until(() => b.chat.conversations.isNotEmpty);
+      final received = b.chat.conversations.single.last!;
+      final file = received.file!;
+      expect(received.rumor.kind, kFileMessageKind);
+      expect(received.sender, alice.publicKey);
+      expect(file.mimeType, 'image/png');
+      expect((file.width, file.height), (40, 30));
+      expect(file.url, '$_serverOne/${file.sha256}');
+      expect(file.fallbacks, ['$_serverTwo/${file.sha256}']);
+      expect(await b.chat.openFile(received), photo);
+
+      final stored = blossom.blobs[_serverOne]![file.sha256]!;
+      expect(stored.length, photo.length + 16);
+      expect(stored.sublist(0, photo.length), isNot(photo));
+      expect(file.size, stored.length);
+      expect(blossom.uploaders[file.sha256], aliceData.publicKey);
+    });
+
+    test('another device opens a sent file with the data key alone', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      expect(a.chat.openedFile(a.chat.conversations.single.last!), photo);
+
+      final other = await open(identity: alice, dataKeys: [aliceData]);
+      await _until(() => other.chat.conversations.isNotEmpty);
+      final copy = other.chat.conversations.single.last!;
+      expect(other.chat.openedFile(copy), isNull);
+      expect(await other.chat.openFile(copy), photo);
+      expect(_wrapsFor(relay, alice.publicKey), isEmpty);
+    });
+
+    test('a file goes to the Blossom servers the identity lists', () async {
+      relay.publish(await serverList(alice, [_serverTwo]));
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+
+      final file = a.chat.conversations.single.last!.file!;
+      expect(file.url, '$_serverTwo/${file.sha256}');
+      expect(file.fallbacks, isEmpty);
+      expect(blossom.blobs[_serverOne], isEmpty);
+    });
+
+    test('a file no server took is not sent', () async {
+      blossom.refusing.addAll([_serverOne, _serverTwo]);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+
+      await expectLater(
+        a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png'),
+        throwsA(
+          isA<ChatFileException>()
+              .having((e) => e.problem, 'problem', ChatFileProblem.notUploaded)
+              .having((e) => e.details, 'details', contains('not on the list')),
+        ),
+      );
+      expect(a.chat.conversations, isEmpty);
+      expect(_wrapsFor(relay, bob.publicKey), isEmpty);
+    });
+
+    test('a file over the limit is refused before it is read', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await expectLater(
+        a.chat.sendFile(
+          {bob.publicKey},
+          Uint8List(kMaxFileBytes + 1),
+          mimeType: 'application/pdf',
+        ),
+        throwsA(
+          isA<ChatFileException>().having(
+            (e) => e.problem,
+            'problem',
+            ChatFileProblem.tooLarge,
+          ),
+        ),
+      );
+      expect(blossom.blobs[_serverOne], isEmpty);
+    });
+
+    test('a file a server swapped does not open', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await _until(() => b.chat.conversations.isNotEmpty);
+      final received = b.chat.conversations.single.last!;
+
+      final hash = received.file!.sha256!;
+      for (final server in [_serverOne, _serverTwo]) {
+        blossom.blobs[server]![hash] = Uint8List(photo.length + 16);
+      }
+      await expectLater(
+        b.chat.openFile(received),
+        throwsA(isA<ChatFileException>()),
+      );
+      expect(b.chat.openedFile(received), isNull);
+    });
+
+    test('a file that left its url is read from another server', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await _until(() => b.chat.conversations.isNotEmpty);
+      final received = b.chat.conversations.single.last!;
+
+      blossom.blobs[_serverOne]!.clear();
+      expect(await b.chat.openFile(received), photo);
+    });
+
+    test('a file from another client opens, its key in base64', () async {
+      final key = Uint8List.fromList(List.generate(32, (i) => i));
+      final nonce = Uint8List.fromList(List.generate(16, (i) => 255 - i));
+      final encrypted = await aesGcm(
+        encrypt: true,
+        data: photo,
+        key: key,
+        nonce: nonce,
+      );
+      final hash = '${sha256.convert(encrypted)}';
+      blossom.blobs[_serverTwo]![hash] = encrypted;
+      final wrap =
+          await GiftWrap(
+            signer: () => bob,
+            eventVerifier: Bip340EventVerifier(),
+            signerFactory: _factory,
+          ).toGiftWrap(
+            rumor: Nip01Event(
+              pubkey: bob.publicKey,
+              kind: kFileMessageKind,
+              tags: [
+                ['p', alice.publicKey],
+                ['file-type', 'application/pdf'],
+                ['encryption-algorithm', 'aes-gcm'],
+                ['decryption-key', base64.encode(key)],
+                ['decryption-nonce', base64.encode(nonce)],
+                ['x', hash],
+              ],
+              content: '$_serverTwo/$hash.pdf',
+            ),
+            recipientPubkey: alice.publicKey,
+          );
+      relay.publish(wrap);
+
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await _until(() => a.chat.conversations.isNotEmpty);
+      final received = a.chat.conversations.single.last!;
+      expect(received.file!.isPdf, isTrue);
+      expect(await a.chat.openFile(received), photo);
+    });
+
+    test('a file with an algorithm iolite does not have stays a link', () {
+      final message = ChatMessage.fromRumor(
+        Nip01Event(
+          pubkey: bob.publicKey,
+          kind: kFileMessageKind,
+          tags: [
+            ['p', alice.publicKey],
+            ['file-type', 'image/png'],
+            ['encryption-algorithm', 'chacha20'],
+            ['decryption-key', '00' * 32],
+            ['decryption-nonce', '00' * 12],
+          ],
+          content: 'https://example.com/file',
+        ),
+      );
+      expect(message.file, isNull);
+      expect(message.content, 'https://example.com/file');
+    });
+
+    test('the file of a message that disappeared leaves its servers', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final conversation = a.chat.conversationWith({bob.publicKey});
+      a.chat.setDisappearAfter(conversation.id, 2);
+
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      final sent = conversation.last!;
+      expect(blossom.blobs[_serverOne], isNotEmpty);
+      expect(blossom.blobs[_serverTwo], isNotEmpty);
+
+      await _until(() => conversation.messages.isEmpty);
+      expect(a.chat.openedFile(sent), isNull);
+      await _until(
+        () =>
+            blossom.blobs[_serverOne]!.isEmpty &&
+            blossom.blobs[_serverTwo]!.isEmpty,
+      );
+    });
   });
 
   test('without a reachable data key the device cannot write', () async {

@@ -33,7 +33,15 @@ dependencies:
   dostr_publish_queue: ^0.1.0
   dostr_signer: ^0.2.1
   dostr_url_set: ^0.1.0
+  # not published
+  dostr_blossom:
+    path: ../dostr/packages/blossom
+  file_picker: ^13.6.3
+  http: ^1.6.0
+  mime: ^2.0.0
+  pointycastle: ^4.0.0
   qr: ^4.0.1
+  pasteboard: ^0.6.2
 
 dev_dependencies:
   flutter_test:

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip46/dostr_nip46.dart';
@@ -36,6 +37,8 @@ class Services {
   final LocalSignerFactory signerFactory;
   final Nip65Fetcher nip65;
   final DmRelaysFetcher dmRelays;
+  final BlossomServersFetcher blossomServers;
+  final Blossom blossom;
   final Profiles profiles;
   final Bunkers bunkers;
   final FlutterSecureStorage secureStorage;
@@ -60,6 +63,8 @@ class Services {
     required this.signerFactory,
     required this.nip65,
     required this.dmRelays,
+    required this.blossomServers,
+    required this.blossom,
     required this.profiles,
     required this.bunkers,
     required this.secureStorage,
@@ -89,6 +94,10 @@ class Services {
     final publishes = RelayPublishes(relayManager: relayManager);
     final nip65 = Nip65Fetcher(reqs: reqs);
     final dmRelays = DmRelaysFetcher(reqs: reqs, nip65Fetcher: nip65);
+    final blossomServers = BlossomServersFetcher(
+      reqs: reqs,
+      nip65Fetcher: nip65,
+    );
     // Its own keychain service, or it would share its entries with every app
     // that uses the default one. The data protection keychain needs an
     // entitlement ad-hoc signing can't grant.
@@ -106,7 +115,7 @@ class Services {
       relayListFn: fetcherUrlListFn(
         nip65: nip65,
         dmRelays: dmRelays,
-        blossomServers: BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65),
+        blossomServers: blossomServers,
       ),
       authPolicyOf: (event, _) => services._authPolicyOf(event),
     )..start();
@@ -118,6 +127,13 @@ class Services {
       signerFactory: signerFactory,
       nip65: nip65,
       dmRelays: dmRelays,
+      blossomServers: blossomServers,
+      blossom: Blossom(
+        getUserServerList: (pubkey) async {
+          final lookup = await blossomServers.lookup(pubkey);
+          return lookup is EventFound ? blossomServersOf(lookup.event) : null;
+        },
+      ),
       profiles: Profiles(MetadataFetcher(reqs: reqs, nip65Fetcher: nip65)),
       bunkers: Bunkers(
         relayReqs: reqs,
@@ -337,6 +353,8 @@ class Session extends ChangeNotifier {
         reqs: services.reqs,
         queue: services.queue,
         dmRelaysFetcher: services.dmRelays,
+        blossom: services.blossom,
+        blossomServers: services.blossomServers,
         store: ChatStore(_store!),
         list: list,
       );

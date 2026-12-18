@@ -1,12 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
+import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'moderation.dart';
+import 'pasted_files.dart';
 import 'profile_widgets.dart';
 
 String formatTime(int createdAt) {
@@ -228,6 +231,9 @@ class _ChatViewState extends State<ChatView> {
   final _focus = FocusNode();
   String? _newestAtOpen;
   String? _error;
+  Attachment? _attachment;
+  bool _sendingFile = false;
+  late final void Function() _stopPastedFiles;
 
   ChatService get _chat => widget.chat;
   Conversation get _conversation => widget.conversation;
@@ -238,11 +244,16 @@ class _ChatViewState extends State<ChatView> {
     _newestAtOpen = _chat.messagesOf(_conversation).lastOrNull?.id;
     _chat.addListener(_onChat);
     _chat.markRead(_conversation);
+    _stopPastedFiles = listenForPastedFiles(
+      accepts: () => _focus.hasFocus && _chat.canWrite && !_sendingFile,
+      onFile: (name, bytes) => _attach(() => attachmentOf(name, bytes)),
+    );
   }
 
   @override
   void dispose() {
     _chat.removeListener(_onChat);
+    _stopPastedFiles();
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -257,13 +268,73 @@ class _ChatViewState extends State<ChatView> {
     setState(() {});
   }
 
+  /// Makes what [source] gives the file that waits to be sent. False when
+  /// it gave nothing.
+  Future<bool> _attach(Future<Attachment?> Function() source) async {
+    if (!_chat.canWrite || _sendingFile) return false;
+    final l10n = context.l10n;
+    Attachment? attachment;
+    String? error;
+    try {
+      attachment = await source();
+    } on ChatFileException catch (e) {
+      error = fileProblemText(l10n, e.problem, e.details);
+    } on Exception {
+      error = l10n.fileNotRead;
+    }
+    if (!mounted || (attachment == null && error == null)) return false;
+    setState(() {
+      _attachment = attachment ?? _attachment;
+      _error = error;
+    });
+    _focus.requestFocus();
+    return true;
+  }
+
+  Future<void> _pick({bool fromGallery = false}) =>
+      _attach(() => pickAttachment(fromGallery: fromGallery));
+
+  /// Sends the file that waits, then the text. Null once the file is sent,
+  /// or why it was not.
+  Future<String?> _sendAttachment(AppLocalizations l10n) async {
+    final attachment = _attachment;
+    if (attachment == null) return null;
+    setState(() => _sendingFile = true);
+    String? error;
+    try {
+      await _chat.sendFile(
+        _conversation.othersThan(_chat.me),
+        attachment.bytes,
+        mimeType: attachment.mimeType,
+        width: attachment.width,
+        height: attachment.height,
+      );
+    } on ChatFileException catch (e) {
+      error = fileProblemText(l10n, e.problem, e.details);
+    } on Exception catch (e) {
+      error = l10n.notSent('$e');
+    }
+    if (mounted) {
+      setState(() {
+        _sendingFile = false;
+        if (error == null) _attachment = null;
+      });
+    }
+    return error;
+  }
+
   Future<void> _send() async {
+    if (_sendingFile) return;
+    if (_attachment == null && _input.text.trim().isEmpty) return;
+    final l10n = context.l10n;
+    setState(() => _error = null);
+    final fileError = await _sendAttachment(l10n);
+    if (!mounted) return;
+    if (fileError != null) return setState(() => _error = fileError);
     final text = _input.text.trim();
     if (text.isEmpty) return;
-    final l10n = context.l10n;
     _input.clear();
     _chat.setDraft(_conversation.id, '');
-    setState(() => _error = null);
     try {
       await _chat.send(_conversation.othersThan(_chat.me), text);
     } on Exception catch (e) {
@@ -281,6 +352,8 @@ class _ChatViewState extends State<ChatView> {
     final messages = _chat.messagesOf(_conversation);
     final isGroup = others.length > 1;
     final renames = isGroup ? _renamesIn(messages) : const <String>{};
+    // the server of an image learns who reads it, so one from a stranger waits
+    final answered = messages.any((message) => message.sender == _chat.me);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     final blocked = _chat.everyoneBlocked(_conversation);
     return Column(
@@ -362,6 +435,12 @@ class _ChatViewState extends State<ChatView> {
                     vertical: 12,
                   ),
                   itemCount: messages.length,
+                  // an image keeps its state when a message comes under it
+                  findChildIndexCallback: (key) {
+                    final id = (key as ValueKey<String>).value;
+                    final at = messages.indexWhere((m) => m.id == id);
+                    return at < 0 ? null : messages.length - 1 - at;
+                  },
                   itemBuilder: (context, index) {
                     final at = messages.length - 1 - index;
                     final message = messages[at];
@@ -374,6 +453,7 @@ class _ChatViewState extends State<ChatView> {
                     final announce =
                         index == 0 && !mine && message.id != _newestAtOpen;
                     return Column(
+                      key: ValueKey(message.id),
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (renames.contains(message.id))
@@ -393,6 +473,8 @@ class _ChatViewState extends State<ChatView> {
                                 previous?.sender != message.sender,
                             startsGroup: previous?.sender != message.sender,
                             announce: announce,
+                            loadsImage: mine || answered,
+                            chat: _chat,
                             profiles: widget.profiles,
                           ),
                       ],
@@ -412,8 +494,15 @@ class _ChatViewState extends State<ChatView> {
                 ? null
                 : () => _chat.setBlocked(others.first, false),
           )
-        else
+        else ...[
+          if (_attachment case final attachment?)
+            AttachmentBar(
+              attachment: attachment,
+              sending: _sendingFile,
+              onRemove: () => setState(() => _attachment = null),
+            ),
           _composer(),
+        ],
       ],
     );
   }
@@ -426,29 +515,61 @@ class _ChatViewState extends State<ChatView> {
         : l10n.messageHint;
   }
 
+  /// A phone keeps its photos apart from its files.
+  static bool get _hasGallery =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  Widget _attachButton(AppLocalizations l10n) {
+    final enabled = _chat.canWrite && !_sendingFile;
+    if (!_hasGallery) {
+      return IconButton(
+        tooltip: l10n.attachFile,
+        icon: const Icon(Icons.attach_file),
+        onPressed: enabled ? _pick : null,
+      );
+    }
+    return PopupMenuButton<bool>(
+      tooltip: l10n.attachFile,
+      enabled: enabled,
+      icon: const Icon(Icons.attach_file),
+      onSelected: (fromGallery) => _pick(fromGallery: fromGallery),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: true, child: Text(l10n.image)),
+        PopupMenuItem(value: false, child: Text(l10n.file)),
+      ],
+    );
+  }
+
   Widget _composer() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+    padding: const EdgeInsets.fromLTRB(4, 8, 8, 12),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
+        _attachButton(context.l10n),
+        const SizedBox(width: 4),
         Expanded(
           child: CallbackShortcuts(
             bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
-            child: TextField(
-              controller: _input,
-              focusNode: _focus,
-              enabled: _chat.canWrite,
-              minLines: 1,
-              maxLines: 6,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                hintText: _hint(context.l10n),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
+            child: PasteAttachments(
+              onPaste: () => _attach(pasteAttachment),
+              child: TextField(
+                controller: _input,
+                focusNode: _focus,
+                enabled: _chat.canWrite,
+                minLines: 1,
+                maxLines: 6,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  hintText: _hint(context.l10n),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                 ),
+                onChanged: (text) => _chat.setDraft(_conversation.id, text),
               ),
-              onChanged: (text) => _chat.setDraft(_conversation.id, text),
             ),
           ),
         ),
@@ -456,7 +577,7 @@ class _ChatViewState extends State<ChatView> {
         IconButton.filled(
           tooltip: context.l10n.send,
           icon: const Icon(Icons.arrow_upward),
-          onPressed: _chat.canWrite ? _send : null,
+          onPressed: _chat.canWrite && !_sendingFile ? _send : null,
         ),
       ],
     ),
@@ -549,6 +670,8 @@ class _Bubble extends StatelessWidget {
   final bool showSender;
   final bool startsGroup;
   final bool announce;
+  final bool loadsImage;
+  final ChatService chat;
   final Profiles profiles;
 
   const _Bubble({
@@ -557,6 +680,8 @@ class _Bubble extends StatelessWidget {
     required this.showSender,
     required this.startsGroup,
     required this.announce,
+    required this.loadsImage,
+    required this.chat,
     required this.profiles,
   });
 
@@ -569,15 +694,17 @@ class _Bubble extends StatelessWidget {
       final who = mine
           ? context.l10n.you
           : snapshot.data?.name ?? shortNpub(message.sender);
+      final file = message.file;
       return Semantics(
         container: true,
-        excludeSemantics: true,
+        // a file keeps the button that opens it
+        excludeSemantics: file == null,
         // once the name is known, or it would be read twice
         liveRegion:
             announce && snapshot.connectionState == ConnectionState.done,
         label: [
           who,
-          message.content,
+          if (file == null) message.content,
           formatTime(message.createdAt),
           if (message.expiresAt != null) context.l10n.disappearingMessage,
         ].join(', '),
@@ -599,10 +726,12 @@ class _Bubble extends StatelessWidget {
           if (showSender)
             Padding(
               padding: const EdgeInsets.only(left: 12, bottom: 2),
-              child: ProfileName(
-                profiles: profiles,
-                pubkey: message.sender,
-                style: Theme.of(context).textTheme.labelMedium,
+              child: ExcludeSemantics(
+                child: ProfileName(
+                  profiles: profiles,
+                  pubkey: message.sender,
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
               ),
             ),
           ConstrainedBox(
@@ -623,33 +752,43 @@ class _Bubble extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.end,
                 spacing: 10,
                 children: [
-                  SelectableText(
-                    message.content,
-                    style: TextStyle(
-                      color: foreground,
-                      fontSize: 15,
-                      height: 1.4,
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (message.expiresAt != null) ...[
-                        Icon(
-                          Icons.timer_outlined,
-                          size: 12,
-                          color: foreground.withValues(alpha: 0.8),
-                        ),
-                        const SizedBox(width: 3),
-                      ],
-                      Text(
-                        formatTime(message.createdAt),
-                        style: TextStyle(
-                          color: foreground.withValues(alpha: 0.8),
-                          fontSize: 11,
-                        ),
+                  if (message.file == null)
+                    SelectableText(
+                      message.content,
+                      style: TextStyle(
+                        color: foreground,
+                        fontSize: 15,
+                        height: 1.4,
                       ),
-                    ],
+                    )
+                  else
+                    FileContent(
+                      chat: chat,
+                      message: message,
+                      foreground: foreground,
+                      loadsImage: loadsImage,
+                    ),
+                  ExcludeSemantics(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (message.expiresAt != null) ...[
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 12,
+                            color: foreground.withValues(alpha: 0.8),
+                          ),
+                          const SizedBox(width: 3),
+                        ],
+                        Text(
+                          formatTime(message.createdAt),
+                          style: TextStyle(
+                            color: foreground.withValues(alpha: 0.8),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

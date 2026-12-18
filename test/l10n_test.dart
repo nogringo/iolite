@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/ui/chat_view.dart';
+import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/secret_box.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,17 @@ void main() {
     expect(fr.unreadCount(1), '1 non lu');
     expect(fr.unreadCount(3), '3 non lus');
     expect(fr.dataSignerWaiting(2), contains('2 demandes'));
+  });
+
+  test('a size reads in the units and the decimal mark of the language', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    final fr = lookupAppLocalizations(const Locale('fr'));
+    expect(formatBytes(en, 340), '1 kB');
+    expect(formatBytes(en, 1250000), '1.3 MB');
+    expect(formatBytes(fr, 340000), '340 ko');
+    expect(formatBytes(fr, 999999), '1,0 Mo');
+    expect(formatBytes(fr, 24500000), '24,5 Mo');
+    expect(fr.fileTooLarge(25), 'Ce fichier dépasse 25 Mo.');
   });
 
   test('a timer reads in its largest whole unit', () {

@@ -11,11 +11,11 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One encryption and one signature when the data key list or the DM relay list changes.
 - One signature per report of an account (NIP-56), which is public.
 
-The copy of each sent message, the read markers, the drafts and the blocked accounts are sealed by the data keys.
+The copy of each sent message, the read markers, the drafts and the blocked accounts are sealed by the data keys. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
 
 ## Run
 
-iolite is built on [dostr](https://github.com/nogringo/dostr), taken from pub.dev. The tests also use `dostr_mock_relay`, which is not published, so `flutter pub get` needs a checkout of dostr next to this one, in `../dostr`.
+iolite is built on [dostr](https://github.com/nogringo/dostr), taken from pub.dev. Two of its packages are not published, `dostr_blossom` for the files and `dostr_mock_relay` for the tests, so `flutter pub get` needs a checkout of dostr next to this one, in `../dostr`.
 
 ```bash
 flutter pub get
@@ -28,7 +28,7 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 ## Layout
 
 - [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, how it is fetched and published, and the signers of the keys this device can reach.
-- [lib/src/chat/](lib/src/chat/): messages and state (read markers, drafts) on top of NIP-59.
+- [lib/src/chat/](lib/src/chat/): messages, files and state (read markers, drafts) on top of NIP-59.
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.

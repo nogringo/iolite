@@ -92,7 +92,7 @@
   "addKey": "Add a key",
   "showActions": "show actions",
   "@showActions": {
-    "description": "Screen reader hint for the long press on a conversation, read after 'double tap and hold to'"
+    "description": "Screen reader hint for the long press on a conversation or on an image, read after 'double tap and hold to'"
   },
   "draftPreview": "Draft: {draft}",
   "@draftPreview": {
@@ -153,6 +153,56 @@
   },
   "addDataKeyToWrite": "Add a data key to this device to write",
   "send": "Send",
+  "attachFile": "Attach a file",
+  "removeAttachment": "Remove the file",
+  "sendingFile": "Sending the file",
+  "image": "Image",
+  "@image": {
+    "description": "What an image message is called, in the list of conversations and for a screen reader, and the entry of the menu that picks one from the gallery"
+  },
+  "file": "File",
+  "@file": {
+    "description": "What a message with a file that is not an image is called, and the entry of the menu that picks any file"
+  },
+  "showImage": "Show the image",
+  "@showImage": {
+    "description": "Button in place of an image from someone the user never wrote to, which is not downloaded until asked"
+  },
+  "openImage": "Open the image",
+  "copyImage": "Copy the image",
+  "imageNotCopied": "The image could not be copied.",
+  "fileTooLarge": "This file is over {megabytes} MB.",
+  "@fileTooLarge": {
+    "placeholders": {
+      "megabytes": {"type": "int"}
+    }
+  },
+  "fileNotUploaded": "No file server took the file: {details}",
+  "@fileNotUploaded": {
+    "placeholders": {
+      "details": {"type": "String"}
+    }
+  },
+  "fileNotFound": "This file is no longer on its servers.",
+  "fileDamaged": "This file is damaged and cannot be opened.",
+  "fileNotRead": "This file could not be read.",
+  "fileNotSaved": "This file could not be saved.",
+  "kilobytes": "{count} kB",
+  "@kilobytes": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "megabytes": "{count} MB",
+  "@megabytes": {
+    "placeholders": {
+      "count": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {"decimalDigits": 1}
+      }
+    }
+  },
   "disappearingMessages": "Disappearing messages",
   "@disappearingMessages": {
     "description": "Tooltip and title of the menu that sets after how long the messages the user sends to a conversation disappear"

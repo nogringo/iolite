@@ -1,0 +1,314 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_blossom/dostr_blossom.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:dostr_publish_queue/dostr_publish_queue.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/chat/chat_store.dart';
+import 'package:iolite/src/chat/file_cipher.dart';
+import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
+import 'package:iolite/src/ui/file_widgets.dart';
+import 'package:iolite/src/ui/l10n.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_blossom.dart';
+
+const _factory = Bip340SignerFactory();
+const _server = 'https://one.blossom.test';
+final _png = base64.decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA'
+  '60e6kgAAAABJRU5ErkJggg==',
+);
+
+/// A chat that never talks to a relay: enough to open files.
+ChatService _chat(FakeBlossom blossom) {
+  final identity = _factory.createWithNewKeyPair();
+  final relayManager = RelayManager(
+    nostrTransportFactory: webSocketTransportFactory(),
+  );
+  final reqs = RelayReqs(
+    relayManager: relayManager,
+    eventVerifier: Bip340EventVerifier(),
+  );
+  final nip65 = Nip65Fetcher(reqs: reqs);
+  final dmRelays = DmRelaysFetcher(reqs: reqs, nip65Fetcher: nip65);
+  final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
+  return ChatService(
+    identity: identity,
+    dataSigners: DataSigners(
+      storage: const FlutterSecureStorage(),
+      identityPubkey: identity.publicKey,
+      codec: SignerCodec(
+        relayReqs: reqs,
+        relayPublishes: RelayPublishes(relayManager: relayManager),
+        signerFactory: _factory,
+        bunkerAuthCallback: (_) {},
+      ),
+      cache: MemoryDecryptionCache(),
+    ),
+    giftWrap: GiftWrap(
+      signer: () => identity,
+      eventVerifier: Bip340EventVerifier(),
+      signerFactory: _factory,
+    ),
+    reqs: reqs,
+    queue: PublishQueue.withDostr(
+      relayManager,
+      store: MemoryPublishQueueStore(),
+      relayListFn: fetcherUrlListFn(
+        nip65: nip65,
+        dmRelays: dmRelays,
+        blossomServers: blossomServers,
+      ),
+    ),
+    dmRelaysFetcher: dmRelays,
+    blossom: Blossom(httpClient: blossom.client),
+    blossomServers: blossomServers,
+    store: ChatStore(SqliteLocalStore.inMemory()),
+    list: const DataKeyList(),
+  );
+}
+
+void main() {
+  late FakeBlossom blossom;
+  late ChatService chat;
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    blossom = FakeBlossom([_server]);
+    chat = _chat(blossom);
+  });
+
+  /// A message that sends [bytes], encrypted on the server.
+  Future<ChatMessage> fileMessage(
+    WidgetTester tester,
+    Uint8List bytes,
+    String mimeType,
+  ) async {
+    final key = Uint8List.fromList(List.generate(32, (i) => i));
+    final nonce = Uint8List(12);
+    final encrypted = (await tester.runAsync(
+      () => aesGcm(encrypt: true, data: bytes, key: key, nonce: nonce),
+    ))!;
+    final hash = '${sha256.convert(encrypted)}';
+    blossom.blobs[_server]![hash] = encrypted;
+    final file = ChatFile(
+      url: '$_server/$hash',
+      mimeType: mimeType,
+      key: key,
+      nonce: nonce,
+      sha256: hash,
+      size: encrypted.length,
+    );
+    return ChatMessage.fromRumor(
+      Nip01Event(
+        pubkey: _factory.createWithNewKeyPair().publicKey,
+        kind: kFileMessageKind,
+        tags: [
+          ['p', chat.me],
+          ...file.toTags(),
+        ],
+        content: file.url,
+      ),
+    );
+  }
+
+  Future<void> pump(
+    WidgetTester tester,
+    ChatMessage message, {
+    required bool loadsImage,
+    Locale locale = const Locale('en'),
+  }) => tester.pumpWidget(
+    MaterialApp(
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: FileContent(
+          chat: chat,
+          message: message,
+          foreground: Colors.black,
+          loadsImage: loadsImage,
+        ),
+      ),
+    ),
+  );
+
+  /// Lets the download and the isolate that decrypts finish.
+  Future<void> settle(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 100 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+  }
+
+  testWidgets('an image from a stranger waits to be asked for', (tester) async {
+    final message = await fileMessage(tester, _png, 'image/png');
+    await pump(tester, message, loadsImage: false);
+    await tester.pump();
+
+    expect(find.text('Show the image'), findsOneWidget);
+    expect(blossom.requests, isEmpty);
+
+    await tester.tap(find.text('Show the image'));
+    await settle(tester, () => find.byType(Image).evaluate().isNotEmpty);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Show the image'), findsNothing);
+    expect(blossom.requests, ['GET ${message.file!.url}']);
+  });
+
+  testWidgets('an image of a conversation the user wrote in loads', (
+    tester,
+  ) async {
+    final message = await fileMessage(tester, _png, 'image/png');
+    await pump(tester, message, loadsImage: true);
+    await settle(tester, () => find.byType(Image).evaluate().isNotEmpty);
+
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.bySemanticsLabel('Image, Open the image'), findsOneWidget);
+  });
+
+  testWidgets('an opened image is copied to the clipboard as a PNG', (
+    tester,
+  ) async {
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('pasteboard'),
+      (call) async {
+        if (call.method == 'writeImage') copied.add(call.arguments);
+        return null;
+      },
+    );
+    final message = await fileMessage(tester, _png, 'image/png');
+    await pump(tester, message, loadsImage: true);
+    // decoded, or it has no size to tap
+    await settle(
+      tester,
+      () =>
+          find.byType(Image).evaluate().isNotEmpty &&
+          !tester.getSize(find.byType(Image)).isEmpty,
+    );
+
+    await tester.tap(find.byType(Image));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Save'), findsOneWidget);
+    await tester.tap(find.byTooltip('Copy the image'));
+    await tester.pumpAndSettle();
+    expect(copied, [_png]);
+    expect(find.byTooltip('Copied'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byTooltip('Copy the image'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Copy the image'), findsNothing);
+  });
+
+  testWidgets('a right click on an image offers to copy it', (tester) async {
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('pasteboard'),
+      (call) async {
+        if (call.method == 'writeImage') copied.add(call.arguments);
+        return null;
+      },
+    );
+    final message = await fileMessage(tester, _png, 'image/png');
+    await pump(tester, message, loadsImage: true);
+    await settle(
+      tester,
+      () =>
+          find.byType(Image).evaluate().isNotEmpty &&
+          !tester.getSize(find.byType(Image)).isEmpty,
+    );
+
+    await tester.tap(find.byType(Image), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsNothing);
+
+    await tester.tap(find.text('Copy the image'));
+    await tester.pumpAndSettle();
+    expect(copied, [_png]);
+    expect(find.text('Copy the image'), findsNothing);
+    expect(find.text('The image could not be copied.'), findsNothing);
+  });
+
+  testWidgets('a PDF says what it is and waits to be saved', (tester) async {
+    final message = await fileMessage(
+      tester,
+      Uint8List(2400),
+      'application/pdf',
+    );
+    await pump(tester, message, loadsImage: true, locale: const Locale('fr'));
+    await tester.pump();
+
+    expect(find.text('PDF'), findsOneWidget);
+    expect(find.text('2 ko'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Enregistrer')), findsOneWidget);
+    expect(blossom.requests, isEmpty);
+  });
+
+  testWidgets('an image its servers lost says so and can be asked again', (
+    tester,
+  ) async {
+    final message = await fileMessage(tester, _png, 'image/png');
+    final lost = blossom.blobs[_server]!.remove(message.file!.sha256)!;
+    await pump(tester, message, loadsImage: true);
+    await settle(tester, () => find.text('Try again').evaluate().isNotEmpty);
+
+    expect(find.text('This file is no longer on its servers.'), findsOneWidget);
+
+    blossom.blobs[_server]![message.file!.sha256!] = lost;
+    await tester.tap(find.text('Try again'));
+    await settle(tester, () => find.byType(Image).evaluate().isNotEmpty);
+    expect(find.byType(Image), findsOneWidget);
+  });
+
+  testWidgets('a file that waits to be sent shows its name and size', (
+    tester,
+  ) async {
+    var removed = false;
+    Future<void> show({required bool sending}) => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: AttachmentBar(
+            attachment: Attachment(
+              name: 'contract.pdf',
+              bytes: Uint8List(1200000),
+              mimeType: 'application/pdf',
+            ),
+            sending: sending,
+            onRemove: () => removed = true,
+          ),
+        ),
+      ),
+    );
+
+    await show(sending: false);
+    expect(find.text('contract.pdf'), findsOneWidget);
+    expect(find.text('1.2 MB'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove the file'));
+    expect(removed, isTrue);
+
+    await show(sending: true);
+    expect(find.byTooltip('Remove the file'), findsNothing);
+    expect(find.bySemanticsLabel('Sending the file'), findsOneWidget);
+  });
+}
