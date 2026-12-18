@@ -200,6 +200,15 @@ class _ConversationTile extends StatelessWidget {
       items: others.length > 1
           ? [
               PopupMenuItem(
+                enabled: chat.canWrite,
+                value: () => showDialog<void>(
+                  context: context,
+                  builder: (_) =>
+                      GroupNameDialog(chat: chat, conversation: conversation),
+                ),
+                child: Text(context.l10n.nameGroup),
+              ),
+              PopupMenuItem(
                 value: () => showDialog<void>(
                   context: context,
                   builder: (_) => MembersDialog(
@@ -258,6 +267,16 @@ class _ConversationTile extends StatelessWidget {
     final last = chat.lastOf(conversation)!;
     final unread = chat.unreadOf(conversation);
     final draft = chat.draft(conversation.id);
+    final String preview;
+    if (chat.isGroup(conversation) && last.onlyNames) {
+      preview = last.subject!.isEmpty
+          ? l10n.groupNameRemoved
+          : l10n.groupNamed(last.subject!);
+    } else if (last.sender == chat.me) {
+      preview = l10n.ownMessagePreview(last.content);
+    } else {
+      preview = last.content;
+    }
     return ListTile(
       selected: selected,
       selectedTileColor: theme.colorScheme.surfaceContainer,
@@ -271,6 +290,7 @@ class _ConversationTile extends StatelessWidget {
             child: ConversationTitle(
               profiles: profiles,
               others: others,
+              subject: chat.subjectOf(conversation),
               style: TextStyle(
                 fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500,
               ),
@@ -290,13 +310,7 @@ class _ConversationTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: theme.colorScheme.tertiary),
                   )
-                : Text(
-                    last.sender == chat.me
-                        ? l10n.ownMessagePreview(last.content)
-                        : last.content,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                : Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           if (unread > 0) ...[
             const SizedBox(width: 8),

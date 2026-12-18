@@ -143,6 +143,22 @@ class ChatService extends ChangeNotifier {
         .firstOrNull;
   }
 
+  bool isGroup(Conversation conversation) =>
+      conversation.othersThan(me).length > 1;
+
+  /// NIP-17: the newest `subject` names the conversation. Only a group has a
+  /// name: between two people, the other could pass for someone else.
+  String? subjectOf(Conversation conversation) {
+    if (!isGroup(conversation)) return null;
+    final blocked = this.blocked;
+    final subject = conversation.messages.reversed
+        .where((message) => !blocked.contains(message.sender))
+        .map((message) => message.subject)
+        .nonNulls
+        .firstOrNull;
+    return subject == null || subject.isEmpty ? null : subject;
+  }
+
   String draft(String conversationId) =>
       _state[draftOf(conversationId)]?.content ?? '';
 
@@ -346,9 +362,21 @@ class ChatService extends ChangeNotifier {
     }
   }
 
+  /// Names [conversation] for every member, or takes its name away when
+  /// [subject] is empty. NIP-17 carries the name in a message.
+  Future<void> setSubject(Conversation conversation, String subject) async {
+    final cleaned = cleanSubject(subject);
+    if (cleaned == (subjectOf(conversation) ?? '')) return;
+    await send(conversation.othersThan(me), '', subject: cleaned);
+  }
+
   /// Sends [content] to [others]. The identity seals one copy per recipient,
   /// and each data key seals the user's own copy.
-  Future<void> send(Set<String> others, String content) async {
+  Future<void> send(
+    Set<String> others,
+    String content, {
+    String? subject,
+  }) async {
     final keys = writableKeys;
     if (keys.isEmpty) {
       throw StateError('No data key of the dm scope is reachable here');
@@ -360,6 +388,7 @@ class ChatService extends ChangeNotifier {
       tags: [
         for (final pubkey in recipients.isEmpty ? {me} : recipients)
           ['p', pubkey],
+        if (subject != null) ['subject', subject],
       ],
       content: content,
     );

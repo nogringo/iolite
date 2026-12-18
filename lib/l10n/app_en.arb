@@ -6,6 +6,7 @@
   "back": "Back",
   "continueAction": "Continue",
   "edit": "Edit",
+  "save": "Save",
   "tryAgain": "Try again",
   "loading": "Loading",
   "@loading": {
@@ -145,6 +146,39 @@
   },
   "addDataKeyToWrite": "Add a data key to this device to write",
   "send": "Send",
+  "nameGroup": "Name the group",
+  "groupName": "Group name",
+  "groupNameHelper": "Every member sees it and can change it. Leave it empty to remove it.",
+  "youNamedGroup": "You named the group \"{name}\"",
+  "@youNamedGroup": {
+    "description": "Line between the messages of a group, when the user gave it a name",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "memberNamedGroup": "{who} named the group \"{name}\"",
+  "@memberNamedGroup": {
+    "description": "Line between the messages of a group, when another member gave it a name",
+    "placeholders": {
+      "who": {"type": "String"},
+      "name": {"type": "String"}
+    }
+  },
+  "youRemovedGroupName": "You removed the group name",
+  "memberRemovedGroupName": "{who} removed the group name",
+  "@memberRemovedGroupName": {
+    "placeholders": {
+      "who": {"type": "String"}
+    }
+  },
+  "groupNamed": "Group named \"{name}\"",
+  "@groupNamed": {
+    "description": "Last message of a group in the list of conversations, when it only gave the group a name",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "groupNameRemoved": "Group name removed",
 
   "giveOneRelay": "Give at least one relay.",
   "notARelayAddress": "\"{input}\" is not a relay address.",

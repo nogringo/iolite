@@ -24,13 +24,25 @@ String conversationIdOf(Iterable<String> participants) {
   return sha256.convert(utf8.encode(sorted.join())).toString();
 }
 
+/// A group name on one line, as it is sent and shown.
+String cleanSubject(String subject) =>
+    subject.replaceAll(RegExp(r'\s+'), ' ').trim();
+
 class ChatMessage {
   final Nip01Event rumor;
   final Set<String> participants;
   final String conversationId;
 
+  /// NIP-17: the name this message gives its conversation, empty when it
+  /// takes the name away, null when it says nothing of it.
+  final String? subject;
+
   ChatMessage._(this.rumor, this.participants)
-    : conversationId = conversationIdOf(participants);
+    : conversationId = conversationIdOf(participants),
+      subject = rumor.tags
+          .where((tag) => tag.length > 1 && tag[0] == 'subject')
+          .map((tag) => cleanSubject(tag[1]))
+          .firstOrNull;
 
   factory ChatMessage.fromRumor(Nip01Event rumor) => ChatMessage._(rumor, {
     rumor.pubkey,
@@ -42,6 +54,9 @@ class ChatMessage {
   String get sender => rumor.pubkey;
   int get createdAt => rumor.createdAt;
   String get content => rumor.content;
+
+  /// Sent to name the conversation, with nothing to read.
+  bool get onlyNames => subject != null && content.isEmpty;
 }
 
 class Conversation {

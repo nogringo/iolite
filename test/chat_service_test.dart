@@ -377,6 +377,55 @@ void main() {
     expect(a.chat.conversations, isEmpty);
   });
 
+  test('the newest subject names a group, for every member', () async {
+    final carol = _factory.createWithNewKeyPair();
+    (await _relayLists(relay, carol)).forEach(relay.publish);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final group = a.chat.conversationWith({bob.publicKey, carol.publicKey});
+    expect(a.chat.subjectOf(group), isNull);
+
+    await a.chat.setSubject(group, '  Trip to\nLisbon ');
+    expect(a.chat.subjectOf(group), 'Trip to Lisbon');
+    expect(
+      group.last!.rumor.tags,
+      contains(equals(['subject', 'Trip to Lisbon'])),
+    );
+    await _until(() => b.chat.conversations.isNotEmpty);
+    final theirs = b.chat.conversations.single;
+    expect(b.chat.subjectOf(theirs), 'Trip to Lisbon');
+
+    // a message without the tag leaves the name
+    await b.chat.send(theirs.othersThan(bob.publicKey), 'when?');
+    await _until(() => group.messages.length == 2);
+    expect(a.chat.subjectOf(group), 'Trip to Lisbon');
+
+    await a.chat.setSubject(group, 'Trip to Lisbon');
+    expect(group.messages, hasLength(2));
+
+    // a message of this second, or its date could not tell it is the newest
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await b.chat.setSubject(theirs, 'Lisbon');
+    await _until(() => a.chat.subjectOf(group) == 'Lisbon');
+
+    a.chat.setBlocked(bob.publicKey, true);
+    expect(a.chat.subjectOf(group), 'Trip to Lisbon');
+    a.chat.setBlocked(bob.publicKey, false);
+
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await a.chat.setSubject(group, '');
+    expect(a.chat.subjectOf(group), isNull);
+    await _until(() => b.chat.subjectOf(theirs) == null);
+  });
+
+  test('a subject does not name a conversation between two', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    await a.chat.send({bob.publicKey}, 'hello', subject: 'Your bank');
+    final conversation = a.chat.conversations.single;
+    expect(conversation.last!.subject, 'Your bank');
+    expect(a.chat.subjectOf(conversation), isNull);
+  });
+
   test('a report is a kind 1984 signed by the identity', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     await a.chat.report(bob.publicKey, ReportType.spam, details: 'ads');

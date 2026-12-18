@@ -20,30 +20,140 @@ String formatTime(int createdAt) {
       : '${two(time.day)}/${two(time.month)}';
 }
 
+/// The name of a group, or the names of the others.
 class ConversationTitle extends StatelessWidget {
   final Profiles profiles;
   final List<String> others;
+  final String? subject;
   final TextStyle? style;
 
   const ConversationTitle({
     super.key,
     required this.profiles,
     required this.others,
+    this.subject,
     this.style,
   });
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      for (final (index, pubkey) in others.take(3).indexed) ...[
-        if (index > 0) Text(', ', style: style),
+      if (subject case final subject?)
         Flexible(
-          child: ProfileName(profiles: profiles, pubkey: pubkey, style: style),
-        ),
+          child: Text(
+            subject,
+            style: style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        )
+      else ...[
+        for (final (index, pubkey) in others.take(3).indexed) ...[
+          if (index > 0) Text(', ', style: style),
+          Flexible(
+            child: ProfileName(
+              profiles: profiles,
+              pubkey: pubkey,
+              style: style,
+            ),
+          ),
+        ],
+        if (others.length > 3) Text(' +${others.length - 3}', style: style),
       ],
-      if (others.length > 3) Text(' +${others.length - 3}', style: style),
     ],
   );
+}
+
+/// Names a group for every member.
+class GroupNameDialog extends StatefulWidget {
+  final ChatService chat;
+  final Conversation conversation;
+
+  const GroupNameDialog({
+    super.key,
+    required this.chat,
+    required this.conversation,
+  });
+
+  @override
+  State<GroupNameDialog> createState() => _GroupNameDialogState();
+}
+
+class _GroupNameDialogState extends State<GroupNameDialog> {
+  late final _name = TextEditingController(
+    text: widget.chat.subjectOf(widget.conversation),
+  );
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_sending) return;
+    final l10n = context.l10n;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await widget.chat.setSubject(widget.conversation, _name.text);
+    } on Exception catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _error = l10n.notSent('$e');
+      });
+      return;
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.nameGroup),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: [LengthLimitingTextInputFormatter(80)],
+              decoration: InputDecoration(
+                labelText: l10n.groupName,
+                helperText: l10n.groupNameHelper,
+                helperMaxLines: 3,
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              ErrorText(_error!),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _sending ? null : _submit,
+          child: Text(l10n.save),
+        ),
+      ],
+    );
+  }
 }
 
 class ChatView extends StatefulWidget {
@@ -123,6 +233,8 @@ class _ChatViewState extends State<ChatView> {
     final others = _conversation.othersThan(_chat.me).toList();
     final messages = _chat.messagesOf(_conversation);
     final isGroup = others.length > 1;
+    final renames = isGroup ? _renamesIn(messages) : const <String>{};
+    bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     final blocked = _chat.everyoneBlocked(_conversation);
     return Column(
       children: [
@@ -146,11 +258,25 @@ class _ChatViewState extends State<ChatView> {
                   child: ConversationTitle(
                     profiles: widget.profiles,
                     others: others,
+                    subject: _chat.subjectOf(_conversation),
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
               ),
-              if (isGroup)
+              if (isGroup) ...[
+                IconButton(
+                  tooltip: l10n.nameGroup,
+                  icon: const Icon(Icons.drive_file_rename_outline),
+                  onPressed: _chat.canWrite
+                      ? () => showDialog<void>(
+                          context: context,
+                          builder: (_) => GroupNameDialog(
+                            chat: _chat,
+                            conversation: _conversation,
+                          ),
+                        )
+                      : null,
+                ),
                 IconButton(
                   tooltip: l10n.members,
                   icon: const Icon(Icons.group_outlined),
@@ -162,8 +288,8 @@ class _ChatViewState extends State<ChatView> {
                       conversation: _conversation,
                     ),
                   ),
-                )
-              else if (others.first != _chat.me)
+                ),
+              ] else if (others.first != _chat.me)
                 AccountMenu(
                   chat: _chat,
                   profiles: widget.profiles,
@@ -191,21 +317,37 @@ class _ChatViewState extends State<ChatView> {
                   itemBuilder: (context, index) {
                     final at = messages.length - 1 - index;
                     final message = messages[at];
-                    final previous = at > 0 ? messages[at - 1] : null;
-                    return _Bubble(
-                      message: message,
-                      mine: message.sender == _chat.me,
-                      showSender:
-                          isGroup &&
-                          message.sender != _chat.me &&
-                          previous?.sender != message.sender,
-                      startsGroup: previous?.sender != message.sender,
-                      // one that came in while the conversation is open
-                      announce:
-                          index == 0 &&
-                          message.sender != _chat.me &&
-                          message.id != _newestAtOpen,
-                      profiles: widget.profiles,
+                    // a bubble under the line of a new name starts over
+                    final previous = at > 0 && hasBubble(messages[at - 1])
+                        ? messages[at - 1]
+                        : null;
+                    final mine = message.sender == _chat.me;
+                    // one that came in while the conversation is open
+                    final announce =
+                        index == 0 && !mine && message.id != _newestAtOpen;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (renames.contains(message.id))
+                          _Renamed(
+                            message: message,
+                            mine: mine,
+                            announce: announce,
+                            profiles: widget.profiles,
+                          ),
+                        if (hasBubble(message))
+                          _Bubble(
+                            message: message,
+                            mine: mine,
+                            showSender:
+                                isGroup &&
+                                !mine &&
+                                previous?.sender != message.sender,
+                            startsGroup: previous?.sender != message.sender,
+                            announce: announce,
+                            profiles: widget.profiles,
+                          ),
+                      ],
                     );
                   },
                 ),
@@ -264,6 +406,66 @@ class _ChatViewState extends State<ChatView> {
         ),
       ],
     ),
+  );
+}
+
+/// The messages that give the group another name than it had.
+Set<String> _renamesIn(List<ChatMessage> messages) {
+  final renames = <String>{};
+  var current = '';
+  for (final message in messages) {
+    final subject = message.subject;
+    if (subject == null || subject == current) continue;
+    current = subject;
+    renames.add(message.id);
+  }
+  return renames;
+}
+
+/// Who gave the group which name, between the messages.
+class _Renamed extends StatelessWidget {
+  final ChatMessage message;
+  final bool mine;
+  final bool announce;
+  final Profiles profiles;
+
+  const _Renamed({
+    required this.message,
+    required this.mine,
+    required this.announce,
+    required this.profiles,
+  });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: profiles.of(message.sender),
+    builder: (context, snapshot) {
+      final l10n = context.l10n;
+      final theme = Theme.of(context);
+      final who = snapshot.data?.name ?? shortNpub(message.sender);
+      final name = message.subject!;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+        child: Semantics(
+          // once the name is known, or it would be read twice
+          liveRegion:
+              announce && snapshot.connectionState == ConnectionState.done,
+          child: Text(
+            name.isEmpty
+                ? (mine
+                      ? l10n.youRemovedGroupName
+                      : l10n.memberRemovedGroupName(who))
+                : (mine
+                      ? l10n.youNamedGroup(name)
+                      : l10n.memberNamedGroup(who, name)),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
 
