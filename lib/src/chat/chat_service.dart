@@ -11,6 +11,7 @@ import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/foundation.dart';
 
+import '../blossom_uploads.dart';
 import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_signers.dart';
@@ -860,7 +861,11 @@ class ChatService extends ChangeNotifier {
       results = await blossom
           .uploadBlob(
             data: encrypted,
-            serverUrls: await _fileServers(),
+            serverUrls: await blossomServersFor(
+              blossomServers,
+              me,
+              fallback: defaultFileServers,
+            ),
             contentType: 'application/octet-stream',
             auth: AuthPolicy.require(keys.first),
             precomputedSha256: hash,
@@ -869,19 +874,11 @@ class ChatService extends ChangeNotifier {
     } on Exception catch (e) {
       throw ChatFileException(ChatFileProblem.notUploaded, '$e');
     }
-    final urls = [
-      for (final result in results)
-        if (result.success) _urlOf(result, hash),
-    ];
+    final urls = uploadedUrls(results, hash);
     if (urls.isEmpty) {
       throw ChatFileException(
         ChatFileProblem.notUploaded,
-        results
-            .map((result) {
-              final why = result.reason ?? result.error ?? result.statusCode;
-              return '${result.serverUrl}: $why';
-            })
-            .join(', '),
+        uploadRefusals(results),
       );
     }
     final file = ChatFile(
@@ -902,26 +899,6 @@ class ChatService extends ChangeNotifier {
       tags: [?replyTag, ...file.toTags()],
     );
     _keepFile(rumor.id, bytes);
-  }
-
-  static String _urlOf(BlobUploadResult result, String hash) {
-    final url = result.descriptor?.url ?? '';
-    final uri = Uri.tryParse(url);
-    return uri != null && uri.hasScheme && uri.host.isNotEmpty
-        ? url
-        : '${result.serverUrl}/$hash';
-  }
-
-  /// The Blossom servers the identity lists (kind 10063), or the default
-  /// ones.
-  Future<List<String>> _fileServers() async {
-    final lookup = await blossomServers.lookup(me);
-    final listed = lookup is EventFound
-        ? blossomServersOf(lookup.event)
-        : const <BlossomServerUrl>[];
-    return listed.isEmpty
-        ? defaultFileServers
-        : [for (final server in listed) '$server'];
   }
 
   /// The file of [message] when this session already opened it.

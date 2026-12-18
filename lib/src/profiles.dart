@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/foundation.dart';
 
 class Profile {
   final String? name;
@@ -34,11 +36,12 @@ class Profile {
 }
 
 /// The names and pictures of the people the user talks to, read from their
-/// kind 0.
-class Profiles {
+/// kind 0. Its listeners hear of the profiles this device rewrites.
+class Profiles extends ChangeNotifier {
   final MetadataFetcher _fetcher;
   final _lookups = <String, Future<Profile?>>{};
   final _known = <String, Profile>{};
+  final _shown = <String>{};
 
   Profiles(this._fetcher);
 
@@ -47,8 +50,19 @@ class Profiles {
 
   Future<Profile?> of(String pubkey) => _lookups[pubkey] ??= _load(pubkey);
 
+  /// Shows [event], a kind 0 this device published, without waiting for a
+  /// relay to give it back.
+  void show(Nip01Event event) {
+    _shown.add(event.pubkey);
+    final profile = _known[event.pubkey] = Profile.fromContent(event.content);
+    _lookups[event.pubkey] = Future.value(profile);
+    notifyListeners();
+  }
+
   Future<Profile?> _load(String pubkey) async {
     final event = await _fetcher.fetch(pubkey);
+    // a relay may still give the version before the one this device wrote
+    if (_shown.contains(pubkey)) return _known[pubkey];
     if (event == null) {
       // asked again by the next widget that shows this pubkey
       _lookups.remove(pubkey);

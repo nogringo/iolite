@@ -17,6 +17,8 @@ This document fixes three things: the event that lists the data keys, what iolit
 | DM relay list (kind 10050) | identity | Senders read it |
 | Data key list | identity | Only the identity may announce or rotate data keys |
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
+| Profile (kind 0) | identity | Others read it |
+| Upload of the profile picture (Blossom authorization, kind 24242) | identity | The profile names the picture, so a data key that uploaded it would be tied to the identity |
 | Copy of each sent message and reaction | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
@@ -24,7 +26,7 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for four things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, publishing a list (data keys, DM relays), and signing a report.
+The identity is asked for five things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, publishing a list (data keys, DM relays), signing a report, and rewriting its profile.
 
 ## The data key list
 
@@ -180,6 +182,16 @@ Blocking is local and private. The blocked pubkeys are state under the data keys
 
 Reporting is public. A report is a NIP-56 kind 1984 signed by the identity, with a `p` tag that carries the account and the report type, published to the identity's NIP-65 write relays. It names the account only: the rumor of a message is never published, so a relay has no event to match an `e` tag against.
 
+### Profile
+
+The name and the picture are the two things everyone sees, so they are the identity's: it signs the kind 0, published to its NIP-65 write relays and to the indexers where clients look for a profile.
+
+A kind 0 is replaced whole. Before writing, iolite reads the latest one from the relays and keeps everything it does not edit: the other fields of the content and the tags. When no relay answers, it does not write, since a profile rewritten from nothing would lose what it said. The name goes to `display_name` when the profile has one, which is the one shown, and to `name` otherwise. An empty name removes both.
+
+The picture is drawn again before it goes out: the middle of the image, as a square PNG of at most 400 pixels a side. What a camera wrote next to the pixels, the place the photo was taken included, stays on the device. The upload is authorized (kind 24242) by the identity, unlike the file of a message. The blob is public and the profile names its hash, so a data key that uploaded it would be tied to the identity for the server, and the identity keeps the right to delete what it uploaded. The servers are those of a file.
+
+Changing the name costs the identity one signature. A new picture costs one more, for the upload.
+
 ### Accepting a data wrap
 
 A wrap p-tagged to a data key is accepted only if its seal is signed by one of the user's data keys of that scope, retiring ones included. Anything else is dropped: anyone who learns a data pubkey can send it a wrap.
@@ -252,5 +264,6 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 - **Replies, past the first version.** A tap on the quote does not go to the message it shows. The message being answered is kept by the screen, not with the draft: it does not follow the user to another device, and it is forgotten when the conversation is closed. An edit leaves the answers to the old text without their quote: NIP-17 has no event that ties the new id to the old one.
 - **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A copy sent before iolite kept the ids of its wraps stays on the data relays, hidden by the deletion. A client that does not read the wrapped kind 5 keeps the message.
 - **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. An upload that fails is not retried, there is no queue for it. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A photo goes out with its metadata, the place it was taken included.
+- **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
 - **Paging.** Each launch asks the relays for every wrap again, and skips the ones it already opened. There is no `since` and no paging for a long history.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

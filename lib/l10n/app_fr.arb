@@ -27,6 +27,14 @@
   "addAccount": "Ajouter un compte",
   "logOut": "Se déconnecter",
 
+  "editProfile": "Modifier le profil",
+  "profileIsPublic": "Votre nom et votre image sont publics. Votre identité signe le profil, et l'envoi d'une nouvelle image.",
+  "choosePicture": "Choisir une image",
+  "removePicture": "Retirer l'image",
+  "notAnImage": "Ce fichier n'est pas une image qu'iolite sait lire.",
+  "profileNotRead": "Votre profil n'a pas pu être lu, iolite ne le réécrira donc pas : {detail}",
+  "notSaved": "Non enregistré : {error}",
+
   "loginIntro": "Messages privés sur Nostr. Votre identité signe ce que les autres lisent. Une clé séparée garde ce que personne d'autre que vous ne lit.",
   "logIn": "Se connecter",
   "newToNostr": "Vous découvrez Nostr ?",

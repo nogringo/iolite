@@ -27,32 +27,60 @@ class Avatar extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: profiles.of(pubkey),
-    builder: (context, snapshot) {
-      final profile = snapshot.data;
-      final picture = profile?.picture;
-      final name = profile?.name;
-      final (background, foreground) = _colorsOf(pubkey);
-      return CircleAvatar(
-        radius: radius,
-        backgroundColor: background,
-        foregroundImage: picture == null ? null : NetworkImage(picture),
-        // a picture that does not load leaves the initial
-        onForegroundImageError: picture == null ? null : (_, _) {},
-        // the name next to it is what a screen reader should say
-        child: ExcludeSemantics(
-          child: name == null
-              // the first character of a pubkey would say nothing
-              ? Icon(Icons.person, size: radius * 1.1, color: foreground)
-              : Text(
-                  name.characters.first.toUpperCase(),
-                  style: TextStyle(color: foreground, fontSize: radius * 0.85),
-                ),
-        ),
-      );
-    },
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: profiles,
+    builder: (context, _) => FutureBuilder(
+      future: profiles.of(pubkey),
+      builder: (context, snapshot) {
+        final picture = snapshot.data?.picture;
+        return AvatarCircle(
+          pubkey: pubkey,
+          name: snapshot.data?.name,
+          picture: picture == null ? null : NetworkImage(picture),
+          radius: radius,
+        );
+      },
+    ),
   );
+}
+
+/// [picture], or the initial of [name] on a color of [pubkey].
+class AvatarCircle extends StatelessWidget {
+  final String pubkey;
+  final String? name;
+  final ImageProvider? picture;
+  final double radius;
+
+  const AvatarCircle({
+    super.key,
+    required this.pubkey,
+    required this.name,
+    required this.picture,
+    this.radius = 20,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final name = this.name;
+    final (background, foreground) = _colorsOf(pubkey);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: background,
+      foregroundImage: picture,
+      // a picture that does not load leaves the initial
+      onForegroundImageError: picture == null ? null : (_, _) {},
+      // the name next to it is what a screen reader should say
+      child: ExcludeSemantics(
+        child: name == null
+            // the first character of a pubkey would say nothing
+            ? Icon(Icons.person, size: radius * 1.1, color: foreground)
+            : Text(
+                name.characters.first.toUpperCase(),
+                style: TextStyle(color: foreground, fontSize: radius * 0.85),
+              ),
+      ),
+    );
+  }
 }
 
 /// The avatar of the other in a conversation, or the sign of a group on a
@@ -99,13 +127,16 @@ class ProfileName extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: profiles.of(pubkey),
-    builder: (context, snapshot) => Text(
-      snapshot.data?.name ?? shortNpub(pubkey),
-      style: style,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: profiles,
+    builder: (context, _) => FutureBuilder(
+      future: profiles.of(pubkey),
+      builder: (context, snapshot) => Text(
+        snapshot.data?.name ?? shortNpub(pubkey),
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     ),
   );
 }

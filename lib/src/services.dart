@@ -18,6 +18,7 @@ import 'data_keys/data_key_list_repository.dart';
 import 'data_keys/data_signers.dart';
 import 'identity_creation.dart';
 import 'platform.dart';
+import 'profile_editor.dart';
 import 'profiles.dart';
 import 'signers/saved_identities.dart';
 import 'signers/signer_codec.dart';
@@ -288,6 +289,7 @@ class Session extends ChangeNotifier {
   DataSigners? dataSigners;
   DataKeyListRepository? _lists;
   ChatService? chat;
+  ProfileEditor? profile;
   DataKeyList _list = const DataKeyList();
   bool _closed = false;
 
@@ -299,6 +301,18 @@ class Session extends ChangeNotifier {
     final store = _store = await openLocalStore('iolite_$pubkey');
     final cache = LocalDecryptionCache(store);
     final identity = this.identity = CachedNostrSigner(account, cache: cache);
+    profile = ProfileEditor(
+      identity: identity,
+      fetcher: MetadataFetcher(
+        reqs: services.reqs,
+        nip65Fetcher: services.nip65,
+        maxAge: Duration.zero,
+      ),
+      queue: services.queue,
+      blossom: services.blossom,
+      blossomServers: services.blossomServers,
+      profiles: services.profiles,
+    );
     final signers = dataSigners = DataSigners(
       storage: services.secureStorage,
       identityPubkey: pubkey,

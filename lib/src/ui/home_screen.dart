@@ -9,6 +9,7 @@ import '../config.dart';
 import '../profiles.dart';
 import '../services.dart';
 import 'chat_view.dart';
+import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
@@ -104,6 +105,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _open(_chat.conversationWith(others), wide: wide);
   }
 
+  void _openProfile() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => EditProfileScreen(editor: widget.session.profile!),
+    ),
+  );
+
   void _openKeys() => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => KeysScreen(session: widget.session),
@@ -168,6 +175,7 @@ class _HomeScreenState extends State<HomeScreen> {
           IdentityMenu(
             session: widget.session,
             actions: [
+              PopupMenuItem(value: _openProfile, child: Text(l10n.editProfile)),
               PopupMenuItem(value: _openKeys, child: Text(l10n.keysAndRelays)),
               PopupMenuItem(
                 value: _openBlocked,

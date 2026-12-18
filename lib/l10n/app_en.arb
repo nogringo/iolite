@@ -63,6 +63,25 @@
   "addAccount": "Add an account",
   "logOut": "Log out",
 
+  "editProfile": "Edit profile",
+  "profileIsPublic": "Your name and your picture are public. Your identity signs the profile, and the upload of a new picture.",
+  "choosePicture": "Choose a picture",
+  "removePicture": "Remove the picture",
+  "notAnImage": "This file is not an image iolite can read.",
+  "profileNotRead": "Your profile could not be read, so iolite will not rewrite it: {detail}",
+  "@profileNotRead": {
+    "description": "The detail is what each relay did, in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "notSaved": "Not saved: {error}",
+  "@notSaved": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+
   "loginIntro": "Private messages on Nostr. Your identity signs what others read. A separate key keeps what only you read.",
   "logIn": "Log in",
   "newToNostr": "New to Nostr?",
