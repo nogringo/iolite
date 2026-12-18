@@ -113,6 +113,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.1"
+  dostr_event_store:
+    dependency: transitive
+    description:
+      name: dostr_event_store
+      sha256: fc94c3be6ae2f9f9691e9c3cc420ce588838c3eae6f144be07055e55451111ac
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   dostr_fetchers:
     dependency: "direct main"
     description:

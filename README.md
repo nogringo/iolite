@@ -9,8 +9,9 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One encryption and one signature per recipient of a message.
 - Two decryptions per incoming message, once per device.
 - One encryption and one signature when the data key list or the DM relay list changes.
+- One signature per report of an account (NIP-56), which is public.
 
-The copy of each sent message, the read markers and the drafts are sealed by the data keys.
+The copy of each sent message, the read markers, the drafts and the blocked accounts are sealed by the data keys.
 
 ## Run
 

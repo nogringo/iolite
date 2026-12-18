@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
+import 'moderation.dart';
 import 'profile_widgets.dart';
 
 String formatTime(int createdAt) {
@@ -114,8 +115,9 @@ class _ChatViewState extends State<ChatView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final others = _conversation.othersThan(_chat.me).toList();
-    final messages = _conversation.messages;
+    final messages = _chat.messagesOf(_conversation);
     final isGroup = others.length > 1;
+    final blocked = _chat.everyoneBlocked(_conversation);
     return Column(
       children: [
         Padding(
@@ -139,6 +141,25 @@ class _ChatViewState extends State<ChatView> {
                   style: theme.textTheme.titleMedium,
                 ),
               ),
+              if (isGroup)
+                IconButton(
+                  tooltip: 'Members',
+                  icon: const Icon(Icons.group_outlined),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => MembersDialog(
+                      chat: _chat,
+                      profiles: widget.profiles,
+                      conversation: _conversation,
+                    ),
+                  ),
+                )
+              else if (others.first != _chat.me)
+                AccountMenu(
+                  chat: _chat,
+                  profiles: widget.profiles,
+                  pubkey: others.first,
+                ),
             ],
           ),
         ),
@@ -183,48 +204,78 @@ class _ChatViewState extends State<ChatView> {
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: CallbackShortcuts(
-                  bindings: {
-                    const SingleActivator(LogicalKeyboardKey.enter): _send,
-                  },
-                  child: TextField(
-                    controller: _input,
-                    focusNode: _focus,
-                    enabled: _chat.canWrite,
-                    minLines: 1,
-                    maxLines: 6,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      hintText: _chat.canWrite
-                          ? 'Message'
-                          : 'Add a data key to this device to write',
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                    onChanged: (text) => _chat.setDraft(_conversation.id, text),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton.filled(
-                tooltip: 'Send',
-                icon: const Icon(Icons.arrow_upward),
-                onPressed: _chat.canWrite ? _send : null,
-              ),
-            ],
-          ),
-        ),
+        if (blocked)
+          _BlockedBar(
+            text: isGroup
+                ? 'You blocked every member of this conversation.'
+                : 'You blocked this account.',
+            onUnblock: isGroup || !_chat.canWrite
+                ? null
+                : () => _chat.setBlocked(others.first, false),
+          )
+        else
+          _composer(),
       ],
     );
   }
+
+  Widget _composer() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: CallbackShortcuts(
+            bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
+            child: TextField(
+              controller: _input,
+              focusNode: _focus,
+              enabled: _chat.canWrite,
+              minLines: 1,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                hintText: _chat.canWrite
+                    ? 'Message'
+                    : 'Add a data key to this device to write',
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+              ),
+              onChanged: (text) => _chat.setDraft(_conversation.id, text),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton.filled(
+          tooltip: 'Send',
+          icon: const Icon(Icons.arrow_upward),
+          onPressed: _chat.canWrite ? _send : null,
+        ),
+      ],
+    ),
+  );
+}
+
+class _BlockedBar extends StatelessWidget {
+  final String text;
+  final VoidCallback? onUnblock;
+
+  const _BlockedBar({required this.text, required this.onUnblock});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
+    child: Row(
+      children: [
+        Expanded(child: Text(text)),
+        if (onUnblock != null)
+          TextButton(onPressed: onUnblock, child: const Text('Unblock')),
+      ],
+    ),
+  );
 }
 
 class _Bubble extends StatelessWidget {

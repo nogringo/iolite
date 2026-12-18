@@ -325,6 +325,72 @@ void main() {
     );
   });
 
+  test('a blocked account is hidden, on the other device too', () async {
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    await b.chat.send({alice.publicKey}, 'ping');
+    await _until(() => a.chat.conversations.isNotEmpty);
+    final conversation = a.chat.conversations.single;
+
+    a.chat.setBlocked(bob.publicKey, true);
+    expect(a.chat.conversations, isEmpty);
+    expect(a.chat.unreadOf(conversation), 0);
+
+    final other = await open(identity: alice, dataKeys: [aliceData]);
+    await _until(() => other.chat.isBlocked(bob.publicKey));
+    expect(other.chat.conversations, isEmpty);
+
+    // the list is state of the data key: the identity published nothing
+    final byIdentity = relay.matchingEvents(Filter(authors: [alice.publicKey]));
+    expect(byIdentity.map((event) => event.kind).toSet(), {10002, 10050});
+
+    a.chat.setBlocked(bob.publicKey, false);
+    expect(a.chat.conversations.single.id, conversation.id);
+    await _until(() => other.chat.conversations.isNotEmpty);
+  });
+
+  test('a group keeps the messages of those who are not blocked', () async {
+    final carol = _factory.createWithNewKeyPair();
+    (await _relayLists(relay, carol)).forEach(relay.publish);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final c = await open(
+      identity: carol,
+      dataKeys: [_factory.createWithNewKeyPair()],
+    );
+    await b.chat.send({alice.publicKey, carol.publicKey}, 'from bob');
+    await c.chat.send({alice.publicKey, bob.publicKey}, 'from carol');
+    await _until(
+      () =>
+          a.chat.conversations.isNotEmpty &&
+          a.chat.conversations.single.messages.length == 2,
+    );
+    final group = a.chat.conversations.single;
+
+    a.chat.setBlocked(bob.publicKey, true);
+    expect(a.chat.messagesOf(group).map((m) => m.content), ['from carol']);
+    expect(a.chat.lastOf(group)!.content, 'from carol');
+    expect(a.chat.unreadOf(group), 1);
+    expect(a.chat.conversations.single.id, group.id);
+
+    a.chat.setBlocked(carol.publicKey, true);
+    expect(a.chat.conversations, isEmpty);
+  });
+
+  test('a report is a kind 1984 signed by the identity', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    await a.chat.report(bob.publicKey, ReportType.spam, details: 'ads');
+
+    List<Nip01Event> reports() => relay.matchingEvents(
+      Filter(kinds: [kReportKind], authors: [alice.publicKey]),
+    );
+    await _until(() => reports().isNotEmpty);
+    expect(reports().single.tags, [
+      ['p', bob.publicKey, 'spam'],
+    ]);
+    expect(reports().single.content, 'ads');
+  });
+
   test('without a reachable data key the device cannot write', () async {
     final a = await open(
       identity: alice,
@@ -337,5 +403,6 @@ void main() {
     expect(a.chat.canWrite, isFalse);
     expect(a.chat.unreachableKeys.single.pubkey, aliceData.publicKey);
     expect(() => a.chat.send({bob.publicKey}, 'x'), throwsStateError);
+    expect(() => a.chat.setBlocked(bob.publicKey, true), throwsStateError);
   });
 }

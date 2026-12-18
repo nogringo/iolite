@@ -8,6 +8,7 @@ import '../profiles.dart';
 import '../services.dart';
 import 'chat_view.dart';
 import 'keys_screen.dart';
+import 'moderation.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
@@ -59,6 +60,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openKeys() => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => KeysScreen(session: widget.session),
+    ),
+  );
+
+  void _openBlocked() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => BlockedScreen(chat: _chat, profiles: _profiles),
     ),
   );
 
@@ -115,6 +122,10 @@ class _HomeScreenState extends State<HomeScreen> {
               PopupMenuItem(
                 value: _openKeys,
                 child: const Text('Keys and relays'),
+              ),
+              PopupMenuItem(
+                value: _openBlocked,
+                child: const Text('Blocked accounts'),
               ),
               PopupMenuItem(
                 value: widget.session.services.logout,
@@ -190,11 +201,54 @@ class _ConversationTile extends StatelessWidget {
     required this.onTap,
   });
 
+  /// Report and block without opening the conversation, which would mark
+  /// it read.
+  Future<void> _menu(BuildContext context, Offset at) async {
+    final others = conversation.othersThan(chat.me);
+    if (others.first == chat.me) return;
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final action = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromRect(
+        at & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: others.length > 1
+          ? [
+              PopupMenuItem(
+                value: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => MembersDialog(
+                    chat: chat,
+                    profiles: profiles,
+                    conversation: conversation,
+                  ),
+                ),
+                child: const Text('Members'),
+              ),
+            ]
+          : accountActions(
+              context,
+              chat: chat,
+              profiles: profiles,
+              pubkey: others.first,
+            ),
+    );
+    if (context.mounted) action?.call();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => GestureDetector(
+    onLongPressStart: (details) => _menu(context, details.globalPosition),
+    onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+    child: _tile(context),
+  );
+
+  Widget _tile(BuildContext context) {
     final theme = Theme.of(context);
     final others = conversation.othersThan(chat.me).toList();
-    final last = conversation.last!;
+    final last = chat.lastOf(conversation)!;
     final unread = chat.unreadOf(conversation);
     final draft = chat.draft(conversation.id);
     return ListTile(

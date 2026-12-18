@@ -14,12 +14,14 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Incoming messages (kind 1059 p-tagged to the identity) | identity | The sender chose that key |
 | DM relay list (kind 10050) | identity | Senders read it |
 | Data key list | identity | Only the identity may announce or rotate data keys |
+| Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
 | Copy of each sent message | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
+| Blocked accounts | data | Only the user reads them |
 | Deletion of the user's own data wraps (kind 5) | data | The wrap is p-tagged to the data key |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for three things only: sealing an outgoing message, opening an incoming one, and publishing a list (data keys, DM relays).
+The identity is asked for four things only: sealing an outgoing message, opening an incoming one, publishing a list (data keys, DM relays), and signing a report.
 
 ## The data key list
 
@@ -97,10 +99,17 @@ State is a kind 30078 rumor (NIP-78), with the data key as `pubkey` and a `d` ta
 | `iolite:draft:<conversation>` | the unsent text |
 | `iolite:conversation:<conversation>` | muted, archived, pinned |
 | `iolite:settings` | app settings |
+| `iolite:blocked` | JSON array of the blocked pubkeys |
 
 `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
 
 For one `d` tag, the rumor with the latest `created_at` wins. Gift wraps are not replaceable, so after a successful write the client deletes the wraps of the older versions with a kind 5 signed by the data key that targets their wrap ids. NIP-59 asks relays to honor it because the p tag matches the signer.
+
+### Blocking and reporting
+
+Blocking is local and private. The blocked pubkeys are state under the data keys, not a NIP-51 mute list (kind 10000): nobody learns who the user blocked, and the identity signs nothing. A blocked account's messages are still received and kept, since the sender is only known once the wrap is opened. They are hidden: a conversation where everyone else is blocked leaves the list, and a group keeps the messages of its other members. Unblocking shows them again.
+
+Reporting is public. A report is a NIP-56 kind 1984 signed by the identity, with a `p` tag that carries the account and the report type, published to the identity's NIP-65 write relays. It names the account only: the rumor of a message is never published, so a relay has no event to match an `e` tag against.
 
 ### Accepting a data wrap
 

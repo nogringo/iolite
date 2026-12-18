@@ -5,6 +5,18 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 
 const kChatMessageKind = 14;
 const kAppStateKind = 30078;
+const kReportKind = 1984;
+
+/// The types of a NIP-56 report, named as they are written in its tag.
+enum ReportType {
+  spam,
+  impersonation,
+  illegal,
+  nudity,
+  profanity,
+  malware,
+  other,
+}
 
 /// The sha256 of the sorted participant pubkeys, the user's included.
 String conversationIdOf(Iterable<String> participants) {
@@ -61,6 +73,19 @@ class Conversation {
 
 String readMarkerOf(String conversationId) => 'iolite:read:$conversationId';
 String draftOf(String conversationId) => 'iolite:draft:$conversationId';
+const kBlockedState = 'iolite:blocked';
+
+/// The pubkeys in the content of a [kBlockedState] entry, a JSON array.
+Set<String> blockedOf(String? content) {
+  if (content == null || content.isEmpty) return const {};
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(content);
+  } on FormatException {
+    return const {};
+  }
+  return decoded is List ? decoded.whereType<String>().toSet() : const {};
+}
 
 class StateEntry {
   final int createdAt;

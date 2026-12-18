@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:dostr_core/dostr_core.dart';
@@ -8,6 +9,7 @@ import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/foundation.dart';
 
+import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_signers.dart';
 import 'chat_store.dart';
@@ -33,6 +35,8 @@ class ChatService extends ChangeNotifier {
   final _state = <String, StateEntry>{};
   final _dirtyState = <String>{};
   final _staleWraps = <String, Set<String>>{};
+  StateEntry? _blockedEntry;
+  Set<String> _blocked = const {};
 
   final _subscriptions = <StreamSubscription<RelayReqEvent>>[];
   Timer? _stateTimer;
@@ -77,9 +81,17 @@ class ChatService extends ChangeNotifier {
 
   bool get canWrite => writableKeys.isNotEmpty;
 
-  List<Conversation> get conversations =>
-      _conversations.values.where((c) => c.messages.isNotEmpty).toList()
-        ..sort((a, b) => b.last!.createdAt.compareTo(a.last!.createdAt));
+  /// The conversations with something to show, the latest first. Those where
+  /// everyone else is blocked are left out.
+  List<Conversation> get conversations {
+    final latest = <Conversation, int>{
+      for (final conversation in _conversations.values)
+        if (!everyoneBlocked(conversation))
+          conversation: ?lastOf(conversation)?.createdAt,
+    };
+    return latest.keys.toList()
+      ..sort((a, b) => latest[b]!.compareTo(latest[a]!));
+  }
 
   Conversation conversationWith(Set<String> others) {
     final participants = {me, ...others};
@@ -94,9 +106,41 @@ class ChatService extends ChangeNotifier {
 
   int unreadOf(Conversation conversation) {
     final since = readAt(conversation.id);
-    return conversation.messages
+    return messagesOf(conversation)
         .where((m) => m.sender != me && m.createdAt > since)
         .length;
+  }
+
+  /// The accounts whose messages are hidden.
+  Set<String> get blocked {
+    final entry = _state[kBlockedState];
+    if (!identical(entry, _blockedEntry)) {
+      _blockedEntry = entry;
+      _blocked = blockedOf(entry?.content);
+    }
+    return _blocked;
+  }
+
+  bool isBlocked(String pubkey) => blocked.contains(pubkey);
+
+  bool everyoneBlocked(Conversation conversation) =>
+      conversation.othersThan(me).every(isBlocked);
+
+  /// The messages of [conversation] from accounts that are not blocked.
+  List<ChatMessage> messagesOf(Conversation conversation) {
+    final blocked = this.blocked;
+    if (blocked.isEmpty) return conversation.messages;
+    return [
+      for (final message in conversation.messages)
+        if (!blocked.contains(message.sender)) message,
+    ];
+  }
+
+  ChatMessage? lastOf(Conversation conversation) {
+    final blocked = this.blocked;
+    return conversation.messages.reversed
+        .where((message) => !blocked.contains(message.sender))
+        .firstOrNull;
   }
 
   String draft(String conversationId) =>
@@ -403,13 +447,52 @@ class ChatService extends ChangeNotifier {
   }
 
   void markRead(Conversation conversation) {
-    final last = conversation.last;
+    final last = lastOf(conversation);
     if (last == null || last.createdAt <= readAt(conversation.id)) return;
     _setState(readMarkerOf(conversation.id), '${last.createdAt}');
   }
 
   void setDraft(String conversationId, String text) =>
       _setState(draftOf(conversationId), text);
+
+  /// Hides or shows again the messages of [pubkey]. The list is state of the
+  /// data keys: the identity signs nothing and nobody else can read it.
+  void setBlocked(String pubkey, bool blocked) {
+    if (pubkey == me) return;
+    if (!canWrite) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    final next = {...this.blocked};
+    if (!(blocked ? next.add(pubkey) : next.remove(pubkey))) return;
+    _setState(kBlockedState, jsonEncode(next.toList()..sort()));
+  }
+
+  /// Publishes a NIP-56 report of [pubkey], public and signed by the
+  /// identity. One identity signature.
+  Future<void> report(
+    String pubkey,
+    ReportType type, {
+    String details = '',
+  }) async {
+    final event = await identity.sign(
+      Nip01Event(
+        pubkey: me,
+        kind: kReportKind,
+        tags: [
+          ['p', pubkey, type.name],
+        ],
+        content: details,
+      ),
+    );
+    await queue.publish(
+      event,
+      relaySet: UrlSet.fallback([
+        UrlSet.outbox(me),
+        UrlSet.explicit(fallbackRelays),
+      ]),
+      account: me,
+    );
+  }
 
   void _setState(String d, String content) {
     final current = _state[d];
