@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/secret_box.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,5 +39,16 @@ void main() {
     expect(fr.unreadCount(1), '1 non lu');
     expect(fr.unreadCount(3), '3 non lus');
     expect(fr.dataSignerWaiting(2), contains('2 demandes'));
+  });
+
+  test('a timer reads in its largest whole unit', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    final fr = lookupAppLocalizations(const Locale('fr'));
+    expect(formatTimer(en, 300), '5 minutes');
+    expect(formatTimer(en, 3600), '1 hour');
+    expect(formatTimer(en, 129600), '36 hours');
+    expect(formatTimer(en, 2419200), '4 weeks');
+    expect(formatTimer(fr, 86400), '1 jour');
+    expect(formatTimer(fr, 1209600), '2 semaines');
   });
 }

@@ -97,13 +97,29 @@ State is a kind 30078 rumor (NIP-78), with the data key as `pubkey` and a `d` ta
 |---------|---------|
 | `iolite:read:<conversation>` | `created_at` of the last message read |
 | `iolite:draft:<conversation>` | the unsent text |
-| `iolite:conversation:<conversation>` | muted, archived, pinned |
+| `iolite:conversation:<conversation>` | JSON object of the settings of the conversation. Only `disappearAfter` is written so far, and the entries a client does not know are kept |
 | `iolite:settings` | app settings |
 | `iolite:blocked` | JSON array of the blocked pubkeys |
 
 `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
 
 For one `d` tag, the rumor with the latest `created_at` wins. Gift wraps are not replaceable, so after a successful write the client deletes the wraps of the older versions with a kind 5 signed by the data key that targets their wrap ids. NIP-59 asks relays to honor it because the p tag matches the signer.
+
+### Disappearing messages
+
+NIP-17 makes a message disappear with a NIP-40 `expiration` tag on its gift wraps. A conversation has a timer, `disappearAfter` in its settings, in seconds. While it is set, each message the user sends there expires at its `created_at` plus the timer:
+
+- the tag is on the wrap of every recipient and on its seal, in case the seal leaks,
+- the copies under the data keys carry the same tag, on the wrap and on the seal, so the sender loses the message when the others do,
+- the rumor does not carry it, so its id is the one it would have without a timer.
+
+The timer is state of the data keys: it follows the user to their other devices and the identity signs nothing for it. NIP-17 has no way to tell the others which timer a conversation uses, so the timer covers what the user sends and each member sets their own.
+
+On the way in, a wrap whose `expiration` has passed is not opened, which spares the identity its two decryptions. A message is kept with the earliest expiration of its wrap and its seal. When the time comes the client takes it off the screen and out of its local store, and relays that support NIP-40 drop the wraps on their own.
+
+A message that only names a group is sent without the tag, or the name would go with it. A rotation re-wraps the copies with the expiration they had.
+
+This tidies up, it does not protect: a recipient whose client ignores NIP-40 keeps the message, and so does anyone who copied it.
 
 ### Blocking and reporting
 
@@ -178,6 +194,7 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 ## Not built yet
 
 - **Divergence between keys.** Copies under several keys are merged, but two keys that disagree raise no warning and no majority vote.
+- **Expired wraps on relays without NIP-40.** A wrap that expired stays on a relay that does not support NIP-40. The data keys could delete their own with a kind 5, as they do for state. Nothing does yet.
 - **Files and reactions.** Only kind 14 is read and written.
 - **Paging.** Each launch asks the relays for every wrap again, and skips the ones it already opened. There is no `since` and no paging for a long history.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

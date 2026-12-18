@@ -5,8 +5,9 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 import '../storage/local_store.dart';
 import 'models.dart';
 
-/// What the chat keeps on this device: opened rumors, the wraps already
-/// handled, and the latest version of each piece of state.
+/// What the chat keeps on this device: opened rumors, when those that
+/// disappear do, the wraps already handled, and the latest version of each
+/// piece of state.
 class ChatStore {
   final LocalStore store;
 
@@ -17,8 +18,26 @@ class ChatStore {
       ?Nip01Event.tryFromJson(jsonDecode(rumor)),
   ];
 
-  Future<void> putMessage(Nip01Event rumor) =>
-      store.write(Tables.messages, {rumor.id: rumor.toJsonString()});
+  /// When each message that disappears does, in seconds, by rumor id.
+  Future<Map<String, int>> expirations() async => {
+    for (final MapEntry(key: id, :value) in (await store.readAll(
+      Tables.expirations,
+    )).entries)
+      id: ?int.tryParse(value),
+  };
+
+  /// The expiration goes first: a message cut off from it would stay.
+  Future<void> putMessage(Nip01Event rumor, {int? expiresAt}) async {
+    if (expiresAt != null) {
+      await store.write(Tables.expirations, {rumor.id: '$expiresAt'});
+    }
+    await store.write(Tables.messages, {rumor.id: rumor.toJsonString()});
+  }
+
+  Future<void> deleteMessages(Iterable<String> ids) async {
+    await store.delete(Tables.messages, ids);
+    await store.delete(Tables.expirations, ids);
+  }
 
   Future<Set<String>> knownWraps() async =>
       (await store.readAll(Tables.wraps)).keys.toSet();

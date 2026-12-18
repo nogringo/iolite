@@ -31,6 +31,7 @@ class ChatService extends ChangeNotifier {
 
   final _conversations = <String, Conversation>{};
   final _messageIds = <String>{};
+  final _expiring = <String, ChatMessage>{};
   final _knownWraps = <String>{};
   final _state = <String, StateEntry>{};
   final _dirtyState = <String>{};
@@ -41,6 +42,7 @@ class ChatService extends ChangeNotifier {
   final _subscriptions = <StreamSubscription<RelayReqEvent>>[];
   Timer? _stateTimer;
   Timer? _deletionTimer;
+  Timer? _expiryTimer;
   Timer? _notifyTimer;
   bool _disposed = false;
 
@@ -162,12 +164,30 @@ class ChatService extends ChangeNotifier {
   String draft(String conversationId) =>
       _state[draftOf(conversationId)]?.content ?? '';
 
+  /// The seconds after which what the user sends to a conversation
+  /// disappears, 0 when it stays.
+  int disappearAfter(String conversationId) {
+    final seconds = settingsIn(
+      _state[settingsOf(conversationId)]?.content,
+    )[kDisappearAfter];
+    return seconds is int && seconds > 0 ? seconds : 0;
+  }
+
   Future<void> start() async {
     _knownWraps.addAll(await store.knownWraps());
     _state.addAll(await store.state());
+    final expirations = await store.expirations();
+    final expired = <String>[];
     for (final rumor in await store.messages()) {
-      _addMessage(ChatMessage.fromRumor(rumor));
+      final expiresAt = expirations[rumor.id];
+      if (_isPast(expiresAt)) {
+        expired.add(rumor.id);
+      } else {
+        _addMessage(ChatMessage.fromRumor(rumor, expiresAt: expiresAt));
+      }
     }
+    if (expired.isNotEmpty) await store.deleteMessages(expired);
+    _scheduleExpiry();
     _changed();
 
     final lookup = await dmRelaysFetcher.lookup(me);
@@ -264,6 +284,8 @@ class ChatService extends ChangeNotifier {
       req.events.listen((received) async {
         final wrap = received.event;
         if (!_knownWraps.add(wrap.id)) return;
+        // NIP-40: a relay may still serve what expired
+        if (_isPast(expirationOf(wrap))) return store.markWrap(wrap.id);
         try {
           await open(wrap);
         } on SignerRequestException {
@@ -290,7 +312,7 @@ class ChatService extends ChangeNotifier {
     );
     if (!opened.isPubkeyMatch) return;
     if (opened.rumor.kind != kChatMessageKind) return;
-    await _keepMessage(opened.rumor);
+    await _keepMessage(opened.rumor, expiresAt: _expirationOf(opened));
   }
 
   /// Something the user wrote for themselves. The seal must be signed by one
@@ -304,7 +326,7 @@ class ChatService extends ChangeNotifier {
     final rumor = opened.rumor;
     switch (rumor.kind) {
       case kChatMessageKind when rumor.pubkey == me:
-        await _keepMessage(rumor);
+        await _keepMessage(rumor, expiresAt: _expirationOf(opened));
       case kAppStateKind when opened.isPubkeyMatch:
         final d = rumor.tags
             .where((tag) => tag.length > 1 && tag[0] == 'd')
@@ -314,11 +336,26 @@ class ChatService extends ChangeNotifier {
     }
   }
 
-  Future<void> _keepMessage(Nip01Event rumor) async {
-    final message = ChatMessage.fromRumor(rumor);
+  /// NIP-17 puts the expiration on the wrap and on the seal: the earliest of
+  /// the two.
+  static int? _expirationOf(GiftWrapUnwrapResult opened) {
+    final expirations = [
+      ?expirationOf(opened.giftWrap),
+      ?expirationOf(opened.seal),
+    ];
+    return expirations.isEmpty ? null : expirations.reduce(min);
+  }
+
+  static bool _isPast(int? expiresAt) =>
+      expiresAt != null && expiresAt <= _now();
+
+  Future<void> _keepMessage(Nip01Event rumor, {int? expiresAt}) async {
+    if (_isPast(expiresAt)) return;
+    final message = ChatMessage.fromRumor(rumor, expiresAt: expiresAt);
     if (!message.participants.contains(me)) return;
     if (!_addMessage(message)) return;
-    await store.putMessage(rumor);
+    await store.putMessage(rumor, expiresAt: expiresAt);
+    _scheduleExpiry();
     _changed();
   }
 
@@ -330,7 +367,34 @@ class ChatService extends ChangeNotifier {
           () => Conversation(message.conversationId, message.participants),
         )
         .add(message);
+    if (message.expiresAt != null) _expiring[message.id] = message;
     return true;
+  }
+
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    if (_expiring.isEmpty || _disposed) return;
+    final next = _expiring.values.map((m) => m.expiresAt!).reduce(min);
+    // a timer of the web overflows past 24 days and fires at once
+    final wait = Duration(seconds: (next - _now()).clamp(0, 86400));
+    _expiryTimer = Timer(wait, _dropExpired);
+  }
+
+  Future<void> _dropExpired() async {
+    final expired = [
+      for (final message in _expiring.values)
+        if (_isPast(message.expiresAt)) message,
+    ];
+    for (final message in expired) {
+      _expiring.remove(message.id);
+      _messageIds.remove(message.id);
+      _conversations[message.conversationId]?.messages.remove(message);
+    }
+    _scheduleExpiry();
+    if (expired.isEmpty) return;
+    _changed();
+    await store.deleteMessages(expired.map((message) => message.id));
   }
 
   /// The latest `created_at` wins. Gift wraps are not replaceable, so the
@@ -371,7 +435,9 @@ class ChatService extends ChangeNotifier {
   }
 
   /// Sends [content] to [others]. The identity seals one copy per recipient,
-  /// and each data key seals the user's own copy.
+  /// and each data key seals the user's own copy. With a timer on the
+  /// conversation every copy expires, unless the message only names a group:
+  /// its name would go with it.
   Future<void> send(
     Set<String> others,
     String content, {
@@ -392,42 +458,81 @@ class ChatService extends ChangeNotifier {
       ],
       content: content,
     );
+    final timer = subject != null && content.isEmpty
+        ? 0
+        : disappearAfter(conversationIdOf({me, ...others}));
+    final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
 
     final wraps = <(Nip01Event, UrlSet)>[
       for (final recipient in recipients)
         (
-          await giftWrap.toGiftWrap(
-            rumor: rumor,
-            recipientPubkey: recipient,
-            customSigner: identity,
-          ),
+          await _wrap(rumor, recipient, identity, expiresAt),
           UrlSet.dm(recipient),
         ),
-      ...await _wrapForDataKeys(rumor, keys),
+      ...await _wrapForDataKeys(rumor, keys, expiresAt),
     ];
     for (final (wrap, relaySet) in wraps) {
       _knownWraps.add(wrap.id);
       await store.markWrap(wrap.id);
       await queue.publish(wrap, relaySet: relaySet, account: me);
     }
-    await _keepMessage(rumor);
+    await _keepMessage(rumor, expiresAt: expiresAt);
   }
+
+  /// [rumor] sealed by [signer] and wrapped for [recipient]. NIP-17: one that
+  /// disappears has its `expiration` on the wrap, and on the seal in case it
+  /// leaks.
+  Future<Nip01Event> _wrap(
+    Nip01Event rumor,
+    String recipient,
+    NostrSigner signer,
+    int? expiresAt,
+  ) async {
+    if (expiresAt == null) {
+      return giftWrap.toGiftWrap(
+        rumor: rumor,
+        recipientPubkey: recipient,
+        customSigner: signer,
+      );
+    }
+    final expiration = [
+      ['expiration', '$expiresAt'],
+    ];
+    // dostr_nip59 seals without tags
+    final seal = await signer.sign(
+      Nip01Event(
+        pubkey: signer.publicKey,
+        kind: GiftWrap.kSealEventKind,
+        tags: expiration,
+        content: await signer.encryptNip44(
+          plaintext: rumor.withoutSig().toJsonString(),
+          recipientPubkey: recipient,
+        ),
+        createdAt: _upToTwoDaysBefore(rumor.createdAt),
+      ),
+    );
+    return giftWrap.wrapSeal(
+      recipientPubkey: recipient,
+      seal: seal,
+      additionalTags: expiration,
+      createdAt: _upToTwoDaysBefore(rumor.createdAt),
+    );
+  }
+
+  static final _random = Random.secure();
+
+  static int _upToTwoDaysBefore(int createdAt) =>
+      createdAt - _random.nextInt(2 * 24 * 60 * 60) - 1;
 
   Future<List<(Nip01Event, UrlSet)>> _wrapForDataKeys(
     Nip01Event rumor,
     List<NostrSigner> keys,
+    int? expiresAt,
   ) async {
     final relaySet = UrlSet.explicit(dataRelays);
     return [
       for (final key in keys)
-        (
-          await giftWrap.toGiftWrap(
-            rumor: rumor,
-            recipientPubkey: key.publicKey,
-            customSigner: key,
-          ),
-          relaySet,
-        ),
+        (await _wrap(rumor, key.publicKey, key, expiresAt), relaySet),
     ];
   }
 
@@ -437,23 +542,20 @@ class ChatService extends ChangeNotifier {
     final own = [
       for (final conversation in _conversations.values)
         for (final message in conversation.messages)
-          if (message.sender == me) message.rumor,
+          if (message.sender == me) message,
     ];
     final relaySet = UrlSet.explicit(dataRelays);
-    Future<String> publish(Nip01Event rumor) async {
-      final wrap = await giftWrap.toGiftWrap(
-        rumor: rumor,
-        recipientPubkey: key.publicKey,
-        customSigner: key,
-      );
+    Future<String> publish(Nip01Event rumor, {int? expiresAt}) async {
+      final wrap = await _wrap(rumor, key.publicKey, key, expiresAt);
       _knownWraps.add(wrap.id);
       await store.markWrap(wrap.id);
       await queue.publish(wrap, relaySet: relaySet, account: me);
       return wrap.id;
     }
 
-    for (final rumor in own) {
-      await publish(rumor);
+    for (final message in own) {
+      if (_isPast(message.expiresAt)) continue;
+      await publish(message.rumor, expiresAt: message.expiresAt);
     }
     for (final MapEntry(key: d, value: entry) in _state.entries.toList()) {
       if (entry.wraps.containsKey(key.publicKey)) continue;
@@ -483,6 +585,22 @@ class ChatService extends ChangeNotifier {
 
   void setDraft(String conversationId, String text) =>
       _setState(draftOf(conversationId), text);
+
+  /// What the user sends to the conversation from now on disappears after
+  /// [seconds], for the others as for the user, or stays when it is 0.
+  void setDisappearAfter(String conversationId, int seconds) {
+    if (!canWrite) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    final d = settingsOf(conversationId);
+    final settings = {...settingsIn(_state[d]?.content)};
+    if (seconds > 0) {
+      settings[kDisappearAfter] = seconds;
+    } else {
+      settings.remove(kDisappearAfter);
+    }
+    _setState(d, settings.isEmpty ? '' : jsonEncode(settings));
+  }
 
   /// Hides or shows again the messages of [pubkey]. The list is state of the
   /// data keys: the identity signs nothing and nobody else can read it.
@@ -624,6 +742,7 @@ class ChatService extends ChangeNotifier {
   Future<void> close() async {
     _stateTimer?.cancel();
     _deletionTimer?.cancel();
+    _expiryTimer?.cancel();
     await _flushState();
     await _flushDeletions();
     _disposed = true;

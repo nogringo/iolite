@@ -28,27 +28,36 @@ String conversationIdOf(Iterable<String> participants) {
 String cleanSubject(String subject) =>
     subject.replaceAll(RegExp(r'\s+'), ' ').trim();
 
+/// NIP-40: when [event] expires, in seconds, or null when it stays.
+int? expirationOf(Nip01Event event) =>
+    int.tryParse(event.getFirstTag('expiration') ?? '');
+
 class ChatMessage {
   final Nip01Event rumor;
   final Set<String> participants;
   final String conversationId;
 
+  /// When the message disappears, in seconds. Its wraps say it, never the
+  /// rumor.
+  final int? expiresAt;
+
   /// NIP-17: the name this message gives its conversation, empty when it
   /// takes the name away, null when it says nothing of it.
   final String? subject;
 
-  ChatMessage._(this.rumor, this.participants)
+  ChatMessage._(this.rumor, this.participants, this.expiresAt)
     : conversationId = conversationIdOf(participants),
       subject = rumor.tags
           .where((tag) => tag.length > 1 && tag[0] == 'subject')
           .map((tag) => cleanSubject(tag[1]))
           .firstOrNull;
 
-  factory ChatMessage.fromRumor(Nip01Event rumor) => ChatMessage._(rumor, {
-    rumor.pubkey,
-    for (final tag in rumor.tags)
-      if (tag.length > 1 && tag[0] == 'p') tag[1],
-  });
+  factory ChatMessage.fromRumor(Nip01Event rumor, {int? expiresAt}) =>
+      ChatMessage._(rumor, {
+        rumor.pubkey,
+        for (final tag in rumor.tags)
+          if (tag.length > 1 && tag[0] == 'p') tag[1],
+      }, expiresAt);
 
   String get id => rumor.id;
   String get sender => rumor.pubkey;
@@ -88,7 +97,25 @@ class Conversation {
 
 String readMarkerOf(String conversationId) => 'iolite:read:$conversationId';
 String draftOf(String conversationId) => 'iolite:draft:$conversationId';
+String settingsOf(String conversationId) =>
+    'iolite:conversation:$conversationId';
 const kBlockedState = 'iolite:blocked';
+
+/// The setting of a conversation that holds the seconds after which what the
+/// user sends there disappears.
+const kDisappearAfter = 'disappearAfter';
+
+/// The settings in the content of a [settingsOf] entry, a JSON object.
+Map<String, Object?> settingsIn(String? content) {
+  if (content == null || content.isEmpty) return const {};
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(content);
+  } on FormatException {
+    return const {};
+  }
+  return decoded is Map<String, Object?> ? decoded : const {};
+}
 
 /// The pubkeys in the content of a [kBlockedState] entry, a JSON array.
 Set<String> blockedOf(String? content) {

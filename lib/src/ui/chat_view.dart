@@ -20,6 +20,53 @@ String formatTime(int createdAt) {
       : '${two(time.day)}/${two(time.month)}';
 }
 
+/// [seconds] in the largest unit that counts them whole.
+String formatTimer(AppLocalizations l10n, int seconds) {
+  if (seconds % 604800 == 0) return l10n.weeks(seconds ~/ 604800);
+  if (seconds % 86400 == 0) return l10n.days(seconds ~/ 86400);
+  if (seconds % 3600 == 0) return l10n.hours(seconds ~/ 3600);
+  return l10n.minutes((seconds / 60).ceil());
+}
+
+/// Sets after how long what the user sends to a conversation disappears.
+class DisappearMenu extends StatelessWidget {
+  static const _timers = [300, 3600, 86400, 604800, 2419200];
+
+  final ChatService chat;
+  final String conversationId;
+
+  const DisappearMenu({
+    super.key,
+    required this.chat,
+    required this.conversationId,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final current = chat.disappearAfter(conversationId);
+    return PopupMenuButton<int>(
+      tooltip: current > 0
+          ? l10n.disappearingMessagesOn(formatTimer(l10n, current))
+          : l10n.disappearingMessages,
+      enabled: chat.canWrite,
+      icon: Icon(current > 0 ? Icons.timer_outlined : Icons.timer_off_outlined),
+      onSelected: (seconds) => chat.setDisappearAfter(conversationId, seconds),
+      itemBuilder: (_) => [
+        PopupMenuItem(enabled: false, child: Text(l10n.disappearingMessages)),
+        for (final seconds in [0, ..._timers])
+          CheckedPopupMenuItem(
+            value: seconds,
+            checked: seconds == current,
+            child: Text(
+              seconds == 0 ? l10n.disappearOff : formatTimer(l10n, seconds),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// The name of a group, or the names of the others.
 class ConversationTitle extends StatelessWidget {
   final Profiles profiles;
@@ -263,6 +310,7 @@ class _ChatViewState extends State<ChatView> {
                   ),
                 ),
               ),
+              DisappearMenu(chat: _chat, conversationId: _conversation.id),
               if (isGroup) ...[
                 IconButton(
                   tooltip: l10n.nameGroup,
@@ -370,6 +418,14 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
+  String _hint(AppLocalizations l10n) {
+    if (!_chat.canWrite) return l10n.addDataKeyToWrite;
+    final timer = _chat.disappearAfter(_conversation.id);
+    return timer > 0
+        ? l10n.messageHintDisappearing(formatTimer(l10n, timer))
+        : l10n.messageHint;
+  }
+
   Widget _composer() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
     child: Row(
@@ -386,9 +442,7 @@ class _ChatViewState extends State<ChatView> {
               maxLines: 6,
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
-                hintText: _chat.canWrite
-                    ? context.l10n.messageHint
-                    : context.l10n.addDataKeyToWrite,
+                hintText: _hint(context.l10n),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 12,
@@ -521,7 +575,12 @@ class _Bubble extends StatelessWidget {
         // once the name is known, or it would be read twice
         liveRegion:
             announce && snapshot.connectionState == ConnectionState.done,
-        label: '$who, ${message.content}, ${formatTime(message.createdAt)}',
+        label: [
+          who,
+          message.content,
+          formatTime(message.createdAt),
+          if (message.expiresAt != null) context.l10n.disappearingMessage,
+        ].join(', '),
         child: _bubble(context),
       );
     },
@@ -572,12 +631,25 @@ class _Bubble extends StatelessWidget {
                       height: 1.4,
                     ),
                   ),
-                  Text(
-                    formatTime(message.createdAt),
-                    style: TextStyle(
-                      color: foreground.withValues(alpha: 0.8),
-                      fontSize: 11,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (message.expiresAt != null) ...[
+                        Icon(
+                          Icons.timer_outlined,
+                          size: 12,
+                          color: foreground.withValues(alpha: 0.8),
+                        ),
+                        const SizedBox(width: 3),
+                      ],
+                      Text(
+                        formatTime(message.createdAt),
+                        style: TextStyle(
+                          color: foreground.withValues(alpha: 0.8),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

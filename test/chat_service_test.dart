@@ -12,6 +12,7 @@ import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 const _factory = Bip340SignerFactory();
@@ -35,6 +36,7 @@ Future<_Device> _device(
   required NostrSigner identity,
   required List<NostrSigner> dataKeys,
   DataKeyList? list,
+  LocalStore? store,
 }) async {
   final relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
@@ -83,7 +85,7 @@ Future<_Device> _device(
     reqs: reqs,
     queue: queue,
     dmRelaysFetcher: dmRelays,
-    store: ChatStore(SqliteLocalStore.inMemory()),
+    store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list:
         list ??
         DataKeyList(
@@ -146,12 +148,14 @@ void main() {
     required NostrSigner identity,
     required List<NostrSigner> dataKeys,
     DataKeyList? list,
+    LocalStore? store,
   }) async {
     final device = await _device(
       relay,
       identity: identity,
       dataKeys: dataKeys,
       list: list,
+      store: store,
     );
     devices.add(device);
     return device;
@@ -426,6 +430,150 @@ void main() {
     expect(a.chat.subjectOf(conversation), isNull);
   });
 
+  test('a message with a timer expires on every wrap and seal', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    a.chat.setDisappearAfter(conversation.id, 3600);
+    expect(a.chat.disappearAfter(conversation.id), 3600);
+
+    await a.chat.send({bob.publicKey}, 'for an hour');
+    final sent = conversation.last!;
+    expect(sent.expiresAt, sent.createdAt + 3600);
+    expect(expirationOf(sent.rumor), isNull);
+
+    await _until(
+      () =>
+          _wrapsFor(relay, bob.publicKey).isNotEmpty &&
+          _wrapsFor(
+            relay,
+            aliceData.publicKey,
+          ).any((wrap) => expirationOf(wrap) != null),
+    );
+    final forBob = _wrapsFor(relay, bob.publicKey).single;
+    expect(expirationOf(forBob), sent.expiresAt);
+    final opened = await GiftWrap(
+      signer: () => bob,
+      eventVerifier: Bip340EventVerifier(),
+      signerFactory: _factory,
+    ).fromGiftWrap(giftWrap: forBob);
+    expect(expirationOf(opened.seal), sent.expiresAt);
+    expect(opened.rumor.id, sent.id);
+
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    await _until(() => b.chat.conversations.isNotEmpty);
+    expect(b.chat.conversations.single.last!.expiresAt, sent.expiresAt);
+
+    // the timer and the copy reach the other device of the sender
+    final other = await open(identity: alice, dataKeys: [aliceData]);
+    await _until(
+      () =>
+          other.chat.disappearAfter(conversation.id) == 3600 &&
+          other.chat.conversations.isNotEmpty,
+    );
+    expect(other.chat.conversations.single.last!.expiresAt, sent.expiresAt);
+
+    a.chat.setDisappearAfter(conversation.id, 0);
+    await a.chat.send({bob.publicKey}, 'for good');
+    expect(conversation.last!.expiresAt, isNull);
+    await _until(() => other.chat.disappearAfter(conversation.id) == 0);
+  });
+
+  test('a message leaves both sides once its time is up', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    await a.chat.send({bob.publicKey}, 'stays');
+    a.chat.setDisappearAfter(conversation.id, 4);
+    await a.chat.send({bob.publicKey}, 'goes');
+    await _until(
+      () =>
+          b.chat.conversations.isNotEmpty &&
+          b.chat.conversations.single.messages.length == 2,
+    );
+    final theirs = b.chat.conversations.single;
+    expect(b.chat.unreadOf(theirs), 2);
+
+    await _until(
+      () => conversation.messages.length == 1 && theirs.messages.length == 1,
+    );
+    expect(conversation.last!.content, 'stays');
+    expect(theirs.last!.content, 'stays');
+    expect(b.chat.unreadOf(theirs), 1);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(await b.chat.store.messages(), hasLength(1));
+    expect(await b.chat.store.expirations(), isEmpty);
+  });
+
+  test('a message that expired while the app was closed is gone', () async {
+    final store = SqliteLocalStore.inMemory();
+    addTearDown(store.close);
+    final a = await open(identity: alice, dataKeys: [aliceData], store: store);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    a.chat.setDisappearAfter(conversation.id, 2);
+    await a.chat.send({bob.publicKey}, 'short lived');
+    expect(await a.chat.store.messages(), hasLength(1));
+    await devices.removeLast().close();
+
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final again = await open(
+      identity: alice,
+      dataKeys: [aliceData],
+      store: store,
+    );
+    expect(again.chat.conversations, isEmpty);
+    expect(await again.chat.store.messages(), isEmpty);
+    expect(await again.chat.store.expirations(), isEmpty);
+  });
+
+  test('an expired wrap a relay still serves is ignored', () async {
+    final past = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 60;
+    final expired =
+        await GiftWrap(
+          signer: () => bob,
+          eventVerifier: Bip340EventVerifier(),
+          signerFactory: _factory,
+        ).toGiftWrap(
+          rumor: Nip01Event(
+            pubkey: bob.publicKey,
+            kind: kChatMessageKind,
+            tags: [
+              ['p', alice.publicKey],
+            ],
+            content: 'too late',
+          ),
+          recipientPubkey: alice.publicKey,
+          additionalTags: [
+            ['expiration', '$past'],
+          ],
+        );
+    relay.publish(expired);
+
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    await b.chat.send({alice.publicKey}, 'on time');
+    await _until(() => a.chat.conversations.isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(a.chat.conversations.single.messages.map((m) => m.content), [
+      'on time',
+    ]);
+  });
+
+  test('the name of a group stays when its messages disappear', () async {
+    final carol = _factory.createWithNewKeyPair();
+    (await _relayLists(relay, carol)).forEach(relay.publish);
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final group = a.chat.conversationWith({bob.publicKey, carol.publicKey});
+    a.chat.setDisappearAfter(group.id, 3600);
+
+    await a.chat.setSubject(group, 'Trip');
+    await a.chat.send(group.othersThan(alice.publicKey), 'when?');
+    expect(a.chat.subjectOf(group), 'Trip');
+    expect(
+      {for (final m in group.messages) m.content: m.expiresAt != null},
+      {'': false, 'when?': true},
+    );
+  });
+
   test('a report is a kind 1984 signed by the identity', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     await a.chat.report(bob.publicKey, ReportType.spam, details: 'ads');
@@ -453,5 +601,6 @@ void main() {
     expect(a.chat.unreachableKeys.single.pubkey, aliceData.publicKey);
     expect(() => a.chat.send({bob.publicKey}, 'x'), throwsStateError);
     expect(() => a.chat.setBlocked(bob.publicKey, true), throwsStateError);
+    expect(() => a.chat.setDisappearAfter('any', 60), throwsStateError);
   });
 }

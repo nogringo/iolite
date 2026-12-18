@@ -144,8 +144,58 @@
   "@messageHint": {
     "description": "Placeholder of the field where a message is typed"
   },
+  "messageHintDisappearing": "Message that disappears after {duration}",
+  "@messageHintDisappearing": {
+    "description": "Placeholder of the field where a message is typed, when the conversation has a timer. The duration is one of minutes, hours, days or weeks",
+    "placeholders": {
+      "duration": {"type": "String"}
+    }
+  },
   "addDataKeyToWrite": "Add a data key to this device to write",
   "send": "Send",
+  "disappearingMessages": "Disappearing messages",
+  "@disappearingMessages": {
+    "description": "Tooltip and title of the menu that sets after how long the messages the user sends to a conversation disappear"
+  },
+  "disappearingMessagesOn": "Disappearing messages: {duration}",
+  "@disappearingMessagesOn": {
+    "description": "Tooltip of the same menu once a timer is set. The duration is one of minutes, hours, days or weeks",
+    "placeholders": {
+      "duration": {"type": "String"}
+    }
+  },
+  "disappearOff": "Off",
+  "@disappearOff": {
+    "description": "Entry of the disappearing messages menu that keeps the messages"
+  },
+  "disappearingMessage": "disappearing message",
+  "@disappearingMessage": {
+    "description": "Read by a screen reader at the end of a message that will disappear"
+  },
+  "minutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@minutes": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "hours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@hours": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "days": "{count, plural, =1{1 day} other{{count} days}}",
+  "@days": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "weeks": "{count, plural, =1{1 week} other{{count} weeks}}",
+  "@weeks": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "nameGroup": "Name the group",
   "groupName": "Group name",
   "groupNameHelper": "Every member sees it and can change it. Leave it empty to remove it.",
