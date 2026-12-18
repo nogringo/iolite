@@ -8,6 +8,8 @@ import '../services.dart';
 import '../signers/signer_codec.dart';
 import 'centered_scroll.dart';
 import 'profile_widgets.dart';
+import 'qr_code.dart';
+import 'secret_box.dart';
 import 'signer_form.dart';
 import 'theme.dart';
 
@@ -94,12 +96,7 @@ class KeysScreen extends StatelessWidget {
                     'Signs the messages you send, opens the ones you '
                     'receive, and publishes your relay and key lists.',
               ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Avatar(profiles: _profiles, pubkey: session.pubkey),
-                title: ProfileName(profiles: _profiles, pubkey: session.pubkey),
-                subtitle: Text(shortNpub(session.pubkey)),
-              ),
+              _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
               const SizedBox(height: 28),
               const _Heading(
                 axis: KeyAxis.data,
@@ -212,6 +209,102 @@ class _Heading extends StatelessWidget {
       const SizedBox(height: 6),
       Text(body),
       const SizedBox(height: 8),
+    ],
+  );
+}
+
+/// The identity, and its npub to hand to whoever wants to write to it.
+class _IdentityTile extends StatefulWidget {
+  final Profiles profiles;
+  final String pubkey;
+
+  const _IdentityTile({required this.profiles, required this.pubkey});
+
+  @override
+  State<_IdentityTile> createState() => _IdentityTileState();
+}
+
+class _IdentityTileState extends State<_IdentityTile> {
+  var _copied = false;
+
+  String get _npub => Npub(widget.pubkey).encode();
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: Avatar(profiles: widget.profiles, pubkey: widget.pubkey),
+    title: ProfileName(profiles: widget.profiles, pubkey: widget.pubkey),
+    subtitle: Text(shortNpub(widget.pubkey)),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: _copied ? 'Copied' : 'Copy npub',
+          icon: Icon(_copied ? Icons.check : Icons.copy),
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: _npub));
+            if (mounted) setState(() => _copied = true);
+          },
+        ),
+        IconButton(
+          tooltip: 'Show QR code',
+          icon: const Icon(Icons.qr_code),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => _NpubDialog(npub: _npub),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _NpubDialog extends StatefulWidget {
+  final String npub;
+
+  const _NpubDialog({required this.npub});
+
+  @override
+  State<_NpubDialog> createState() => _NpubDialogState();
+}
+
+class _NpubDialogState extends State<_NpubDialog> {
+  var _copied = false;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Your npub'),
+    content: SizedBox(
+      width: 320,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Whoever has it can write to you. Have them scan this, or '
+              'send them the npub.',
+            ),
+            const SizedBox(height: 16),
+            // NIP-21, so that a phone camera opens a Nostr app
+            Center(child: QrCodeView(data: 'nostr:${widget.npub}')),
+            const SizedBox(height: 16),
+            SecretBox(text: widget.npub),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Close'),
+      ),
+      CopyButton(
+        text: widget.npub,
+        label: 'Copy npub',
+        copied: _copied,
+        onCopied: () => setState(() => _copied = true),
+      ),
     ],
   );
 }
