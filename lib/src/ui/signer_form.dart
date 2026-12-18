@@ -12,6 +12,7 @@ import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../services.dart';
 import 'form_widgets.dart';
+import 'l10n.dart';
 import 'qr_code.dart';
 import 'secret_box.dart';
 import 'theme.dart';
@@ -95,6 +96,7 @@ class _SignerFormState extends State<SignerForm> {
   }
 
   Future<void> _run(Future<PickedSigner> Function() pick) async {
+    final l10n = context.l10n;
     setState(() {
       _busy = true;
       _error = null;
@@ -103,10 +105,9 @@ class _SignerFormState extends State<SignerForm> {
       final picked = await pick();
       final pubkey = picked.signer.publicKey;
       final problem = pubkey == widget.identityPubkey
-          ? 'This is your identity. In your signer, switch to the account you '
-                'keep for data, then try again.'
+          ? l10n.isYourIdentity
           : widget.expectedPubkey != null && widget.expectedPubkey != pubkey
-          ? 'This is not the key your list names. Pick the matching account.'
+          ? l10n.notTheListedKey
           : null;
       if (problem != null) {
         await picked.signer.dispose();
@@ -118,11 +119,11 @@ class _SignerFormState extends State<SignerForm> {
     } on ArgumentError catch (e) {
       _error = '${e.message}';
     } on SignerRequestException catch (e) {
-      _error = 'The signer did not answer the request: $e';
+      _error = l10n.signerDidNotAnswer('$e');
     } on BunkerConnectCancelledException {
       _error = null;
     } on Nip49Exception {
-      _error = 'Wrong password, or a damaged ncryptsec.';
+      _error = l10n.wrongPassword;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -193,32 +194,33 @@ class _SignerFormState extends State<SignerForm> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         ...switch (_mode) {
-          _Mode.choose => _choices(),
-          _Mode.backup => _backup(theme),
-          _Mode.import => _importFields(),
-          _Mode.bunker => _bunkerFields(),
-          _Mode.nostrConnect => _nostrConnectFields(theme),
+          _Mode.choose => _choices(l10n),
+          _Mode.backup => _backup(theme, l10n),
+          _Mode.import => _importFields(l10n),
+          _Mode.bunker => _bunkerFields(l10n),
+          _Mode.nostrConnect => _nostrConnectFields(theme, l10n),
         },
         if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
         if (_busy) ...[
           const SizedBox(height: 16),
-          const LinearProgressIndicator(semanticsLabel: 'Working'),
+          LinearProgressIndicator(semanticsLabel: l10n.working),
         ],
       ],
     );
   }
 
-  List<Widget> _choices() => [
+  List<Widget> _choices(AppLocalizations l10n) => [
     if (widget.allowCreate)
       _Choice(
         icon: Icons.add_circle_outline,
-        title: 'Create a key on this device',
-        subtitle: 'Fastest. You save its nsec in your password manager.',
+        title: l10n.createKeyOnDevice,
+        subtitle: l10n.createKeyOnDeviceHint,
         onTap: () => setState(() {
           _created = _factory.generateKeyPair();
           _mode = _Mode.backup;
@@ -227,65 +229,52 @@ class _SignerFormState extends State<SignerForm> {
     if (Nip55SignerApp.isSupported)
       _Choice(
         icon: Icons.phone_android,
-        title: 'Use a signer app',
-        subtitle: _isData
-            ? 'Pick the account you keep for data, not your identity.'
-            : 'Your key stays in the signer app.',
+        title: l10n.useSignerApp,
+        subtitle: _isData ? l10n.signerAppDataHint : l10n.signerAppIdentityHint,
         onTap: _busy ? null : () => _run(_signerApp),
       ),
     if (Nip07Signer.isAvailable)
       _Choice(
         icon: Icons.extension_outlined,
-        title: 'Use the browser extension',
-        subtitle: _isData
-            ? 'Switch the extension to your data account first.'
-            : 'Your key stays in the extension.',
+        title: l10n.useExtension,
+        subtitle: _isData ? l10n.extensionDataHint : l10n.extensionIdentityHint,
         onTap: _busy ? null : () => _run(_extension),
       ),
     _Choice(
       icon: Icons.router_outlined,
-      title: 'Connect a bunker',
-      subtitle: 'Paste the bunker:// address your signer gives you.',
+      title: l10n.connectBunker,
+      subtitle: l10n.connectBunkerHint,
       onTap: () => setState(() => _mode = _Mode.bunker),
     ),
     _Choice(
       icon: Icons.link,
-      title: 'Let a signer connect to iolite',
-      subtitle: 'iolite shows a QR code and an address for your signer.',
+      title: l10n.letSignerConnect,
+      subtitle: l10n.letSignerConnectHint,
       onTap: _busy ? null : _showNostrConnect,
     ),
     _Choice(
       icon: Icons.password,
-      title: 'Paste an nsec',
-      subtitle: _isData
-          ? 'For a data key you already saved. Also takes an ncryptsec.'
-          : 'Least safe: iolite then holds the key of your profile.',
+      title: l10n.pasteNsec,
+      subtitle: _isData ? l10n.pasteNsecDataHint : l10n.pasteNsecIdentityHint,
       onTap: () => setState(() => _mode = _Mode.import),
     ),
   ];
 
-  List<Widget> _backup(ThemeData theme) {
+  List<Widget> _backup(ThemeData theme, AppLocalizations l10n) {
     final nsec = Nsec(_created!.privateKey).encode();
     return [
-      Text(
-        'Save this key before you continue',
-        style: theme.textTheme.titleMedium,
-      ),
+      Text(l10n.saveKeyBeforeContinue, style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),
-      const Text(
-        'It opens the copies of the messages you send, your drafts and your '
-        'read markers. iolite never publishes it, so your password manager is '
-        'the only way to get it back on another device.',
-      ),
+      Text(l10n.dataKeyBackupBody),
       const SizedBox(height: 16),
       SecretBox(text: nsec),
       const SizedBox(height: 12),
       SplitActions(
         start: [
-          TextButton(onPressed: _back, child: const Text('Back')),
+          TextButton(onPressed: _back, child: Text(l10n.back)),
           CopyButton(
             text: nsec,
-            label: 'Copy nsec',
+            label: l10n.copyNsec,
             copied: _copied,
             onCopied: () => setState(() => _copied = true),
           ),
@@ -299,18 +288,18 @@ class _SignerFormState extends State<SignerForm> {
                     bunker: null,
                   ),
                 ),
-          child: const Text('I saved it'),
+          child: Text(l10n.savedIt),
         ),
       ),
     ];
   }
 
-  List<Widget> _importFields() => [
+  List<Widget> _importFields(AppLocalizations l10n) => [
     TextField(
       controller: _secret,
       autofocus: true,
       obscureText: true,
-      decoration: const InputDecoration(labelText: 'nsec or ncryptsec'),
+      decoration: InputDecoration(labelText: l10n.nsecOrNcryptsec),
       onChanged: (_) => setState(() {}),
     ),
     if (_secret.text.trim().startsWith('ncryptsec')) ...[
@@ -318,50 +307,47 @@ class _SignerFormState extends State<SignerForm> {
       TextField(
         controller: _password,
         obscureText: true,
-        decoration: const InputDecoration(labelText: 'Password'),
+        decoration: InputDecoration(labelText: l10n.password),
       ),
     ],
     const SizedBox(height: 16),
     _Actions(
       onBack: _back,
-      action: 'Use this key',
+      action: l10n.useThisKey,
       onAction: _busy ? null : () => _run(_import),
     ),
   ];
 
-  List<Widget> _bunkerFields() => [
+  List<Widget> _bunkerFields(AppLocalizations l10n) => [
     TextField(
       controller: _bunkerUrl,
       autofocus: true,
-      decoration: const InputDecoration(labelText: 'bunker:// address'),
+      decoration: InputDecoration(labelText: l10n.bunkerAddress),
     ),
     const SizedBox(height: 16),
     _Actions(
       onBack: _back,
-      action: 'Connect',
+      action: l10n.connect,
       onAction: _busy ? null : () => _run(_bunker),
     ),
   ];
 
-  List<Widget> _nostrConnectFields(ThemeData theme) {
+  List<Widget> _nostrConnectFields(ThemeData theme, AppLocalizations l10n) {
     final url = _nostrConnect!.nostrConnectURL;
     return [
-      Text(
-        'Scan this with your signer, or paste the address into it',
-        style: theme.textTheme.titleMedium,
-      ),
+      Text(l10n.scanWithSigner, style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),
-      const Text('iolite waits here until the signer connects.'),
+      Text(l10n.waitsForSigner),
       const SizedBox(height: 16),
       Center(child: QrCodeView(data: url)),
       const SizedBox(height: 16),
       SecretBox(text: url, maxLines: 3),
       const SizedBox(height: 12),
       SplitActions(
-        start: [TextButton(onPressed: _back, child: const Text('Back'))],
+        start: [TextButton(onPressed: _back, child: Text(l10n.back))],
         end: CopyButton(
           text: url,
-          label: 'Copy address',
+          label: l10n.copyAddress,
           copied: _copied,
           onCopied: () => setState(() => _copied = true),
         ),
@@ -407,7 +393,7 @@ class _Actions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SplitActions(
-    start: [TextButton(onPressed: onBack, child: const Text('Back'))],
+    start: [TextButton(onPressed: onBack, child: Text(context.l10n.back))],
     end: FilledButton(onPressed: onAction, child: Text(action)),
   );
 }

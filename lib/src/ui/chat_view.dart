@@ -5,6 +5,7 @@ import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
 import 'form_widgets.dart';
+import 'l10n.dart';
 import 'moderation.dart';
 import 'profile_widgets.dart';
 
@@ -102,6 +103,7 @@ class _ChatViewState extends State<ChatView> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    final l10n = context.l10n;
     _input.clear();
     _chat.setDraft(_conversation.id, '');
     setState(() => _error = null);
@@ -110,13 +112,14 @@ class _ChatViewState extends State<ChatView> {
     } on Exception catch (e) {
       if (!mounted) return;
       _input.text = text;
-      setState(() => _error = 'Not sent: $e');
+      setState(() => _error = l10n.notSent('$e'));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final others = _conversation.othersThan(_chat.me).toList();
     final messages = _chat.messagesOf(_conversation);
     final isGroup = others.length > 1;
@@ -149,7 +152,7 @@ class _ChatViewState extends State<ChatView> {
               ),
               if (isGroup)
                 IconButton(
-                  tooltip: 'Members',
+                  tooltip: l10n.members,
                   icon: const Icon(Icons.group_outlined),
                   onPressed: () => showDialog<void>(
                     context: context,
@@ -174,7 +177,7 @@ class _ChatViewState extends State<ChatView> {
           child: messages.isEmpty
               ? Center(
                   child: Text(
-                    'No messages yet.',
+                    l10n.noMessages,
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 )
@@ -214,9 +217,7 @@ class _ChatViewState extends State<ChatView> {
           ),
         if (blocked)
           _BlockedBar(
-            text: isGroup
-                ? 'You blocked every member of this conversation.'
-                : 'You blocked this account.',
+            text: isGroup ? l10n.everyMemberBlocked : l10n.accountBlocked,
             onUnblock: isGroup || !_chat.canWrite
                 ? null
                 : () => _chat.setBlocked(others.first, false),
@@ -244,8 +245,8 @@ class _ChatViewState extends State<ChatView> {
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
                 hintText: _chat.canWrite
-                    ? 'Message'
-                    : 'Add a data key to this device to write',
+                    ? context.l10n.messageHint
+                    : context.l10n.addDataKeyToWrite,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 12,
@@ -257,7 +258,7 @@ class _ChatViewState extends State<ChatView> {
         ),
         const SizedBox(width: 4),
         IconButton.filled(
-          tooltip: 'Send',
+          tooltip: context.l10n.send,
           icon: const Icon(Icons.arrow_upward),
           onPressed: _chat.canWrite ? _send : null,
         ),
@@ -280,7 +281,7 @@ class _BlockedBar extends StatelessWidget {
       children: [
         Expanded(child: Text(text)),
         if (onUnblock != null)
-          TextButton(onPressed: onUnblock, child: const Text('Unblock')),
+          TextButton(onPressed: onUnblock, child: Text(context.l10n.unblock)),
       ],
     ),
   );
@@ -310,7 +311,7 @@ class _Bubble extends StatelessWidget {
     future: profiles.of(message.sender),
     builder: (context, snapshot) {
       final who = mine
-          ? 'You'
+          ? context.l10n.you
           : snapshot.data?.name ?? shortNpub(message.sender);
       return Semantics(
         container: true,

@@ -3,9 +3,13 @@ import 'dart:convert';
 import 'package:dostr_core/dostr_core.dart';
 
 class IdentityNotPublishedException implements Exception {
-  final String message;
+  /// What each relay that did not take an event answered, in English.
+  final Set<String> reasons;
 
-  const IdentityNotPublishedException(this.message);
+  const IdentityNotPublishedException(this.reasons);
+
+  String get message =>
+      'None of your relays took your relay lists. ${reasons.join('. ')}';
 
   @override
   String toString() => message;
@@ -91,9 +95,7 @@ Future<List<PublishedEvent>> publishNewIdentity({
               value.status != RelayPublishStatus.accepted)
             '$relay: ${value.message.isEmpty ? value.status.name : value.message}',
     };
-    throw IdentityNotPublishedException(
-      'None of your relays took your relay lists. ${reasons.join('. ')}',
-    );
+    throw IdentityNotPublishedException(reasons);
   }
   return published;
 }

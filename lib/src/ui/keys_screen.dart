@@ -7,6 +7,7 @@ import '../profiles.dart';
 import '../services.dart';
 import '../signers/signer_codec.dart';
 import 'centered_scroll.dart';
+import 'l10n.dart';
 import 'profile_widgets.dart';
 import 'qr_code.dart';
 import 'secret_box.dart';
@@ -59,7 +60,7 @@ class KeysScreen extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('Cancel'),
+          child: Text(dialogContext.l10n.cancel),
         ),
       ],
     ),
@@ -78,10 +79,11 @@ class KeysScreen extends StatelessWidget {
     listenable: session,
     builder: (context, _) {
       final theme = Theme.of(context);
+      final l10n = context.l10n;
       final signers = session.dataSigners!;
       final keys = session.list.keysOf(kDmScope).toList();
       return Scaffold(
-        appBar: AppBar(title: const Text('Keys and relays')),
+        appBar: AppBar(title: Text(l10n.keysAndRelays)),
         body: CenteredScroll(
           maxWidth: 620,
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
@@ -89,21 +91,17 @@ class KeysScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _Heading(
+              _Heading(
                 axis: KeyAxis.identity,
-                title: 'Identity',
-                body:
-                    'Signs the messages you send, opens the ones you '
-                    'receive, and publishes your relay and key lists.',
+                title: l10n.identity,
+                body: l10n.identityRole,
               ),
               _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
               const SizedBox(height: 28),
-              const _Heading(
+              _Heading(
                 axis: KeyAxis.data,
-                title: 'Data keys',
-                body:
-                    'Keep the copy of what you sent, your drafts and what '
-                    'you have read. Each active key holds a full copy.',
+                title: l10n.dataKeys,
+                body: l10n.dataKeysRole,
               ),
               for (final key in keys)
                 _DataKeyTile(
@@ -118,20 +116,15 @@ class KeysScreen extends StatelessWidget {
                   },
                   onReach: () => _addKey(
                     context,
-                    title: 'Add this key to this device',
-                    body:
-                        'Your list names ${shortNpub(key.pubkey)}. '
-                        'Point iolite at the signer that holds it.',
+                    title: l10n.addKeyToDeviceTitle,
+                    body: l10n.addKeyToDeviceBody(shortNpub(key.pubkey)),
                     expected: key,
                     onKey: (found) => session.reachDataKey(found.signer),
                   ),
                   onRotate: () => _addKey(
                     context,
-                    title: 'Replace this key',
-                    body:
-                        'Your data moves to the new key, then the old key '
-                        'asks the relays to forget it. Someone who already '
-                        'has the old key keeps what they downloaded.',
+                    title: l10n.replaceKeyTitle,
+                    body: l10n.replaceKeyBody,
                     onKey: (next) => session.rotate(
                       key.pubkey,
                       next.signer,
@@ -143,13 +136,11 @@ class KeysScreen extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Add a second key'),
+                  label: Text(l10n.addSecondKey),
                   onPressed: () => _addKey(
                     context,
-                    title: 'Add a data key',
-                    body:
-                        'Every write then goes under both keys. If one is '
-                        'lost or overwritten, the other copy remains.',
+                    title: l10n.addDataKey,
+                    body: l10n.secondKeyBody,
                     onKey: (key) =>
                         session.addDataKey(key.signer, bunker: key.bunker),
                   ),
@@ -162,21 +153,18 @@ class KeysScreen extends StatelessWidget {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        'Data relays',
+                        l10n.dataRelays,
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
                   ),
                   TextButton(
                     onPressed: () => _editRelays(context),
-                    child: const Text('Edit'),
+                    child: Text(l10n.edit),
                   ),
                 ],
               ),
-              const Text(
-                'Where your data keys store their wraps. They see a pubkey '
-                'with no visible link to your identity.',
-              ),
+              Text(l10n.dataRelaysBody),
               const SizedBox(height: 8),
               for (final relay in session.chat?.dataRelays ?? const [])
                 Padding(
@@ -247,7 +235,7 @@ class _IdentityTileState extends State<_IdentityTile> {
         Semantics(
           liveRegion: _copied,
           child: IconButton(
-            tooltip: _copied ? 'Copied' : 'Copy npub',
+            tooltip: _copied ? context.l10n.copied : context.l10n.copyNpub,
             icon: Icon(_copied ? Icons.check : Icons.copy),
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: _npub));
@@ -256,7 +244,7 @@ class _IdentityTileState extends State<_IdentityTile> {
           ),
         ),
         IconButton(
-          tooltip: 'Show QR code',
+          tooltip: context.l10n.showQrCode,
           icon: const Icon(Icons.qr_code),
           onPressed: () => showDialog<void>(
             context: context,
@@ -282,7 +270,7 @@ class _NpubDialogState extends State<_NpubDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Your npub'),
+    title: Text(context.l10n.yourNpub),
     content: SizedBox(
       width: 320,
       child: SingleChildScrollView(
@@ -290,10 +278,7 @@ class _NpubDialogState extends State<_NpubDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Whoever has it can write to you. Have them scan this, or '
-              'send them the npub.',
-            ),
+            Text(context.l10n.npubDialogBody),
             const SizedBox(height: 16),
             // NIP-21, so that a phone camera opens a Nostr app
             Center(child: QrCodeView(data: 'nostr:${widget.npub}')),
@@ -306,11 +291,11 @@ class _NpubDialogState extends State<_NpubDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Close'),
+        child: Text(context.l10n.close),
       ),
       CopyButton(
         text: widget.npub,
-        label: 'Copy npub',
+        label: context.l10n.copyNpub,
         copied: _copied,
         onCopied: () => setState(() => _copied = true),
       ),
@@ -342,21 +327,22 @@ class _DataKeyTile extends StatefulWidget {
 class _DataKeyTileState extends State<_DataKeyTile> {
   var _copied = false;
 
-  String get _where => switch (widget.kind) {
-    'nsec' => 'Held on this device',
-    'nip55' => 'In your signer app',
-    'nip07' => 'In your browser extension',
-    'nip46' => 'In a bunker',
-    _ => 'Not reachable on this device',
+  String _where(AppLocalizations l10n) => switch (widget.kind) {
+    'nsec' => l10n.keyHeldOnDevice,
+    'nip55' => l10n.keyInSignerApp,
+    'nip07' => l10n.keyInExtension,
+    'nip46' => l10n.keyInBunker,
+    _ => l10n.keyNotReachable,
   };
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     final reachable = widget.kind != null;
     final status = switch (widget.dataKey) {
-      DataKey(isActive: true) => 'Active',
-      DataKey(isRetiring: true) => 'Being retired',
+      DataKey(isActive: true) => l10n.keyActive,
+      DataKey(isRetiring: true) => l10n.keyRetiring,
       DataKey(:final status) => status ?? '',
     };
     return Container(
@@ -372,7 +358,7 @@ class _DataKeyTileState extends State<_DataKeyTile> {
           Text(widget.label, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 2),
           Text(
-            '$status. $_where.',
+            '$status. ${_where(l10n)}.',
             style: TextStyle(
               color: reachable ? scheme.onSurfaceVariant : scheme.error,
             ),
@@ -383,14 +369,14 @@ class _DataKeyTileState extends State<_DataKeyTile> {
               if (!reachable)
                 TextButton(
                   onPressed: widget.onReach,
-                  child: const Text('Add to this device'),
+                  child: Text(l10n.addToThisDevice),
                 ),
               if (widget.nsec != null)
                 Semantics(
                   liveRegion: _copied,
                   child: TextButton.icon(
                     icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
-                    label: Text(_copied ? 'Copied' : 'Copy nsec to back it up'),
+                    label: Text(_copied ? l10n.copied : l10n.copyNsecBackup),
                     onPressed: () async {
                       await Clipboard.setData(
                         ClipboardData(text: widget.nsec!),
@@ -402,7 +388,7 @@ class _DataKeyTileState extends State<_DataKeyTile> {
               if (reachable && widget.dataKey.isActive)
                 TextButton(
                   onPressed: widget.onRotate,
-                  child: const Text('Replace'),
+                  child: Text(l10n.replace),
                 ),
             ],
           ),
@@ -442,13 +428,13 @@ class _RelaysDialogState extends State<_RelaysDialog> {
       if (uri == null ||
           !{'wss', 'ws'}.contains(uri.scheme) ||
           uri.host.isEmpty) {
-        setState(() => _error = '"$url" is not a relay address.');
+        setState(() => _error = context.l10n.notARelayAddress(url));
         return;
       }
       relays.add(url);
     }
     if (relays.isEmpty) {
-      setState(() => _error = 'Keep at least one relay.');
+      setState(() => _error = context.l10n.keepOneRelay);
       return;
     }
     Navigator.of(context).pop(relays);
@@ -456,7 +442,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Data relays'),
+    title: Text(context.l10n.dataRelays),
     content: SizedBox(
       width: 420,
       child: TextField(
@@ -464,10 +450,9 @@ class _RelaysDialogState extends State<_RelaysDialog> {
         minLines: 3,
         maxLines: 8,
         decoration: InputDecoration(
-          labelText: 'Relay addresses',
+          labelText: context.l10n.relayAddresses,
           alignLabelWithHint: true,
-          helperText:
-              'One per line. Data already stored stays on the old relays.',
+          helperText: context.l10n.dataRelaysHelper,
           helperMaxLines: 2,
           errorText: _error,
         ),
@@ -476,9 +461,9 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.cancel),
       ),
-      FilledButton(onPressed: _save, child: const Text('Save relays')),
+      FilledButton(onPressed: _save, child: Text(context.l10n.saveRelays)),
     ],
   );
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services.dart';
 import 'centered_scroll.dart';
 import 'identity_menu.dart';
+import 'l10n.dart';
 import 'signer_form.dart';
 import 'theme.dart';
 
@@ -15,6 +16,7 @@ class SetupScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     return Scaffold(
       appBar: AppBar(actions: [IdentityMenu(session: session)]),
       body: SafeArea(
@@ -26,26 +28,21 @@ class SetupScreen extends StatelessWidget {
               Semantics(
                 header: true,
                 child: Text(
-                  'Add a data key',
+                  l10n.addDataKey,
                   style: theme.textTheme.headlineMedium,
                 ),
               ),
               const SizedBox(height: 20),
-              const _Role(
+              _Role(
                 axis: KeyAxis.identity,
-                title: 'Your identity',
-                body:
-                    'Signs the messages you send and opens the ones you '
-                    'receive. Nothing else.',
+                title: l10n.yourIdentity,
+                body: l10n.yourIdentityRole,
               ),
               const SizedBox(height: 12),
-              const _Role(
+              _Role(
                 axis: KeyAxis.data,
-                title: 'Your data key',
-                body:
-                    'Keeps the copy of what you sent, your drafts and '
-                    'what you have read. It cannot speak for you, so its '
-                    'signer can approve everything.',
+                title: l10n.yourDataKey,
+                body: l10n.yourDataKeyRole,
               ),
               const SizedBox(height: 28),
               SignerForm(
@@ -57,11 +54,7 @@ class SetupScreen extends StatelessWidget {
                     session.addDataKey(picked.signer, bunker: picked.bunker),
               ),
               const SizedBox(height: 16),
-              Text(
-                'Your identity is asked once, to publish the encrypted '
-                'list that names this key.',
-                style: theme.textTheme.bodySmall,
-              ),
+              Text(l10n.identityAskedOnce, style: theme.textTheme.bodySmall),
             ],
           ),
         ),

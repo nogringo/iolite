@@ -10,6 +10,7 @@ import '../services.dart';
 import 'chat_view.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
+import 'l10n.dart';
 import 'moderation.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
@@ -108,25 +109,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _list(bool wide) {
     final conversations = _chat.conversations;
+    final l10n = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages'),
+        title: Text(l10n.messages),
         actions: [
           IconButton(
-            tooltip: 'New conversation',
+            tooltip: l10n.newConversation,
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => _newChat(wide: wide),
           ),
           IdentityMenu(
             session: widget.session,
             actions: [
-              PopupMenuItem(
-                value: _openKeys,
-                child: const Text('Keys and relays'),
-              ),
+              PopupMenuItem(value: _openKeys, child: Text(l10n.keysAndRelays)),
               PopupMenuItem(
                 value: _openBlocked,
-                child: const Text('Blocked accounts'),
+                child: Text(l10n.blockedAccounts),
               ),
             ],
           ),
@@ -137,19 +136,15 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!_chat.hasDmRelays)
             _Notice(
               axis: KeyAxis.identity,
-              text:
-                  "Nobody can write to you yet: your identity hasn't said "
-                  'where it receives messages.',
-              action: 'Publish ${fallbackRelays.length} relays',
+              text: l10n.noDmRelaysNotice,
+              action: l10n.publishRelays(fallbackRelays.length),
               onAction: () => _chat.publishDmRelays(fallbackRelays),
             ),
           if (!_chat.canWrite)
             _Notice(
               axis: KeyAxis.data,
-              text:
-                  'Read only on this device: none of your data keys is '
-                  'reachable here.',
-              action: 'Add a key',
+              text: l10n.readOnlyNotice,
+              action: l10n.addKey,
               onAction: _openKeys,
             ),
           Expanded(
@@ -213,7 +208,7 @@ class _ConversationTile extends StatelessWidget {
                     conversation: conversation,
                   ),
                 ),
-                child: const Text('Members'),
+                child: Text(context.l10n.members),
               ),
             ]
           : accountActions(
@@ -245,7 +240,7 @@ class _ConversationTile extends StatelessWidget {
       },
       child: Semantics(
         onLongPress: menuAtCenter,
-        onLongPressHint: 'show actions',
+        onLongPressHint: context.l10n.showActions,
         child: GestureDetector(
           excludeFromSemantics: true,
           onLongPressStart: (details) => _menu(context, details.globalPosition),
@@ -258,6 +253,7 @@ class _ConversationTile extends StatelessWidget {
 
   Widget _tile(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final others = conversation.othersThan(chat.me).toList();
     final last = chat.lastOf(conversation)!;
     final unread = chat.unreadOf(conversation);
@@ -289,14 +285,14 @@ class _ConversationTile extends StatelessWidget {
           Expanded(
             child: draft.isNotEmpty
                 ? Text(
-                    'Draft: $draft',
+                    l10n.draftPreview(draft),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: theme.colorScheme.tertiary),
                   )
                 : Text(
                     last.sender == chat.me
-                        ? 'You: ${last.content}'
+                        ? l10n.ownMessagePreview(last.content)
                         : last.content,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -305,7 +301,7 @@ class _ConversationTile extends StatelessWidget {
           if (unread > 0) ...[
             const SizedBox(width: 8),
             Badge(
-              label: Text('$unread', semanticsLabel: '$unread unread'),
+              label: Text('$unread', semanticsLabel: l10n.unreadCount(unread)),
               backgroundColor: theme.colorScheme.primary,
             ),
           ],
@@ -355,9 +351,12 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('No conversations yet.'),
+          Text(context.l10n.noConversations),
           const SizedBox(height: 12),
-          FilledButton(onPressed: onNew, child: const Text('Write to someone')),
+          FilledButton(
+            onPressed: onNew,
+            child: Text(context.l10n.writeToSomeone),
+          ),
         ],
       ),
     ),
@@ -370,7 +369,7 @@ class _NothingOpen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
     child: Text(
-      'Pick a conversation.',
+      context.l10n.pickConversation,
       style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );
@@ -399,7 +398,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
       if (part.isEmpty) continue;
       final pubkey = _pubkeyOf(part);
       if (pubkey == null) {
-        setState(() => _error = '"$part" is not an npub, nprofile or hex key.');
+        setState(() => _error = context.l10n.notAPubkey(part));
         return;
       }
       pubkeys.add(pubkey);
@@ -424,7 +423,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('New conversation'),
+    title: Text(context.l10n.newConversation),
     content: SizedBox(
       width: 420,
       child: TextField(
@@ -434,7 +433,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         maxLines: 4,
         decoration: InputDecoration(
           labelText: 'npub',
-          helperText: 'Several keys, one per line, start a group.',
+          helperText: context.l10n.severalKeysHelper,
           errorText: _error,
           errorMaxLines: 3,
         ),
@@ -444,9 +443,9 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.cancel),
       ),
-      FilledButton(onPressed: _submit, child: const Text('Start')),
+      FilledButton(onPressed: _submit, child: Text(context.l10n.start)),
     ],
   );
 }

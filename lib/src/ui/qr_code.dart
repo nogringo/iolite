@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
+import 'l10n.dart';
+
 /// [data] as a QR code, black on white whatever the theme so that a camera
 /// reads it.
 class QrCodeView extends StatelessWidget {
@@ -11,7 +13,7 @@ class QrCodeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'QR code',
+    label: context.l10n.qrCode,
     image: true,
     child: Container(
       width: size,

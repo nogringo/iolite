@@ -23,10 +23,16 @@ final class DataKeyListMissing extends DataKeyListState {
   const DataKeyListMissing();
 }
 
+enum DataKeyListProblem { relaysNotRead, notDecrypted, malformed }
+
 /// No relay answered, or the identity did not decrypt the list.
 final class DataKeyListUnknown extends DataKeyListState {
-  final String reason;
-  const DataKeyListUnknown(this.reason);
+  final DataKeyListProblem problem;
+
+  /// What the relays, the signer or the parser said, in English.
+  final String detail;
+
+  const DataKeyListUnknown(this.problem, this.detail);
 }
 
 /// Reads and writes the data key list of one identity.
@@ -93,15 +99,15 @@ class DataKeyListRepository {
           );
         } on SignerRequestException catch (e) {
           return cached == null
-              ? DataKeyListUnknown('the identity did not decrypt the list: $e')
+              ? DataKeyListUnknown(DataKeyListProblem.notDecrypted, '$e')
               : DataKeyListFound(cached.list);
         } on FormatException catch (e) {
-          return DataKeyListUnknown('the list is malformed: ${e.message}');
+          return DataKeyListUnknown(DataKeyListProblem.malformed, e.message);
         }
         await _remember(list, event.createdAt);
         return DataKeyListFound(list);
       case EventUnavailable(:final reason) when cached == null:
-        return DataKeyListUnknown(reason);
+        return DataKeyListUnknown(DataKeyListProblem.relaysNotRead, reason);
       case EventNotFound() when cached == null:
         return const DataKeyListMissing();
       default:

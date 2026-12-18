@@ -7,6 +7,7 @@ import '../identity_creation.dart';
 import '../services.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
+import 'l10n.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
@@ -50,8 +51,8 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
     if (relays.isEmpty || invalid != null) {
       setState(
         () => _error = invalid == null
-            ? 'Give at least one relay.'
-            : '"$invalid" is not a relay address.',
+            ? context.l10n.giveOneRelay
+            : context.l10n.notARelayAddress(invalid),
       );
       return;
     }
@@ -64,6 +65,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
   }
 
   Future<void> _create() async {
+    final l10n = context.l10n;
     setState(() {
       _busy = true;
       _error = null;
@@ -76,9 +78,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
       );
       if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
     } on IdentityNotPublishedException catch (e) {
-      _error =
-          '${e.message} Check the relays and your connection, then try '
-          'again.';
+      _error = l10n.identityNotPublished(e.reasons.join('. '));
     } on FormatException catch (e) {
       _error = e.message;
     } finally {
@@ -89,6 +89,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     return Scaffold(
       appBar: AppBar(),
       body: SafeArea(
@@ -104,21 +105,21 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
                   Semantics(
                     header: true,
                     child: Text(
-                      _showKey ? 'Save your key' : 'Create an identity',
+                      _showKey ? l10n.saveYourKey : l10n.createIdentity,
                       style: theme.textTheme.headlineMedium,
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              ..._showKey ? _keyStep() : _formStep(),
+              ..._showKey ? _keyStep(l10n) : _formStep(l10n),
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 ErrorText(_error!),
               ],
               if (_busy) ...[
                 const SizedBox(height: 16),
-                const LinearProgressIndicator(semanticsLabel: 'Working'),
+                LinearProgressIndicator(semanticsLabel: l10n.working),
               ],
             ],
           ),
@@ -127,19 +128,16 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
     );
   }
 
-  List<Widget> _formStep() => [
-    const Text(
-      'An identity is a key. Its public half is your address on Nostr, and '
-      'no server holds the account.',
-    ),
+  List<Widget> _formStep(AppLocalizations l10n) => [
+    Text(l10n.identityIntro),
     const SizedBox(height: 20),
     TextField(
       controller: _name,
       autofocus: true,
       textCapitalization: TextCapitalization.words,
-      decoration: const InputDecoration(
-        labelText: 'Name',
-        helperText: 'What others see. You can leave it empty.',
+      decoration: InputDecoration(
+        labelText: l10n.name,
+        helperText: l10n.nameHelper,
       ),
     ),
     const SizedBox(height: 16),
@@ -147,35 +145,27 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
       controller: _relays,
       minLines: 2,
       maxLines: 5,
-      decoration: const InputDecoration(
-        labelText: 'Relays',
-        helperText:
-            'Where your profile lives and where others send you messages. '
-            'One per line.',
+      decoration: InputDecoration(
+        labelText: l10n.relays,
+        helperText: l10n.identityRelaysHelper,
         helperMaxLines: 2,
       ),
     ),
     const SizedBox(height: 20),
     Align(
       alignment: Alignment.centerRight,
-      child: FilledButton(onPressed: _next, child: const Text('Continue')),
+      child: FilledButton(onPressed: _next, child: Text(l10n.continueAction)),
     ),
   ];
 
-  List<Widget> _keyStep() {
+  List<Widget> _keyStep(AppLocalizations l10n) {
     final nsec = Nsec(_key!.privateKey).encode();
     return [
-      const Text(
-        'This nsec is your identity: whoever has it can write as you, and '
-        'nobody can reset it. Save it in your password manager now.',
-      ),
+      Text(l10n.nsecIsIdentity),
       const SizedBox(height: 16),
       SecretBox(text: nsec),
       const SizedBox(height: 12),
-      const Text(
-        'iolite keeps it on this device. For more safety you can later move '
-        'it into a signer app or a bunker, and log in through that.',
-      ),
+      Text(l10n.nsecKeptOnDevice),
       const SizedBox(height: 16),
       SplitActions(
         start: [
@@ -186,18 +176,18 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
                     _showKey = false;
                     _error = null;
                   }),
-            child: const Text('Back'),
+            child: Text(l10n.back),
           ),
           CopyButton(
             text: nsec,
-            label: 'Copy nsec',
+            label: l10n.copyNsec,
             copied: _copied,
             onCopied: () => setState(() => _copied = true),
           ),
         ],
         end: FilledButton(
           onPressed: _busy ? null : _create,
-          child: const Text('I saved it'),
+          child: Text(l10n.savedIt),
         ),
       ),
     ];

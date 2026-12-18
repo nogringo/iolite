@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'l10n.dart';
+
 /// A key or an address shown for the user to copy.
 class SecretBox extends StatelessWidget {
   final String text;
@@ -39,7 +41,7 @@ class CopyButton extends StatelessWidget {
     liveRegion: copied,
     child: OutlinedButton.icon(
       icon: Icon(copied ? Icons.check : Icons.copy, size: 18),
-      label: Text(copied ? 'Copied' : label),
+      label: Text(copied ? context.l10n.copied : label),
       onPressed: () async {
         await Clipboard.setData(ClipboardData(text: text));
         onCopied();

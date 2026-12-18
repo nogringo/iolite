@@ -3,9 +3,11 @@ import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/config.dart';
+import 'src/data_keys/data_key_list_repository.dart';
 import 'src/services.dart';
 import 'src/ui/home_screen.dart';
 import 'src/ui/identity_menu.dart';
+import 'src/ui/l10n.dart';
 import 'src/ui/login_screen.dart';
 import 'src/ui/pending_requests.dart';
 import 'src/ui/setup_screen.dart';
@@ -27,6 +29,8 @@ class IoliteApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: appName,
     debugShowCheckedModeBanner: false,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     theme: IoliteTheme.light,
     darkTheme: IoliteTheme.dark,
     builder: (context, child) => Stack(
@@ -56,14 +60,16 @@ class _Root extends StatelessWidget {
         builder: (context, _) => switch (session.status) {
           SessionStatus.loading => Scaffold(
             appBar: AppBar(actions: [IdentityMenu(session: session)]),
-            body: const Center(
-              child: CircularProgressIndicator(semanticsLabel: 'Loading'),
+            body: Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.l10n.loading,
+              ),
             ),
           ),
           SessionStatus.unknown => _Message(
             session: session,
-            title: "Your data keys can't be read right now",
-            body: session.problem ?? '',
+            title: context.l10n.dataKeysUnreadable,
+            body: _problemText(context.l10n, session.problem),
             onRetry: session.refresh,
           ),
           SessionStatus.needsDataKey => SetupScreen(session: session),
@@ -73,6 +79,16 @@ class _Root extends StatelessWidget {
     },
   );
 }
+
+String _problemText(AppLocalizations l10n, DataKeyListUnknown? unknown) =>
+    switch (unknown) {
+      null => '',
+      DataKeyListUnknown(:final problem, :final detail) => switch (problem) {
+        DataKeyListProblem.relaysNotRead => l10n.relaysNotRead(detail),
+        DataKeyListProblem.notDecrypted => l10n.listNotDecrypted(detail),
+        DataKeyListProblem.malformed => l10n.listMalformed(detail),
+      },
+    };
 
 class _Message extends StatelessWidget {
   final Session session;
@@ -112,7 +128,7 @@ class _Message extends StatelessWidget {
               if (onRetry != null)
                 FilledButton(
                   onPressed: onRetry,
-                  child: const Text('Try again'),
+                  child: Text(context.l10n.tryAgain),
                 ),
             ],
           ),

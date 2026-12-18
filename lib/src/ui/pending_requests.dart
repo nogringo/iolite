@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
+import 'l10n.dart';
 import 'theme.dart';
 
 /// What waits for the user in their signers: the requests of the identity
@@ -86,7 +87,7 @@ class _PendingRequestsState extends State<PendingRequests> {
         children: [
           Semantics(
             liveRegion: true,
-            child: const Text('Your bunker asks you to approve at:'),
+            child: Text(context.l10n.bunkerAsksApproval),
           ),
           SelectableText(url, maxLines: 2),
           Row(
@@ -94,13 +95,15 @@ class _PendingRequestsState extends State<PendingRequests> {
             children: [
               TextButton(
                 onPressed: () => setState(() => _authUrl = null),
-                child: const Text('Dismiss'),
+                child: Text(context.l10n.dismiss),
               ),
               Semantics(
                 liveRegion: _copied,
                 child: TextButton.icon(
                   icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
-                  label: Text(_copied ? 'Copied' : 'Copy address'),
+                  label: Text(
+                    _copied ? context.l10n.copied : context.l10n.copyAddress,
+                  ),
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: url));
                     if (mounted) setState(() => _copied = true);
@@ -129,7 +132,6 @@ class _Waiting extends StatelessWidget {
     builder: (context, snapshot) {
       final requests = snapshot.data ?? const [];
       if (requests.isEmpty) return const SizedBox.shrink();
-      final what = axis == KeyAxis.identity ? 'identity' : 'data key';
       return Card(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
@@ -141,10 +143,9 @@ class _Waiting extends StatelessWidget {
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
-                    requests.length == 1
-                        ? 'Your $what signer has 1 request waiting'
-                        : 'Your $what signer has ${requests.length} requests '
-                              'waiting',
+                    axis == KeyAxis.identity
+                        ? context.l10n.identitySignerWaiting(requests.length)
+                        : context.l10n.dataSignerWaiting(requests.length),
                   ),
                 ),
               ),
@@ -154,7 +155,7 @@ class _Waiting extends StatelessWidget {
                     signer.cancelRequest(request.id);
                   }
                 },
-                child: const Text('Cancel'),
+                child: Text(context.l10n.cancel),
               ),
             ],
           ),

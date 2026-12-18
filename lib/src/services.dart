@@ -261,7 +261,9 @@ class Session extends ChangeNotifier {
   final NostrSigner account;
 
   SessionStatus status = SessionStatus.loading;
-  String? problem;
+
+  /// Why the status is [SessionStatus.unknown].
+  DataKeyListUnknown? problem;
 
   LocalStore? _store;
 
@@ -313,8 +315,8 @@ class Session extends ChangeNotifier {
         await _apply(list);
       case DataKeyListMissing():
         _set(SessionStatus.needsDataKey);
-      case DataKeyListUnknown(:final reason):
-        _set(SessionStatus.unknown, problem: reason);
+      case DataKeyListUnknown():
+        _set(SessionStatus.unknown, problem: state);
     }
   }
 
@@ -428,7 +430,7 @@ class Session extends ChangeNotifier {
     return relays.isEmpty ? fallbackRelays : relays;
   }
 
-  void _set(SessionStatus next, {String? problem}) {
+  void _set(SessionStatus next, {DataKeyListUnknown? problem}) {
     if (_closed) return;
     status = next;
     this.problem = problem;

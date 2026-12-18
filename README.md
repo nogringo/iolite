@@ -33,3 +33,4 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.
 - [lib/src/ui/](lib/src/ui/): the screens.
+- [lib/l10n/](lib/l10n/): the texts of the screens, in English ([app_en.arb](lib/l10n/app_en.arb), the template) and French. `flutter pub get` generates the Dart classes from them.

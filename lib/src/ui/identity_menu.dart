@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
+import 'l10n.dart';
 import 'login_screen.dart';
 import 'profile_widgets.dart';
 
@@ -20,7 +21,7 @@ class IdentityMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = session.services;
     return PopupMenuButton<VoidCallback>(
-      tooltip: 'Account',
+      tooltip: context.l10n.account,
       borderRadius: BorderRadius.circular(kMinInteractiveDimension / 2),
       onSelected: (action) => action(),
       itemBuilder: (_) => [
@@ -50,11 +51,11 @@ class IdentityMenu extends StatelessWidget {
               builder: (_) => LoginScreen(services: services),
             ),
           ),
-          child: const Text('Add an account'),
+          child: Text(context.l10n.addAccount),
         ),
         const PopupMenuDivider(),
         ...actions,
-        PopupMenuItem(value: services.logout, child: const Text('Log out')),
+        PopupMenuItem(value: services.logout, child: Text(context.l10n.logOut)),
       ],
       child: SizedBox.square(
         dimension: kMinInteractiveDimension,

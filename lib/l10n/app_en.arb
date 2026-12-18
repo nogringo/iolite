@@ -1,0 +1,294 @@
+{
+  "@@locale": "en",
+
+  "cancel": "Cancel",
+  "close": "Close",
+  "back": "Back",
+  "continueAction": "Continue",
+  "edit": "Edit",
+  "tryAgain": "Try again",
+  "loading": "Loading",
+  "@loading": {
+    "description": "Screen reader label of the spinner shown while a session opens"
+  },
+  "working": "Working",
+  "@working": {
+    "description": "Screen reader label of the progress bar shown while an action runs"
+  },
+  "copied": "Copied",
+  "@copied": {
+    "description": "Takes the place of the label of a copy button once it has copied"
+  },
+  "copyNsec": "Copy nsec",
+  "copyNpub": "Copy npub",
+  "copyAddress": "Copy address",
+  "qrCode": "QR code",
+  "savedIt": "I saved it",
+  "@savedIt": {
+    "description": "Button that confirms the user saved the key shown above in their password manager"
+  },
+  "you": "You",
+  "@you": {
+    "description": "Read by a screen reader as the sender of a message the user wrote"
+  },
+
+  "dataKeysUnreadable": "Your data keys can't be read right now",
+  "relaysNotRead": "The relays could not be read: {detail}",
+  "@relaysNotRead": {
+    "description": "Why the data key list is unknown. The detail comes from the relays, in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "listNotDecrypted": "Your identity did not decrypt the list: {detail}",
+  "@listNotDecrypted": {
+    "description": "Why the data key list is unknown. The detail comes from the signer, in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "listMalformed": "The list is malformed: {detail}",
+  "@listMalformed": {
+    "description": "Why the data key list is unknown. The detail comes from the parser, in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+
+  "account": "Account",
+  "@account": {
+    "description": "Tooltip of the avatar that opens the account menu"
+  },
+  "addAccount": "Add an account",
+  "logOut": "Log out",
+
+  "loginIntro": "Private messages on Nostr. Your identity signs what others read. A separate key keeps what only you read.",
+  "logIn": "Log in",
+  "newToNostr": "New to Nostr?",
+  "createIdentity": "Create an identity",
+
+  "addDataKey": "Add a data key",
+  "yourIdentity": "Your identity",
+  "yourIdentityRole": "Signs the messages you send and opens the ones you receive. Nothing else.",
+  "yourDataKey": "Your data key",
+  "yourDataKeyRole": "Keeps the copy of what you sent, your drafts and what you have read. It cannot speak for you, so its signer can approve everything.",
+  "identityAskedOnce": "Your identity is asked once, to publish the encrypted list that names this key.",
+
+  "messages": "Messages",
+  "newConversation": "New conversation",
+  "keysAndRelays": "Keys and relays",
+  "blockedAccounts": "Blocked accounts",
+  "members": "Members",
+  "noDmRelaysNotice": "Nobody can write to you yet: your identity hasn't said where it receives messages.",
+  "publishRelays": "{count, plural, =1{Publish 1 relay} other{Publish {count} relays}}",
+  "@publishRelays": {
+    "description": "Button that publishes the default relays as where the identity receives messages",
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "readOnlyNotice": "Read only on this device: none of your data keys is reachable here.",
+  "addKey": "Add a key",
+  "showActions": "show actions",
+  "@showActions": {
+    "description": "Screen reader hint for the long press on a conversation, read after 'double tap and hold to'"
+  },
+  "draftPreview": "Draft: {draft}",
+  "@draftPreview": {
+    "placeholders": {
+      "draft": {"type": "String"}
+    }
+  },
+  "ownMessagePreview": "You: {content}",
+  "@ownMessagePreview": {
+    "description": "Last message of a conversation, when the user wrote it",
+    "placeholders": {
+      "content": {"type": "String"}
+    }
+  },
+  "unreadCount": "{count} unread",
+  "@unreadCount": {
+    "description": "Screen reader label of the count of unread messages of a conversation",
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "noConversations": "No conversations yet.",
+  "writeToSomeone": "Write to someone",
+  "pickConversation": "Pick a conversation.",
+  "notAPubkey": "\"{input}\" is not an npub, nprofile or hex key.",
+  "@notAPubkey": {
+    "placeholders": {
+      "input": {"type": "String"}
+    }
+  },
+  "severalKeysHelper": "Several keys, one per line, start a group.",
+  "start": "Start",
+  "@start": {
+    "description": "Button that opens the conversation with the keys typed above"
+  },
+
+  "notSent": "Not sent: {error}",
+  "@notSent": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "noMessages": "No messages yet.",
+  "everyMemberBlocked": "You blocked every member of this conversation.",
+  "accountBlocked": "You blocked this account.",
+  "unblock": "Unblock",
+  "block": "Block",
+  "messageHint": "Message",
+  "@messageHint": {
+    "description": "Placeholder of the field where a message is typed"
+  },
+  "addDataKeyToWrite": "Add a data key to this device to write",
+  "send": "Send",
+
+  "giveOneRelay": "Give at least one relay.",
+  "notARelayAddress": "\"{input}\" is not a relay address.",
+  "@notARelayAddress": {
+    "placeholders": {
+      "input": {"type": "String"}
+    }
+  },
+  "identityNotPublished": "None of your relays took your relay lists. {reasons}. Check the relays and your connection, then try again.",
+  "@identityNotPublished": {
+    "description": "The reasons are what each relay answered, in English, joined by periods",
+    "placeholders": {
+      "reasons": {"type": "String"}
+    }
+  },
+  "saveYourKey": "Save your key",
+  "identityIntro": "An identity is a key. Its public half is your address on Nostr, and no server holds the account.",
+  "name": "Name",
+  "nameHelper": "What others see. You can leave it empty.",
+  "relays": "Relays",
+  "identityRelaysHelper": "Where your profile lives and where others send you messages. One per line.",
+  "nsecIsIdentity": "This nsec is your identity: whoever has it can write as you, and nobody can reset it. Save it in your password manager now.",
+  "nsecKeptOnDevice": "iolite keeps it on this device. For more safety you can later move it into a signer app or a bunker, and log in through that.",
+
+  "identity": "Identity",
+  "identityRole": "Signs the messages you send, opens the ones you receive, and publishes your relay and key lists.",
+  "dataKeys": "Data keys",
+  "dataKeysRole": "Keep the copy of what you sent, your drafts and what you have read. Each active key holds a full copy.",
+  "addKeyToDeviceTitle": "Add this key to this device",
+  "addKeyToDeviceBody": "Your list names {npub}. Point iolite at the signer that holds it.",
+  "@addKeyToDeviceBody": {
+    "placeholders": {
+      "npub": {"type": "String"}
+    }
+  },
+  "replaceKeyTitle": "Replace this key",
+  "replaceKeyBody": "Your data moves to the new key, then the old key asks the relays to forget it. Someone who already has the old key keeps what they downloaded.",
+  "addSecondKey": "Add a second key",
+  "secondKeyBody": "Every write then goes under both keys. If one is lost or overwritten, the other copy remains.",
+  "dataRelays": "Data relays",
+  "dataRelaysBody": "Where your data keys store their wraps. They see a pubkey with no visible link to your identity.",
+  "showQrCode": "Show QR code",
+  "yourNpub": "Your npub",
+  "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the npub.",
+  "keyActive": "Active",
+  "@keyActive": {
+    "description": "Status of a data key, followed by where it is held"
+  },
+  "keyRetiring": "Being retired",
+  "@keyRetiring": {
+    "description": "Status of a data key that a new one is replacing"
+  },
+  "keyHeldOnDevice": "Held on this device",
+  "@keyHeldOnDevice": {
+    "description": "Where a data key is held, after its status"
+  },
+  "keyInSignerApp": "In your signer app",
+  "keyInExtension": "In your browser extension",
+  "keyInBunker": "In a bunker",
+  "keyNotReachable": "Not reachable on this device",
+  "addToThisDevice": "Add to this device",
+  "copyNsecBackup": "Copy nsec to back it up",
+  "replace": "Replace",
+  "keepOneRelay": "Keep at least one relay.",
+  "relayAddresses": "Relay addresses",
+  "dataRelaysHelper": "One per line. Data already stored stays on the old relays.",
+  "saveRelays": "Save relays",
+
+  "report": "Report",
+  "accountReported": "Account reported",
+  "reportOrBlock": "Report or block",
+  "blocked": "Blocked",
+  "@blocked": {
+    "description": "Under the name of a member of a group the user blocked"
+  },
+  "reportSpam": "Spam",
+  "reportImpersonation": "Impersonation",
+  "reportIllegal": "Illegal content",
+  "reportNudity": "Nudity",
+  "reportProfanity": "Profanity or hate",
+  "reportMalware": "Malware",
+  "reportOther": "Other",
+  "notReported": "Not reported: {error}",
+  "@notReported": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "reason": "Reason",
+  "detailsOptional": "Details (optional)",
+  "alsoBlock": "Also block this account",
+  "reportIsPublic": "A report is public and signed by your identity, details included. Relays and other apps decide what to do with it.",
+  "nobodyBlocked": "You have not blocked anyone.",
+  "blockedListBody": "Their messages are hidden. This list is kept by your data keys: only you can read it.",
+
+  "bunkerAsksApproval": "Your bunker asks you to approve at:",
+  "@bunkerAsksApproval": {
+    "description": "Followed by the address of the page where the bunker asks for approval"
+  },
+  "dismiss": "Dismiss",
+  "identitySignerWaiting": "{count, plural, =1{Your identity signer has 1 request waiting} other{Your identity signer has {count} requests waiting}}",
+  "@identitySignerWaiting": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "dataSignerWaiting": "{count, plural, =1{Your data key signer has 1 request waiting} other{Your data key signer has {count} requests waiting}}",
+  "@dataSignerWaiting": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+
+  "isYourIdentity": "This is your identity. In your signer, switch to the account you keep for data, then try again.",
+  "notTheListedKey": "This is not the key your list names. Pick the matching account.",
+  "signerDidNotAnswer": "The signer did not answer the request: {error}",
+  "@signerDidNotAnswer": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "wrongPassword": "Wrong password, or a damaged ncryptsec.",
+  "createKeyOnDevice": "Create a key on this device",
+  "createKeyOnDeviceHint": "Fastest. You save its nsec in your password manager.",
+  "useSignerApp": "Use a signer app",
+  "signerAppDataHint": "Pick the account you keep for data, not your identity.",
+  "signerAppIdentityHint": "Your key stays in the signer app.",
+  "useExtension": "Use the browser extension",
+  "extensionDataHint": "Switch the extension to your data account first.",
+  "extensionIdentityHint": "Your key stays in the extension.",
+  "connectBunker": "Connect a bunker",
+  "connectBunkerHint": "Paste the bunker:// address your signer gives you.",
+  "letSignerConnect": "Let a signer connect to iolite",
+  "letSignerConnectHint": "iolite shows a QR code and an address for your signer.",
+  "pasteNsec": "Paste an nsec",
+  "pasteNsecDataHint": "For a data key you already saved. Also takes an ncryptsec.",
+  "pasteNsecIdentityHint": "Least safe: iolite then holds the key of your profile.",
+  "saveKeyBeforeContinue": "Save this key before you continue",
+  "dataKeyBackupBody": "It opens the copies of the messages you send, your drafts and your read markers. iolite never publishes it, so your password manager is the only way to get it back on another device.",
+  "nsecOrNcryptsec": "nsec or ncryptsec",
+  "password": "Password",
+  "useThisKey": "Use this key",
+  "bunkerAddress": "bunker:// address",
+  "connect": "Connect",
+  "scanWithSigner": "Scan this with your signer, or paste the address into it",
+  "waitsForSigner": "iolite waits here until the signer connects."
+}

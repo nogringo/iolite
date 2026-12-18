@@ -5,6 +5,7 @@ import '../chat/models.dart';
 import '../profiles.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
+import 'l10n.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
@@ -15,13 +16,14 @@ Future<void> _report(
   String pubkey,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
+  final l10n = context.l10n;
   final reported = await showDialog<bool>(
     context: context,
     builder: (_) =>
         _ReportDialog(chat: chat, profiles: profiles, pubkey: pubkey),
   );
   if (reported ?? false) {
-    messenger.showSnackBar(const SnackBar(content: Text('Account reported')));
+    messenger.showSnackBar(SnackBar(content: Text(l10n.accountReported)));
   }
 }
 
@@ -34,15 +36,16 @@ List<PopupMenuEntry<VoidCallback>> accountActions(
   required String pubkey,
 }) {
   final blocked = chat.isBlocked(pubkey);
+  final l10n = context.l10n;
   return [
     PopupMenuItem(
       value: () => _report(context, chat, profiles, pubkey),
-      child: const Text('Report'),
+      child: Text(l10n.report),
     ),
     PopupMenuItem(
       enabled: chat.canWrite,
       value: () => chat.setBlocked(pubkey, !blocked),
-      child: Text(blocked ? 'Unblock' : 'Block'),
+      child: Text(blocked ? l10n.unblock : l10n.block),
     ),
   ];
 }
@@ -62,7 +65,7 @@ class AccountMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopupMenuButton<VoidCallback>(
-    tooltip: 'Report or block',
+    tooltip: context.l10n.reportOrBlock,
     onSelected: (action) => action(),
     itemBuilder: (_) =>
         accountActions(context, chat: chat, profiles: profiles, pubkey: pubkey),
@@ -84,7 +87,7 @@ class MembersDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Members'),
+    title: Text(context.l10n.members),
     contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
     content: SizedBox(
       width: 420,
@@ -98,7 +101,9 @@ class MembersDialog extends StatelessWidget {
                 leading: Avatar(profiles: profiles, pubkey: pubkey),
                 title: ProfileName(profiles: profiles, pubkey: pubkey),
                 subtitle: Text(
-                  chat.isBlocked(pubkey) ? 'Blocked' : shortNpub(pubkey),
+                  chat.isBlocked(pubkey)
+                      ? context.l10n.blocked
+                      : shortNpub(pubkey),
                 ),
                 trailing: AccountMenu(
                   chat: chat,
@@ -113,7 +118,7 @@ class MembersDialog extends StatelessWidget {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Close'),
+        child: Text(context.l10n.close),
       ),
     ],
   );
@@ -149,18 +154,20 @@ class _ReportDialogState extends State<_ReportDialog> {
     super.dispose();
   }
 
-  static String _labelOf(ReportType type) => switch (type) {
-    ReportType.spam => 'Spam',
-    ReportType.impersonation => 'Impersonation',
-    ReportType.illegal => 'Illegal content',
-    ReportType.nudity => 'Nudity',
-    ReportType.profanity => 'Profanity or hate',
-    ReportType.malware => 'Malware',
-    ReportType.other => 'Other',
-  };
+  static String _labelOf(AppLocalizations l10n, ReportType type) =>
+      switch (type) {
+        ReportType.spam => l10n.reportSpam,
+        ReportType.impersonation => l10n.reportImpersonation,
+        ReportType.illegal => l10n.reportIllegal,
+        ReportType.nudity => l10n.reportNudity,
+        ReportType.profanity => l10n.reportProfanity,
+        ReportType.malware => l10n.reportMalware,
+        ReportType.other => l10n.reportOther,
+      };
 
   Future<void> _submit() async {
     final chat = widget.chat;
+    final l10n = context.l10n;
     setState(() {
       _sending = true;
       _error = null;
@@ -171,7 +178,7 @@ class _ReportDialogState extends State<_ReportDialog> {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _error = 'Not reported: $e';
+        _error = l10n.notReported('$e');
       });
       return;
     }
@@ -182,8 +189,9 @@ class _ReportDialogState extends State<_ReportDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Report'),
+      title: Text(l10n.report),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -209,7 +217,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                 ],
               ),
               const SizedBox(height: 16),
-              Text('Reason', style: theme.textTheme.labelLarge),
+              Text(l10n.reason, style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -217,7 +225,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                 children: [
                   for (final type in ReportType.values)
                     ChoiceChip(
-                      label: Text(_labelOf(type)),
+                      label: Text(_labelOf(l10n, type)),
                       selected: _type == type,
                       onSelected: (_) => setState(() => _type = type),
                     ),
@@ -229,9 +237,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                 minLines: 1,
                 maxLines: 4,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Details (optional)',
-                ),
+                decoration: InputDecoration(labelText: l10n.detailsOptional),
               ),
               if (_canBlock)
                 CheckboxListTile(
@@ -239,7 +245,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                   controlAffinity: ListTileControlAffinity.leading,
                   value: _block,
                   onChanged: (value) => setState(() => _block = value ?? false),
-                  title: const Text('Also block this account'),
+                  title: Text(l10n.alsoBlock),
                 ),
               const SizedBox(height: 12),
               Row(
@@ -252,9 +258,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Text(
-                      'A report is public and signed by your identity, '
-                      'details included. Relays and other apps decide what '
-                      'to do with it.',
+                      l10n.reportIsPublic,
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
@@ -271,11 +275,11 @@ class _ReportDialogState extends State<_ReportDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: _type == null || _sending ? null : _submit,
-          child: const Text('Report'),
+          child: Text(l10n.report),
         ),
       ],
     );
@@ -291,7 +295,7 @@ class BlockedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Blocked accounts')),
+    appBar: AppBar(title: Text(context.l10n.blockedAccounts)),
     body: ListenableBuilder(
       listenable: chat,
       builder: (context, _) {
@@ -310,9 +314,8 @@ class BlockedScreen extends StatelessWidget {
                   Expanded(
                     child: Text(
                       blocked.isEmpty
-                          ? 'You have not blocked anyone.'
-                          : 'Their messages are hidden. This list is kept '
-                                'by your data keys: only you can read it.',
+                          ? context.l10n.nobodyBlocked
+                          : context.l10n.blockedListBody,
                     ),
                   ),
                 ],
@@ -328,7 +331,7 @@ class BlockedScreen extends StatelessWidget {
                     onPressed: chat.canWrite
                         ? () => chat.setBlocked(pubkey, false)
                         : null,
-                    child: const Text('Unblock'),
+                    child: Text(context.l10n.unblock),
                   ),
                 ),
             ],
