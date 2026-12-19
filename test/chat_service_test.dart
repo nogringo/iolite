@@ -52,6 +52,7 @@ Future<_Device> _device(
   required List<NostrSigner> dataKeys,
   DataKeyList? list,
   LocalStore? store,
+  List<RelayUrl>? dataRelays,
 }) async {
   final relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
@@ -118,8 +119,8 @@ Future<_Device> _device(
             for (final key in dataKeys)
               DataKey(pubkey: key.publicKey, scope: kDmScope),
           ],
-          relays: [relay.url],
         ),
+    dataRelays: dataRelays ?? [relay.url],
   );
   await chat.start();
   return _Device(relayManager, queue, chat);
@@ -181,6 +182,7 @@ void main() {
     required List<NostrSigner> dataKeys,
     DataKeyList? list,
     LocalStore? store,
+    List<RelayUrl>? dataRelays,
   }) async {
     final device = await _device(
       relay,
@@ -189,6 +191,7 @@ void main() {
       dataKeys: dataKeys,
       list: list,
       store: store,
+      dataRelays: dataRelays,
     );
     devices.add(device);
     return device;
@@ -430,6 +433,296 @@ void main() {
     final id = conversationIdOf({alice.publicKey, bob.publicKey});
     expect(a.chat.draft(id), 'same time too');
     expect(other.chat.draft(id), 'same time too');
+  });
+
+  group('data relays', () {
+    late MockRelay one, two;
+
+    setUp(() async {
+      one = MockRelay();
+      two = MockRelay();
+      await one.start();
+      await two.start();
+    });
+
+    tearDown(() async {
+      await one.stop();
+      await two.stop();
+    });
+
+    Set<String> idsOn(MockRelay relay) => {
+      for (final event in _dataOf(relay, aliceData.publicKey)) event.id,
+    };
+
+    /// Alice with a message to Bob and a draft, on her data relay.
+    Future<(_Device, Conversation)> withData({LocalStore? store}) async {
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [one.url],
+        store: store,
+      );
+      final conversation = a.chat.conversationWith({bob.publicKey});
+      a.chat.setDraft(conversation.id, 'a draft');
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => idsOn(one).length == 2);
+      return (a, conversation);
+    }
+
+    test('the data goes to them alone', () async {
+      await withData();
+      expect(_dataOf(relay, aliceData.publicKey), isEmpty);
+      expect(one.events.map((event) => event.pubkey).toSet(), {
+        aliceData.publicKey,
+      });
+    });
+
+    test('a new one gets the same events, the old one being gone', () async {
+      final (a, conversation) = await withData();
+      final ids = idsOn(one);
+      await one.stop();
+
+      a.chat.setDataRelays([two.url]);
+      await _until(() => idsOn(two).length == 2);
+      expect(idsOn(two), ids);
+
+      final other = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [two.url],
+      );
+      await _until(
+        () =>
+            contentsOf(other).isNotEmpty &&
+            other.chat.draft(conversation.id) == 'a draft',
+      );
+      expect(contentsOf(other), ['hello']);
+    });
+
+    test('what is written during a change reaches the new one', () async {
+      final (a, _) = await withData();
+      final sent = [
+        for (var i = 0; i < 5; i++) a.chat.send({bob.publicKey}, 'message $i'),
+      ];
+      a.chat.setDataRelays([two.url]);
+      await Future.wait(sent);
+      await _until(() => idsOn(two).length == 7);
+    });
+
+    test('a change made while the app was closed is followed', () async {
+      final store = SqliteLocalStore.inMemory();
+      addTearDown(store.close);
+      await withData(store: store);
+      final ids = idsOn(one);
+      await devices.removeLast().close();
+
+      await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [one.url, two.url],
+        store: store,
+      );
+      await _until(() => idsOn(two).length == 2);
+      expect(idsOn(two), ids);
+    });
+
+    test('a device copies what another one wrote too', () async {
+      await withData();
+      final other = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [one.url],
+      );
+      await _until(() => contentsOf(other).isNotEmpty);
+      await _until(() => other.chat.conversations.isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      other.chat.setDataRelays([two.url]);
+      await _until(() => idsOn(two).length == 2);
+      expect(idsOn(two), idsOn(one));
+    });
+
+    test('without any, the data waits on this device', () async {
+      final store = SqliteLocalStore.inMemory();
+      addTearDown(store.close);
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [],
+        store: store,
+      );
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => _wrapsFor(relay, bob.publicKey).isNotEmpty);
+      await devices.removeLast().close();
+
+      final again = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [],
+        store: store,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      for (final relay in [relay, one, two]) {
+        expect(_dataOf(relay, aliceData.publicKey), isEmpty);
+      }
+      again.chat.setDataRelays([one.url]);
+      await _until(() => idsOn(one).isNotEmpty);
+      expect(idsOn(one), (await store.readAll(Tables.dataEvents)).keys.toSet());
+    });
+
+    test('what was deleted is not copied', () async {
+      final store = SqliteLocalStore.inMemory();
+      addTearDown(store.close);
+      final (a, conversation) = await withData(store: store);
+      final copy = (await a.chat.store.copies()).values.single.values.single;
+      await a.chat.deleteMessage(named(conversation, 'hello'));
+      a.chat.setDataRelays([two.url]);
+      // the draft and the deletion
+      await _until(() => idsOn(two).length == 2);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(idsOn(two), isNot(contains(copy)));
+      expect(await store.read(Tables.dataEvents, copy), isNull);
+    });
+
+    test('what disappears leaves the copy this device keeps', () async {
+      final store = SqliteLocalStore.inMemory();
+      addTearDown(store.close);
+      final (a, conversation) = await withData(store: store);
+      a.chat.setDisappearAfter(conversation.id, 1);
+      await a.chat.send({bob.publicKey}, 'for a second');
+      final copies = await a.chat.store.copies();
+      final copy =
+          copies[named(conversation, 'for a second').id]!.values.single;
+      expect(await store.read(Tables.dataEvents, copy), isNotNull);
+      await _until(() => contentsOf(a).length == 1);
+      await _until(
+        () async => await store.read(Tables.dataEvents, copy) == null,
+      );
+      // before the store, which it still writes to
+      await devices.removeLast().close();
+    });
+
+    test('what was written before the events were kept is written '
+        'again', () async {
+      final store = SqliteLocalStore.inMemory();
+      addTearDown(store.close);
+      final (_, conversation) = await withData(store: store);
+      await devices.removeLast().close();
+      final kept = await store.readAll(Tables.dataEvents);
+      await store.delete(Tables.dataEvents, kept.keys);
+      await store.delete(Tables.privateRelays, ['filled']);
+
+      await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [two.url],
+        store: store,
+      );
+      await _until(() => idsOn(two).length == 2);
+      final other = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [two.url],
+      );
+      await _until(
+        () =>
+            contentsOf(other).isNotEmpty &&
+            other.chat.draft(conversation.id) == 'a draft',
+      );
+    });
+
+    test('the events of a key that left the list stay behind', () async {
+      final second = _factory.createWithNewKeyPair();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData, second],
+        dataRelays: [one.url],
+      );
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => idsOn(one).isNotEmpty);
+      a.chat.updateList(a.chat.list.withoutKey(aliceData.publicKey, kDmScope));
+      a.chat.setDataRelays([two.url]);
+      await _until(() => _dataOf(two, second.publicKey).isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(idsOn(two), isEmpty);
+    });
+
+    test('one that refuses the data key says so until it takes it', () async {
+      final store = SqliteLocalStore.inMemory();
+      addTearDown(store.close);
+      two.rejectEventsWith = 'restricted: not a member';
+      final (a, conversation) = await withData(store: store);
+      a.chat.setDataRelays([one.url, two.url]);
+      await _until(() => a.chat.dataRelayRefusals.isNotEmpty);
+      expect(a.chat.dataRelayRefusals, {two.url: 'restricted: not a member'});
+
+      // it is known at the next launch too
+      await devices.removeLast().close();
+      final again = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [one.url, two.url],
+        store: store,
+      );
+      expect(again.chat.dataRelayRefusals.keys, [two.url]);
+
+      await again.chat.retryDataRelays();
+      await _until(() => again.chat.dataRelayRefusals.isNotEmpty);
+      expect(idsOn(two), isEmpty);
+
+      two.rejectEventsWith = null;
+      await again.chat.retryDataRelays();
+      await _until(() => idsOn(two).length == 2);
+      expect(idsOn(two), idsOn(one));
+      expect(again.chat.draft(conversation.id), 'a draft');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(again.chat.dataRelayRefusals, isEmpty);
+    });
+
+    test('one that takes the data key at last gets what it missed', () async {
+      two.rejectEventsWith = 'blocked: not on the white list';
+      final (a, _) = await withData();
+      a.chat.setDataRelays([one.url, two.url]);
+      await _until(() => a.chat.dataRelayRefusals.isNotEmpty);
+
+      two.rejectEventsWith = null;
+      await a.chat.send({bob.publicKey}, 'again');
+      await _until(
+        () =>
+            two
+                .matchingEvents(
+                  Filter(
+                    kinds: [kDataRecordKind],
+                    authors: [aliceData.publicKey],
+                  ),
+                )
+                .length ==
+            2,
+      );
+    });
+
+    test('one that does not serve the data key says so', () async {
+      two.closeRequestsWith = 'restricted: members only';
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [one.url, two.url],
+      );
+      await _until(() => a.chat.dataRelayRefusals.isNotEmpty);
+      expect(a.chat.dataRelayRefusals, {two.url: 'restricted: members only'});
+
+      two.closeRequestsWith = null;
+      await a.chat.retryDataRelays();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(a.chat.dataRelayRefusals, isEmpty);
+    });
+
+    test('one that does not answer refuses nothing', () async {
+      await two.stop();
+      final (a, _) = await withData();
+      a.chat.setDataRelays([one.url, two.url]);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(a.chat.dataRelayRefusals, isEmpty);
+    });
   });
 
   test('a rotation copies everything under the new key', () async {
@@ -1773,7 +2066,6 @@ void main() {
       dataKeys: [],
       list: DataKeyList(
         keys: [DataKey(pubkey: aliceData.publicKey, scope: kDmScope)],
-        relays: [relay.url],
       ),
     );
     expect(a.chat.canWrite, isFalse);

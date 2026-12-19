@@ -14,6 +14,7 @@ import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
+import 'local_only.dart';
 
 class _Services implements Services {
   @override
@@ -28,19 +29,6 @@ class _Services implements Services {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Opens sockets to this machine only. The fetchers also ask the indexers of
-/// the internet, and a handshake with one of them can outlive the test.
-class _LocalOnly extends HttpOverrides {
-  @override
-  HttpClient createHttpClient(SecurityContext? context) =>
-      super.createHttpClient(context)
-        ..connectionFactory = (uri, _, _) =>
-            uri.host == 'localhost' ||
-                (InternetAddress.tryParse(uri.host)?.isLoopback ?? false)
-            ? Socket.startConnect(uri.host, uri.port)
-            : Future.error(SocketException('${uri.host} is not this machine'));
-}
-
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
@@ -51,7 +39,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     // the relays are on this machine: a widget test refuses every connection
-    HttpOverrides.global = _LocalOnly();
+    HttpOverrides.global = LocalOnly();
     final relay = MockRelay();
     final other = MockRelay();
     await tester.runAsync(relay.start);

@@ -201,6 +201,21 @@ class _HomeScreenState extends State<HomeScreen> {
               action: l10n.addKey,
               onAction: _openKeys,
             ),
+          if (widget.session.relaysProblem != null)
+            _Notice(
+              axis: KeyAxis.data,
+              text: l10n.dataRelaysUnreadNotice,
+              action: l10n.tryAgain,
+              onAction: widget.session.refreshDataRelays,
+            )
+          else if (_chat.dataRelayRefusals.length case final refusing
+              when refusing > 0)
+            _Notice(
+              axis: KeyAxis.data,
+              text: l10n.dataRelaysRefuseNotice(refusing),
+              action: l10n.seeRelays,
+              onAction: _openKeys,
+            ),
           if (conversations.isNotEmpty || _query.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),

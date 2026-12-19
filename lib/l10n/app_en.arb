@@ -107,6 +107,14 @@
       "count": {"type": "int"}
     }
   },
+  "dataRelaysUnreadNotice": "Your data relays could not be read. What you write for yourself stays on this device for now.",
+  "dataRelaysRefuseNotice": "{count, plural, =1{One of your data relays refuses} other{{count} of your data relays refuse}} your data key.",
+  "@dataRelaysRefuseNotice": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "seeRelays": "See relays",
   "readOnlyNotice": "Read only on this device: none of your data keys is reachable here.",
   "addKey": "Add a key",
   "showActions": "show actions",
@@ -450,7 +458,20 @@
     }
   },
   "dataRelays": "Data relays",
-  "dataRelaysBody": "Where your data keys store their encrypted data. They see a pubkey with no visible link to your identity.",
+  "dataRelaysBody": "Where your data keys store their encrypted data. These are the private relays of your identity (NIP-37): other apps use them too.",
+  "dataRelayRefuses": "Refuses your data key: {detail}",
+  "@dataRelayRefuses": {
+    "description": "Under a data relay. The detail is what the relay said, often in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "dataRelaysRefuseHelp": "Allow the npub of your data key on this relay and try again, or take the relay off the list.",
+  "chooseDataRelays": "Choose your data relays",
+  "chooseDataRelaysBody": "They store what you write for yourself, encrypted: the copy of what you sent, your drafts, what you have read.",
+  "chooseDataRelaysAdvice": "A relay of your own is best, or one that gives your data to nobody else. Avoid your message relays: they would see both your identity and your data key.",
+  "chooseRelays": "Choose relays",
+  "identityPublishesDataRelays": "Your identity publishes them, encrypted, as its private relays (NIP-37). Other apps that know this list use them too.",
   "showQrCode": "Show QR code",
   "yourNpub": "Your npub",
   "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the npub.",
@@ -483,7 +504,7 @@
     }
   },
   "relayNotAnswering": "Does not answer",
-  "dataRelaysHelper": "Data already stored stays on the old relays.",
+  "dataRelaysHelper": "Your data is copied to the relays you add. The ones you remove keep what they have.",
   "messageRelaysHelper": "The messages you already have stay in iolite. Nothing is copied from the old relays.",
   "profileRelaysHelper": "Your profile and your lists are copied to the relays you add.",
   "saveRelays": "Save relays",

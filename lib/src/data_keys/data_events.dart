@@ -8,6 +8,9 @@ const kDataRecordKind = 78;
 /// NIP-78: what a data key rewrites, one address each.
 const kDataStateKind = 30078;
 
+String addressOfState(String dataPubkey, String d) =>
+    '$kDataStateKind:$dataPubkey:$d';
+
 /// An event of [key] that only [key] reads: it signs it, and encrypts
 /// [content] to itself.
 Future<Nip01Event> sealData(

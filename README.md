@@ -2,19 +2,20 @@
 
 A NIP-17 client that applies [Separation of Identity and Data](https://jumble.social/notes/naddr1qvzqqqr4gupzpv3tq6c9rl2jx2tx4y6y5c6dj4krmse60a0vmjkea5gam3qjpfljq9v8wumn8ghj7un9d3shjtnrd3skgmmwd9sjumn9wshkuur4vgckkee5wdj8v73nds6xvu3e89hry6ny0ge8vercv5ex6urpvdmxzwphdp4kget5wcmnv7thv93hxen3x4kx2ut3w4mn2ar9qythwumn8ghj7un9d3shjtnswf5k6ctv9ehx2ap0qqg8zuj8t9mnwutewfax24t32dh85svadm3): the identity signs and opens only what involves other people, and data keys keep everything the user writes for themselves.
 
-[docs/data-keys.md](docs/data-keys.md) is the protocol: the event that lists the data keys, what is stored under them, and how each signer type reaches them.
+[docs/data-keys.md](docs/data-keys.md) is the protocol: the event that lists the data keys, the relays that hold their data, what is stored under them, and how each signer type reaches them.
 
 ## What the identity is asked
 
 - One encryption and one signature per recipient of a message, as much again to take it back, and twice as much to edit it.
 - One encryption and one signature per recipient of a reaction, and as much again to take it back.
 - Two decryptions per incoming message, once per device.
-- One encryption and one signature when the data key list or the DM relay list changes.
+- One encryption and one signature when the data key list or the private relay list (NIP-37, kind 10013) changes, and one decryption per device to read the new version.
+- One signature when the DM relay list (kind 10050) changes.
 - One signature when the relay list (kind 10002) changes. What lives on its write relays is copied to the ones it gains as it is, already signed.
 - One signature per report of an account (NIP-56), which is public.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.
 
-The copy of each sent message and reaction, the read markers, the drafts and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78). A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
+The copy of each sent message and reaction, the read markers, the drafts and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
 
 ## Run
 
@@ -30,7 +31,8 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 
 ## Layout
 
-- [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, how it is fetched and published, and the signers of the keys this device can reach.
+- [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, the signers of the keys this device can reach, and how what they sign reaches the private relays.
+- [lib/src/self_list.dart](lib/src/self_list.dart): how a list the identity encrypts to itself is fetched and published, for the data keys and for the private relays ([private_relays.dart](lib/src/private_relays.dart)).
 - [lib/src/chat/](lib/src/chat/): messages, reactions, files and state (read markers, drafts) on top of NIP-59.
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.

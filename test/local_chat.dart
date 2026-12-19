@@ -77,8 +77,8 @@ Future<(ChatService, Future<void> Function())> openChat(MockRelay relay) async {
     store: ChatStore(SqliteLocalStore.inMemory()),
     list: DataKeyList(
       keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],
-      relays: [relay.url],
     ),
+    dataRelays: [relay.url],
   );
   return (
     chat,

@@ -4,7 +4,7 @@ Status: implemented in iolite, except where [Not built yet](#not-built-yet) says
 
 iolite is a NIP-17 client that applies [Separation of Identity and Data](https://jumble.social/notes/naddr1qvzqqqr4gupzpv3tq6c9rl2jx2tx4y6y5c6dj4krmse60a0vmjkea5gam3qjpfljq9v8wumn8ghj7un9d3shjtnrd3skgmmwd9sjumn9wshkuur4vgckkee5wdj8v73nds6xvu3e89hry6ny0ge8vercv5ex6urpvdmxzwphdp4kget5wcmnv7thv93hxen3x4kx2ut3w4mn2ar9qythwumn8ghj7un9d3shjtnswf5k6ctv9ehx2ap0qqg8zuj8t9mnwutewfax24t32dh85svadm3). The identity signs and decrypts only what involves other people. Everything the user writes for themselves lives under data keys.
 
-This document fixes three things: the event that lists the data keys, what iolite stores under them, and how each signer type reaches them.
+This document fixes four things: the event that lists the data keys, the relays that hold their data, what iolite stores under them, and how each signer type reaches them.
 
 ## Who signs what
 
@@ -16,6 +16,7 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Incoming messages (kind 1059 p-tagged to the identity) | identity | The sender chose that key |
 | DM relay list (kind 10050) | identity | Senders read it |
 | Data key list | identity | Only the identity may announce or rotate data keys |
+| Private relay list (kind 10013) | identity | It is the list of the identity, shared with its other apps |
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
 | Profile (kind 0) | identity | Others read it |
 | Upload of the profile picture (Blossom authorization, kind 24242) | identity | The profile names the picture, so a data key that uploaded it would be tied to the identity |
@@ -26,7 +27,7 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for five things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, publishing a list (data keys, DM relays), signing a report, and rewriting its profile.
+The identity is asked for five things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, publishing a list (data keys, private relays, DM relays), signing a report, and rewriting its profile.
 
 ## The data key list
 
@@ -50,15 +51,14 @@ The plaintext is a JSON array of tags, as in the private part of a NIP-51 list:
   ["key", "<data pubkey>", "dm"],
   ["key", "<data pubkey 2>", "dm"],
   ["key", "<old data pubkey>", "dm", "retiring"],
-  ["bunker", "<data pubkey 2>", "<remote signer pubkey>", "wss://relay.one", "wss://relay.two"],
-  ["relay", "wss://data.relay.one"],
-  ["relay", "wss://data.relay.two"]
+  ["bunker", "<data pubkey 2>", "<remote signer pubkey>", "wss://relay.one", "wss://relay.two"]
 ]
 ```
 
 - `key`: a data pubkey, its scope, and an optional status. Without a status, the key is active.
 - `bunker`: how to reach a key held by a NIP-46 bunker, namely the remote signer pubkey and its relays. It never holds a secret.
-- `relay`: where the events of the data keys are published and read. Putting the relays here spares a kind 10050 for the data pubkey and a lookup.
+
+The list does not say where the data is: see [Where the data lives](#where-the-data-lives). A `relay` tag, which an earlier iolite wrote here, is dropped at the next change.
 
 The list never holds an nsec. Any app allowed to decrypt with the identity would otherwise get the raw key.
 
@@ -77,6 +77,34 @@ Every active key of a scope receives a copy of each write. A client reads from a
 - Three keys: the majority settles a divergence.
 
 A `retiring` key is still read but no longer written. It leaves the list once its data has moved.
+
+## Where the data lives
+
+The data keys write and read on the private relays of the identity: the kind 10013 of NIP-37, a replaceable event whose content is a list of `["relay", "<url>"]` tags that the identity encrypts to itself. It is published to the NIP-65 write relays of the identity. There is no relay list per data key, and no fallback to another list. The relays are the same for every data key and every scope, and the other apps of the user that follow NIP-37 use them too.
+
+Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises against it. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
+
+iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the three cases below rely on.
+
+### No list yet
+
+When the relays answer that the identity has no kind 10013, or an empty one, iolite asks the user to choose relays before it opens. It proposes none. The choice costs the identity one encryption and one signature.
+
+When no relay answers, or the identity does not decrypt the list, iolite opens anyway and says so. What the data keys sign waits on the device and goes out once the list is read. iolite does not rewrite a list it could not read.
+
+### The list changes
+
+The change comes from iolite or from another app. iolite reads the list again at each launch, and before it rewrites it. It keeps the tags it does not know, public and private.
+
+A relay that joins the list gets the events this device keeps. They are the same events, with the same ids: no signer is asked, the relays that left are not needed, and two devices that do it write nothing twice. What expired, what was deleted and what belongs to a key that left the data key list is not sent. The copy resumes at the next launch when it was interrupted.
+
+A relay that leaves the list keeps what it has.
+
+### A relay refuses the data key
+
+The list belongs to the identity, so a relay that filters by pubkey may know the identity and not the data key. iolite never falls back to the identity. It shows the relay and its answer, whether it refused an event or a subscription, on the main screen and next to the relay. The user copies the npub of the data key to authorize it there and tries again, or takes the relay off the list. The relay then gets everything it refused. The other relays work meanwhile.
+
+A relay that does not answer refuses nothing: the publish queue tries again.
 
 ## What iolite stores under a data key
 
@@ -231,11 +259,12 @@ When iolite cannot reach an active key on this device, it says which one and how
 1. Log in with the identity.
 2. Fetch and decrypt the list: one identity decryption.
 3. No list, or no `dm` key: the user picks a signer type, iolite creates or selects the key, then publishes the list. One identity encryption and one signature.
-4. From here the data keys work alone.
+4. Fetch and decrypt the private relays: one identity decryption. No list: the user chooses the relays, then iolite publishes them. One identity encryption and one signature.
+5. From here the data keys work alone.
 
 ### Later launches
 
-The decrypted list is cached locally. The identity is asked again only when a newer list event appears.
+Both decrypted lists are cached locally. The identity is asked again only when a newer event of one of them appears.
 
 ### Rotation
 
@@ -264,16 +293,17 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 
 1. **Kind number of the list.** 10444 is a placeholder.
 2. **NIP-07.** The working tree of dostr already passes `current_user` on encryption and decryption, uncommitted. iolite builds against it. To add a data key, the user switches the extension to the data account and iolite reads its pubkey with `getPublicKey`: whether the fork offers a better way to pick the key still has to be read from its spec.
-3. **Default data relays.** Proposal: start from the identity's kind 10050 relays, editable. A relay that filters by pubkey has to accept the data keys.
-4. **Default number of keys.** Proposal: one, with duplication as an opt-in setting.
-5. **Archiving incoming messages.** Once opened, an incoming message could be copied under the data key and deleted from the identity's inbox. A new device would then read the whole history with the data key alone. It costs one identity signature per deletion batch and drops the sender's original seal. Not in the first version unless wanted.
-6. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) and reactions (kind 7) came next.
+3. **Default number of keys.** Proposal: one, with duplication as an opt-in setting.
+4. **Archiving incoming messages.** Once opened, an incoming message could be copied under the data key and deleted from the identity's inbox. A new device would then read the whole history with the data key alone. It costs one identity signature per deletion batch and drops the sender's original seal. Not in the first version unless wanted.
+5. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) and reactions (kind 7) came next.
 
 ## Not built yet
 
 - **Divergence between keys.** Copies under several keys are merged, but two keys that disagree raise no warning and no majority vote.
 - **Expired copies on relays without NIP-40.** A copy that expired stays on a relay that does not support NIP-40. The data keys could delete theirs with a kind 5, as they do when a message is taken back. Nothing does yet.
-- **Data written in gift wraps.** iolite first kept everything in gift wraps p-tagged to the data key. It no longer reads them. A device that already opened them still has their data, and a rotation from that device writes all of it under the new key, then has relays erase the wraps with the old key's request to vanish.
+- **Data written in gift wraps.** iolite first kept everything in gift wraps p-tagged to the data key. It no longer reads them. A device that already opened them still has their data, and writes all of it again as NIP-78 events the first time it knows the private relays. The old wraps stay on their relays, and a rotation asks only the current ones to forget the old key.
+- **Relays that left the list.** Nothing erases the data there. A relay that joins gets what this device holds: what only the relays that left have, and no device read, is not copied.
+- **A change made while iolite is open.** When another app changes the private relays, iolite follows at its next launch.
 - **Reactions, past the first version.** The user picks among six emojis, or one that someone else already gave. A NIP-30 custom emoji shows as its shortcode: loading its image would tell a server who reads. In a group, nothing says who gave a reaction, only how many did. A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
 - **Replies, past the first version.** A tap on the quote does not go to the message it shows. The message being answered is kept by the screen, not with the draft: it does not follow the user to another device, and it is forgotten when the conversation is closed. An edit leaves the answers to the old text without their quote: NIP-17 has no event that ties the new id to the old one.
 - **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A client that does not read the wrapped kind 5 keeps the message.

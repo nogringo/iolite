@@ -43,13 +43,11 @@ class DataKey {
 class DataKeyList {
   final List<DataKey> keys;
   final Map<String, BunkerPointer> bunkers;
-  final List<String> relays;
   final List<List<String>> unknownTags;
 
   const DataKeyList({
     this.keys = const [],
     this.bunkers = const {},
-    this.relays = const [],
     this.unknownTags = const [],
   });
 
@@ -60,7 +58,6 @@ class DataKeyList {
     }
     final keys = <DataKey>[];
     final bunkers = <String, BunkerPointer>{};
-    final relays = <String>[];
     final unknown = <List<String>>[];
     for (final raw in decoded) {
       if (raw is! List || raw.any((value) => value is! String)) continue;
@@ -81,18 +78,14 @@ class DataKeyList {
             remotePubkey: remote,
             relays: bunkerRelays,
           );
-        case ['relay', final url]:
-          relays.add(url);
+        // where iolite kept the data before it used the private relays
+        case ['relay', _]:
+          break;
         default:
           unknown.add(tag);
       }
     }
-    return DataKeyList(
-      keys: keys,
-      bunkers: bunkers,
-      relays: relays,
-      unknownTags: unknown,
-    );
+    return DataKeyList(keys: keys, bunkers: bunkers, unknownTags: unknown);
   }
 
   List<List<String>> toTags() => [
@@ -101,7 +94,6 @@ class DataKeyList {
     for (final MapEntry(key: pubkey, value: bunker) in bunkers.entries)
       if (keys.any((key) => key.pubkey == pubkey))
         ['bunker', pubkey, bunker.remotePubkey, ...bunker.relays],
-    for (final url in relays) ['relay', url],
     ...unknownTags,
   ];
 
@@ -126,7 +118,6 @@ class DataKeyList {
       key,
     ],
     bunkers: {...bunkers, key.pubkey: ?bunker},
-    relays: relays,
     unknownTags: unknownTags,
   );
 
@@ -142,17 +133,9 @@ class DataKeyList {
           if (remaining.any((key) => key.pubkey == entry.key))
             entry.key: entry.value,
       },
-      relays: relays,
       unknownTags: unknownTags,
     );
   }
-
-  DataKeyList withRelays(List<String> relays) => DataKeyList(
-    keys: keys,
-    bunkers: bunkers,
-    relays: relays,
-    unknownTags: unknownTags,
-  );
 
   static final _hex64 = RegExp(r'^[0-9a-f]{64}$');
 

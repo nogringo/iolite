@@ -9,30 +9,33 @@ final _b = 'b' * 64;
 final _remote = 'c' * 64;
 
 void main() {
-  test('reads keys, bunkers and relays', () {
+  test('reads keys and bunkers', () {
     final list = DataKeyList.fromJsonString(
       jsonEncode([
         ['key', _a, 'dm'],
         ['key', _b, 'dm', 'retiring'],
         ['bunker', _b, _remote, 'wss://one', 'wss://two'],
-        ['relay', 'wss://data'],
       ]),
     );
     expect(list.activeKeysOf('dm').map((k) => k.pubkey), [_a]);
     expect(list.trustedPubkeysOf('dm'), {_a, _b});
     expect(list.bunkers[_b]!.remotePubkey, _remote);
     expect(list.bunkers[_b]!.relays, ['wss://one', 'wss://two']);
-    expect(list.relays, ['wss://data']);
   });
 
   test('keeps what it does not know when rewritten', () {
     final tags = [
       ['key', _a, 'dm'],
       ['key', _b, 'mail', 'frozen'],
-      ['relay', 'wss://data'],
       ['future', 'x', 'y'],
     ];
-    final list = DataKeyList.fromJsonString(jsonEncode(tags));
+    final list = DataKeyList.fromJsonString(
+      jsonEncode([
+        ...tags,
+        // iolite wrote these before it used the private relays
+        ['relay', 'wss://data'],
+      ]),
+    );
     expect(list.toTags(), tags);
     expect(list.keysOf('dm').single.pubkey, _a);
     expect(list.trustedPubkeysOf('mail'), isEmpty);

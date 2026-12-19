@@ -1,0 +1,361 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_blossom/dostr_blossom.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:dostr_publish_queue/dostr_publish_queue.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/data_keys/data_events.dart';
+import 'package:iolite/src/private_relays.dart';
+import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/relay_list_editor.dart';
+import 'package:iolite/src/services.dart';
+import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/local_store.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
+
+import 'fake_blossom.dart';
+import 'local_chat.dart';
+import 'local_only.dart';
+
+const _factory = Bip340SignerFactory();
+
+class _Services implements Services {
+  @override
+  final RelayManager relayManager = RelayManager(
+    nostrTransportFactory: webSocketTransportFactory(),
+  );
+  @override
+  late final RelayReqs reqs = RelayReqs(
+    relayManager: relayManager,
+    eventVerifier: Bip340EventVerifier(),
+  );
+  @override
+  late final Nip65Fetcher nip65;
+  @override
+  late final DmRelaysFetcher dmRelays = DmRelaysFetcher(
+    reqs: reqs,
+    nip65Fetcher: nip65,
+  );
+  @override
+  late final BlossomServersFetcher blossomServers = BlossomServersFetcher(
+    reqs: reqs,
+    nip65Fetcher: nip65,
+  );
+  @override
+  final Blossom blossom = Blossom(httpClient: FakeBlossom(const []).client);
+  @override
+  final Profiles profiles = Profiles(NoProfile());
+  @override
+  final secureStorage = const FlutterSecureStorage();
+  @override
+  late final codec = SignerCodec(
+    relayReqs: reqs,
+    relayPublishes: RelayPublishes(relayManager: relayManager),
+    signerFactory: _factory,
+    bunkerAuthCallback: (_) {},
+  );
+  @override
+  final GiftWrap giftWrap = GiftWrap(
+    signer: () => null,
+    eventVerifier: Bip340EventVerifier(),
+    signerFactory: _factory,
+  );
+  @override
+  late final PublishQueue queue = PublishQueue.withDostr(
+    relayManager,
+    store: MemoryPublishQueueStore(),
+    relayListFn: fetcherUrlListFn(
+      nip65: nip65,
+      dmRelays: dmRelays,
+      blossomServers: blossomServers,
+    ),
+  )..start();
+
+  _Services(RelayUrl relay) {
+    nip65 = Nip65Fetcher(reqs: reqs, relays: [relay]);
+  }
+
+  /// The relay manager stays: a chat that is still starting asks it for relays.
+  Future<void> close() => queue.dispose();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Closed by the test, after the sessions that share it.
+class _Kept implements LocalStore {
+  final SqliteLocalStore store = SqliteLocalStore.inMemory();
+
+  @override
+  Future<String?> read(String table, String key) => store.read(table, key);
+
+  @override
+  Future<Map<String, String>> readAll(String table) => store.readAll(table);
+
+  @override
+  Future<void> write(String table, Map<String, String> records) =>
+      store.write(table, records);
+
+  @override
+  Future<void> delete(String table, Iterable<String> keys) =>
+      store.delete(table, keys);
+
+  @override
+  Future<void> deleteByPrefix(String table, String keyPrefix) =>
+      store.deleteByPrefix(table, keyPrefix);
+
+  @override
+  Future<void> close() async {}
+}
+
+Future<void> _until(FutureOr<bool> Function() condition) async {
+  final waited = Stopwatch()..start();
+  while (!await condition()) {
+    if (waited.elapsed > const Duration(seconds: 20)) {
+      fail('condition not met after 20 seconds');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  late MockRelay relay, data, other;
+  late NostrSigner alice, aliceData;
+  late _Kept store;
+  final opened = <(Session, _Services)>[];
+
+  Future<Session> open() async {
+    final services = _Services(relay.url);
+    final session = Session(
+      services,
+      _factory.create((alice as Bip340Signer).privateKey!),
+      openStore: (_) async => store,
+    );
+    opened.add((session, services));
+    await session.open();
+    return session;
+  }
+
+  Future<void> closeLast() async {
+    final (session, services) = opened.removeLast();
+    await session.close();
+    await services.close();
+  }
+
+  /// A kind 10013 of Alice, as another client writes it.
+  Future<Nip01Event> privateRelays(
+    List<List<String>> private, {
+    List<List<String>> public = const [],
+    int? createdAt,
+  }) async => alice.sign(
+    Nip01Event(
+      pubkey: alice.publicKey,
+      kind: kPrivateRelaysKind,
+      tags: public,
+      content: await alice.encryptNip44(
+        plaintext: jsonEncode(private),
+        recipientPubkey: alice.publicKey,
+      ),
+      createdAt: createdAt,
+    ),
+  );
+
+  Nip01Event? published() => relay
+      .matchingEvents(
+        Filter(kinds: [kPrivateRelaysKind], authors: [alice.publicKey]),
+      )
+      .firstOrNull;
+
+  Future<Object?> contentOf(Nip01Event event) async => jsonDecode(
+    await alice.decryptNip44(
+      ciphertext: event.content,
+      senderPubkey: alice.publicKey,
+    ),
+  );
+
+  List<Nip01Event> dataOn(MockRelay relay) => relay.matchingEvents(
+    Filter(
+      kinds: [kDataRecordKind, kDataStateKind],
+      authors: [aliceData.publicKey],
+    ),
+  );
+
+  setUp(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    HttpOverrides.global = LocalOnly();
+    FlutterSecureStorage.setMockInitialValues({});
+    store = _Kept();
+    alice = _factory.createWithNewKeyPair();
+    aliceData = _factory.createWithNewKeyPair();
+    relay = MockRelay();
+    data = MockRelay();
+    other = MockRelay();
+    await relay.start(
+      events: [
+        for (final (kind, name) in [(10002, 'r'), (10050, 'relay')])
+          await alice.sign(
+            Nip01Event(
+              pubkey: alice.publicKey,
+              kind: kind,
+              tags: [
+                [name, relay.url],
+              ],
+              content: '',
+            ),
+          ),
+      ],
+    );
+    await data.start();
+    await other.start();
+  });
+
+  tearDown(() async {
+    while (opened.isNotEmpty) {
+      await closeLast();
+    }
+    await store.store.close();
+    for (final relay in [relay, data, other]) {
+      await relay.stop();
+    }
+  });
+
+  test('an identity without private relays is asked for them, and they '
+      'are published', () async {
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.needsDataRelays);
+    session.chat!.setDraft('any', 'a draft');
+
+    await session.setDataRelays([data.url]);
+    expect(session.status, SessionStatus.ready);
+    await _until(() => published() != null);
+    expect(published()!.tags, isEmpty);
+    expect(await contentOf(published()!), [
+      ['relay', data.url],
+    ]);
+    await _until(() => dataOn(data).isNotEmpty);
+    expect(dataOn(relay), isEmpty);
+  });
+
+  test('the private relays another client published are used', () async {
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ]),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.ready);
+    expect(session.chat!.dataRelays, [data.url]);
+  });
+
+  test('a list another client changed moves the data', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ], createdAt: now - 10),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.ready);
+    session.chat!.setDraft('any', 'a draft');
+    await _until(() => dataOn(data).isNotEmpty);
+    await closeLast();
+
+    relay.publish(
+      await privateRelays([
+        ['relay', other.url],
+      ], createdAt: now),
+    );
+    final again = await open();
+    await _until(() => dataOn(other).isNotEmpty);
+    expect(dataOn(other).single.id, dataOn(data).single.id);
+    expect(again.chat!.dataRelays, [other.url]);
+  });
+
+  test('a change keeps what the list says besides', () async {
+    relay.publish(
+      await privateRelays(
+        [
+          ['relay', data.url],
+          ['future', 'x'],
+        ],
+        public: [
+          ['client', 'other'],
+        ],
+        createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 - 10,
+      ),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.ready);
+    final before = published()!.id;
+    await session.setDataRelays([data.url, other.url]);
+    await _until(() => published()!.id != before);
+    expect(published()!.tags, [
+      ['client', 'other'],
+    ]);
+    expect(await contentOf(published()!), [
+      ['relay', data.url],
+      ['relay', other.url],
+      ['future', 'x'],
+    ]);
+  });
+
+  test('a change made meanwhile by another client is kept', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ], createdAt: now - 10),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.ready);
+
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+        ['future', 'x'],
+      ], createdAt: now - 5),
+    );
+    final before = published()!.id;
+    await session.setDataRelays([other.url]);
+    await _until(() => published()!.id != before);
+    expect(await contentOf(published()!), [
+      ['relay', other.url],
+      ['future', 'x'],
+    ]);
+  });
+
+  test('a list that was not read is not rewritten, and the app '
+      'opens', () async {
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.needsDataRelays);
+    await closeLast();
+
+    await relay.stop();
+    final again = await open();
+    await _until(() => again.relaysProblem != null);
+    expect(again.status, SessionStatus.ready);
+    await expectLater(
+      again.setDataRelays([data.url]),
+      throwsA(isA<RelayListNotReadException>()),
+    );
+  });
+}

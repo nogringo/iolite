@@ -14,14 +14,15 @@ import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'config.dart';
 import 'data_keys/data_key_list.dart';
-import 'data_keys/data_key_list_repository.dart';
 import 'data_keys/data_signers.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
 import 'platform.dart';
+import 'private_relays.dart';
 import 'profile_editor.dart';
 import 'profiles.dart';
 import 'relay_list_editor.dart';
+import 'self_list.dart';
 import 'signers/saved_identities.dart';
 import 'signers/signer_codec.dart';
 import 'storage/local_decryption_cache.dart';
@@ -265,6 +266,9 @@ enum SessionStatus {
   /// The identity has no data key of the `dm` scope yet.
   needsDataKey,
 
+  /// The identity has a data key, and no private relays to keep its data.
+  needsDataRelays,
+
   /// No relay answered, or the identity did not decrypt its list.
   unknown,
   ready,
@@ -281,26 +285,39 @@ class Session extends ChangeNotifier {
   SessionStatus status = SessionStatus.loading;
 
   /// Why the status is [SessionStatus.unknown].
-  DataKeyListUnknown? problem;
+  SelfListUnknown<DataKeyList>? problem;
+
+  /// Why the private relays of the identity are not known, null when they are
+  /// or while they are looked up. What the data keys sign waits on this
+  /// device.
+  SelfListUnknown<PrivateRelays>? relaysProblem;
 
   LocalStore? _store;
 
   /// [account] with what it decrypted kept on this device.
   NostrSigner? identity;
   DataSigners? dataSigners;
-  DataKeyListRepository? _lists;
+  SelfList<DataKeyList>? _lists;
+  SelfList<PrivateRelays>? _privateRelaysList;
   ChatService? chat;
   ProfileEditor? profile;
   RelayListEditor? relayList;
   DataKeyList _list = const DataKeyList();
+
+  /// The private relays of the identity (NIP-37), null until they are known.
+  PrivateRelays? _privateRelays;
   bool _closed = false;
 
-  Session(this.services, this.account) : pubkey = account.publicKey;
+  /// Opens the local database of the identity.
+  final Future<LocalStore> Function(String name) openStore;
+
+  Session(this.services, this.account, {this.openStore = openLocalStore})
+    : pubkey = account.publicKey;
 
   DataKeyList get list => _list;
 
   Future<void> open() async {
-    final store = _store = await openLocalStore('iolite_$pubkey');
+    final store = _store = await openStore('iolite_$pubkey');
     final cache = LocalDecryptionCache(store);
     final identity = this.identity = CachedNostrSigner(account, cache: cache);
     final metadata = MetadataFetcher(
@@ -323,12 +340,31 @@ class Session extends ChangeNotifier {
       cache: cache,
     );
     await signers.restore();
-    final lists = _lists = DataKeyListRepository(
+    final lists = _lists = SelfList(
       store: store,
+      table: Tables.dataKeyList,
       identity: identity,
       queue: services.queue,
-      reqs: services.reqs,
-      nip65Fetcher: services.nip65,
+      fetcher: SelfList.fetcherOf(
+        kDataKeyListKind,
+        reqs: services.reqs,
+        nip65Fetcher: services.nip65,
+      ),
+      parse: DataKeyList.fromJsonString,
+      write: (list) => list.toJsonString(),
+    );
+    final privateRelays = _privateRelaysList = SelfList(
+      store: store,
+      table: Tables.privateRelays,
+      identity: identity,
+      queue: services.queue,
+      fetcher: SelfList.fetcherOf(
+        kPrivateRelaysKind,
+        reqs: services.reqs,
+        nip65Fetcher: services.nip65,
+      ),
+      parse: PrivateRelays.fromJsonString,
+      write: (list) => list.toJsonString(),
     );
     relayList = RelayListEditor(
       identity: identity,
@@ -343,15 +379,17 @@ class Session extends ChangeNotifier {
         services.dmRelays,
         services.blossomServers,
         lists.fetcher,
+        privateRelays.fetcher,
       ],
     );
 
+    _privateRelays = await privateRelays.cached();
     final cached = await lists.cached();
     if (cached != null) await _apply(cached);
     unawaited(refresh());
   }
 
-  /// Reads the list again from the relays.
+  /// Reads the data keys and the private relays again from the relays.
   Future<void> refresh() async {
     final lists = _lists;
     if (lists == null || _closed) return;
@@ -359,14 +397,63 @@ class Session extends ChangeNotifier {
     final state = await lists.refresh();
     if (_closed) return;
     switch (state) {
-      case DataKeyListFound(:final list):
+      case SelfListFound(:final list):
         await _apply(list);
-      case DataKeyListMissing():
+      case SelfListMissing():
         _set(SessionStatus.needsDataKey);
-      case DataKeyListUnknown():
+      case SelfListUnknown():
         _set(SessionStatus.unknown, problem: state);
     }
+    // after the list, for a signer that asks the user
+    await refreshDataRelays();
   }
+
+  Future<void> refreshDataRelays() async {
+    final state = await _privateRelaysList!.refresh();
+    if (_closed) return;
+    relaysProblem = null;
+    switch (state) {
+      case SelfListFound(:final list):
+        _privateRelays = list;
+      case SelfListMissing():
+        _privateRelays = const PrivateRelays([]);
+      case SelfListUnknown():
+        relaysProblem = state;
+    }
+    _useDataRelays();
+  }
+
+  /// Announces [relays] as the private relays of the identity, and moves the
+  /// data there. One identity encryption and one signature.
+  ///
+  /// Throws a [RelayListNotReadException] when what the list says is unknown:
+  /// rewriting it then would erase it.
+  Future<void> setDataRelays(List<RelayUrl> relays) async {
+    await refreshDataRelays();
+    final current = _privateRelays;
+    if (current == null) {
+      throw RelayListNotReadException(relaysProblem?.detail ?? '');
+    }
+    final next = current.withRelays(relays);
+    await _privateRelaysList!.publish(next);
+    _privateRelays = next;
+    _useDataRelays();
+  }
+
+  void _useDataRelays() {
+    final current = chat;
+    if (current == null || _closed) return;
+    current.setDataRelays(_privateRelays?.relays ?? const []);
+    _set(_statusWithKeys);
+  }
+
+  /// The status once the identity has a data key. Nothing waits for private
+  /// relays that could not be read.
+  SessionStatus get _statusWithKeys => switch (_privateRelays) {
+    PrivateRelays(relays: []) => SessionStatus.needsDataRelays,
+    null when relaysProblem == null => SessionStatus.loading,
+    _ => SessionStatus.ready,
+  };
 
   Future<void> _apply(DataKeyList list) async {
     _list = list;
@@ -389,22 +476,23 @@ class Session extends ChangeNotifier {
         blossomServers: services.blossomServers,
         store: ChatStore(_store!),
         list: list,
+        dataRelays: _privateRelays?.relays ?? const [],
       );
       unawaited(started.start());
     }
-    _set(SessionStatus.ready);
+    _set(_statusWithKeys);
   }
 
   /// Announces a new active `dm` key in the list and keeps its signer here.
   /// One identity encryption and one signature.
   Future<void> addDataKey(NostrSigner signer, {BunkerPointer? bunker}) async {
     await dataSigners!.add(signer);
-    var list = _list.withKey(
-      DataKey(pubkey: signer.publicKey, scope: kDmScope),
-      bunker: bunker,
+    await _publish(
+      _list.withKey(
+        DataKey(pubkey: signer.publicKey, scope: kDmScope),
+        bunker: bunker,
+      ),
     );
-    if (list.relays.isEmpty) list = list.withRelays(await _defaultDataRelays());
-    await _publish(list);
   }
 
   /// Keeps the signer of a key the list already names, without touching the
@@ -416,9 +504,6 @@ class Session extends ChangeNotifier {
     await dataSigners!.add(signer);
     await _apply(_list);
   }
-
-  Future<void> setDataRelays(List<String> relays) =>
-      _publish(_list.withRelays(relays));
 
   /// Moves the data of [oldPubkey] to [newSigner], then has the old key ask
   /// the data relays to forget it (NIP-62).
@@ -448,21 +533,24 @@ class Session extends ChangeNotifier {
     final service = chat!;
     await service.copyTo(dataSigners!.signerOf(newSigner.publicKey)!);
 
-    final vanish = await oldSigner.sign(
-      Nip01Event(
-        pubkey: oldPubkey,
-        kind: 62,
-        tags: [
-          for (final relay in service.dataRelays) ['relay', relay],
-        ],
-        content: '',
-      ),
-    );
-    await services.queue.publish(
-      vanish,
-      relaySet: UrlSet.explicit(service.dataRelays),
-      account: pubkey,
-    );
+    final relays = service.dataRelays;
+    if (relays.isNotEmpty) {
+      final vanish = await oldSigner.sign(
+        Nip01Event(
+          pubkey: oldPubkey,
+          kind: 62,
+          tags: [
+            for (final relay in relays) ['relay', relay],
+          ],
+          content: '',
+        ),
+      );
+      await services.queue.publish(
+        vanish,
+        relaySet: UrlSet.explicit(relays),
+        account: pubkey,
+      );
+    }
     await _publish(_list.withoutKey(oldPubkey, kDmScope));
     await dataSigners!.remove(oldPubkey);
   }
@@ -472,15 +560,7 @@ class Session extends ChangeNotifier {
     await _apply(list);
   }
 
-  Future<List<String>> _defaultDataRelays() async {
-    final lookup = await services.dmRelays.lookup(pubkey);
-    final List<String> relays = lookup is EventFound
-        ? dmRelaysOf(lookup.event)
-        : const [];
-    return relays.isEmpty ? fallbackRelays : relays;
-  }
-
-  void _set(SessionStatus next, {DataKeyListUnknown? problem}) {
+  void _set(SessionStatus next, {SelfListUnknown<DataKeyList>? problem}) {
     if (_closed) return;
     status = next;
     this.problem = problem;

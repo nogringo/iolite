@@ -3,8 +3,10 @@ import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/config.dart';
-import 'src/data_keys/data_key_list_repository.dart';
+import 'src/data_keys/data_key_list.dart';
+import 'src/self_list.dart';
 import 'src/services.dart';
+import 'src/ui/data_relays_screen.dart';
 import 'src/ui/home_screen.dart';
 import 'src/ui/identity_menu.dart';
 import 'src/ui/l10n.dart';
@@ -73,6 +75,7 @@ class _Root extends StatelessWidget {
             onRetry: session.refresh,
           ),
           SessionStatus.needsDataKey => SetupScreen(session: session),
+          SessionStatus.needsDataRelays => DataRelaysScreen(session: session),
           SessionStatus.ready => HomeScreen(session: session),
         },
       );
@@ -80,15 +83,17 @@ class _Root extends StatelessWidget {
   );
 }
 
-String _problemText(AppLocalizations l10n, DataKeyListUnknown? unknown) =>
-    switch (unknown) {
-      null => '',
-      DataKeyListUnknown(:final problem, :final detail) => switch (problem) {
-        DataKeyListProblem.relaysNotRead => l10n.relaysNotRead(detail),
-        DataKeyListProblem.notDecrypted => l10n.listNotDecrypted(detail),
-        DataKeyListProblem.malformed => l10n.listMalformed(detail),
-      },
-    };
+String _problemText(
+  AppLocalizations l10n,
+  SelfListUnknown<DataKeyList>? unknown,
+) => switch (unknown) {
+  null => '',
+  SelfListUnknown(:final problem, :final detail) => switch (problem) {
+    SelfListProblem.relaysNotRead => l10n.relaysNotRead(detail),
+    SelfListProblem.notDecrypted => l10n.listNotDecrypted(detail),
+    SelfListProblem.malformed => l10n.listMalformed(detail),
+  },
+};
 
 class _Message extends StatelessWidget {
   final Session session;

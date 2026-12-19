@@ -23,7 +23,9 @@ abstract final class Tables {
   static const reactions = 'reactions';
   static const wraps = 'wraps';
   static const state = 'state';
+  static const dataEvents = 'data_events';
   static const dataKeyList = 'data_key_list';
+  static const privateRelays = 'private_relays';
   static const decryptions = 'decryptions';
   static const publishQueue = 'publish_queue';
 
@@ -35,7 +37,9 @@ abstract final class Tables {
     reactions,
     wraps,
     state,
+    dataEvents,
     dataKeyList,
+    privateRelays,
     decryptions,
     publishQueue,
   ];

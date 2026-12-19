@@ -15,6 +15,7 @@ import '../blossom_uploads.dart';
 import '../config.dart';
 import '../data_keys/data_events.dart';
 import '../data_keys/data_key_list.dart';
+import '../data_keys/data_outbox.dart';
 import '../data_keys/data_signers.dart';
 import 'chat_store.dart';
 import 'file_cipher.dart';
@@ -47,6 +48,12 @@ class ChatFileException implements Exception {
       'ChatFileException: ${problem.name}${details == null ? '' : ', $details'}';
 }
 
+/// A rumor wrapped for each of its recipients, and copied under each data key.
+typedef _Wrapped = ({
+  List<(String recipient, Nip01Event wrap)> wraps,
+  List<Nip01Event> copies,
+});
+
 /// NIP-17 messages of one identity, with everything the user writes for
 /// themselves kept under the data keys of the `dm` scope.
 class ChatService extends ChangeNotifier {
@@ -63,7 +70,23 @@ class ChatService extends ChangeNotifier {
   final List<String> defaultFileServers;
   final ChatStore store;
 
+  /// Where the data keys keep what they sign: the private relays of the
+  /// identity (NIP-37).
+  late final outbox = DataOutbox(
+    store: store.store,
+    queue: queue,
+    account: me,
+    keys: () => list.trustedPubkeysOf(kDmScope),
+    onChanged: _changed,
+    onTaken: _subscribe,
+  );
+
   DataKeyList list;
+  var _started = false;
+  Future<void> _filling = Future.value();
+
+  /// What a relay said when it ended the subscription of a data key.
+  final _unread = <RelayUrl, String>{};
   List<RelayUrl> _identityRelays = [];
   var _dmRelaysAt = 0;
 
@@ -99,7 +122,7 @@ class ChatService extends ChangeNotifier {
   var _filesInMemory = 0;
   static const _maxFilesInMemory = 64 * 1024 * 1024;
 
-  final _subscriptions = <StreamSubscription<RelayReqEvent>>[];
+  final _subscriptions = <StreamSubscription<Object?>>[];
   Timer? _stateTimer;
   Timer? _deletionTimer;
   Timer? _expiryTimer;
@@ -118,7 +141,10 @@ class ChatService extends ChangeNotifier {
     this.defaultFileServers = defaultBlossomServers,
     required this.store,
     required this.list,
-  });
+    List<RelayUrl> dataRelays = const [],
+  }) {
+    outbox.relays = dataRelays;
+  }
 
   String get me => identity.publicKey;
 
@@ -127,10 +153,15 @@ class ChatService extends ChangeNotifier {
 
   List<RelayUrl> get identityRelays => _identityRelays;
 
-  List<RelayUrl> get dataRelays {
-    final listed = list.relays.map(RelayUrl.tryParse).nonNulls.toList();
-    return listed.isEmpty ? _identityRelays : listed;
-  }
+  /// The private relays of the identity. Empty while they are not known: what
+  /// the data keys sign then waits on this device.
+  List<RelayUrl> get dataRelays => outbox.relays;
+
+  /// What each data relay that refuses a data key said.
+  Map<RelayUrl, String> get dataRelayRefusals => {
+    for (final relay in dataRelays)
+      relay: ?(outbox.refusalOf(relay) ?? _unread[relay]),
+  };
 
   /// The active `dm` keys this device can sign with.
   List<NostrSigner> get writableKeys => [
@@ -279,6 +310,7 @@ class ChatService extends ChangeNotifier {
   }
 
   Future<void> start() async {
+    await outbox.open();
     _knownEvents.addAll(await store.knownEvents());
     _state.addAll(await store.state());
     _copies.addAll(await store.copies());
@@ -301,7 +333,7 @@ class ChatService extends ChangeNotifier {
     if (gone.isNotEmpty) {
       final reactions = <String>[];
       for (final message in gone) {
-        _copies.remove(message.id);
+        _forgetCopies(message.id);
         reactions.addAll(_forgetReactionsTo(message.id));
       }
       await store.deleteMessages(gone.map((message) => message.id));
@@ -309,6 +341,8 @@ class ChatService extends ChangeNotifier {
       unawaited(_deleteFiles(gone));
     }
     _scheduleExpiry();
+    _started = true;
+    unawaited(_fillDataRelays());
     _changed();
 
     final lookup = await dmRelaysFetcher.lookup(me);
@@ -356,6 +390,41 @@ class ChatService extends ChangeNotifier {
     _changed();
   }
 
+  /// Keeps the data on [relays] from now on, and copies there what this
+  /// device has of it.
+  void setDataRelays(List<RelayUrl> relays) {
+    if (listEquals(relays, dataRelays)) return;
+    outbox.relays = relays;
+    _changed();
+    if (!_started) return;
+    _subscribe();
+    unawaited(_fillDataRelays());
+    unawaited(_flushDeletions());
+  }
+
+  // one at a time, or two would write the same copies
+  Future<void> _fillDataRelays() => _filling = _filling.then((_) async {
+    var isWhole = true;
+    if (!outbox.wasFilled) {
+      // what iolite wrote before it kept the events of the data keys
+      try {
+        for (final key in writableKeys) {
+          await copyTo(key);
+        }
+      } on SignerRequestException {
+        // the signer may accept it at the next launch
+        isWhole = false;
+      }
+    }
+    await outbox.fill(isWhole: isWhole);
+  });
+
+  /// Asks again the data relays that refused a data key.
+  Future<void> retryDataRelays() async {
+    _subscribe();
+    await outbox.retry();
+  }
+
   void updateList(DataKeyList list) {
     this.list = list;
     _subscribe();
@@ -367,6 +436,7 @@ class ChatService extends ChangeNotifier {
       subscription.cancel();
     }
     _subscriptions.clear();
+    _unread.clear();
     if (_disposed) return;
 
     if (_identityRelays.isNotEmpty) {
@@ -377,13 +447,12 @@ class ChatService extends ChangeNotifier {
         open: _openForIdentity,
       );
     }
-    final relays = dataRelays;
-    if (relays.isEmpty) return;
+    if (dataRelays.isEmpty) return;
     for (final pubkey in list.trustedPubkeysOf(kDmScope)) {
       final signer = dataSigners.signerOf(pubkey);
       if (signer == null) continue;
-      _listen(
-        relays: relays,
+      final req = _listen(
+        relays: dataRelays,
         filter: Filter(
           kinds: [kDataRecordKind, kDataStateKind],
           authors: [pubkey],
@@ -391,10 +460,19 @@ class ChatService extends ChangeNotifier {
         auth: AuthPolicy.allow(signer),
         open: (event) => _openForDataKey(event, signer),
       );
+      _subscriptions.add(req.outcomesStream.listen(_onDataOutcomes));
     }
   }
 
-  void _listen({
+  void _onDataOutcomes(Map<RelayUrl, RelayRequestOutcome> outcomes) {
+    for (final MapEntry(key: relay, value: outcome) in outcomes.entries) {
+      if (outcome.status != RelayRequestStatus.closed) continue;
+      _unread[relay] = outcome.message ?? '';
+      _changed();
+    }
+  }
+
+  RelayReq _listen({
     required List<RelayUrl> relays,
     required Filter filter,
     required AuthPolicy auth,
@@ -428,6 +506,7 @@ class ChatService extends ChangeNotifier {
         await store.markKnown(event.id);
       }),
     );
+    return req;
   }
 
   /// A message someone sent to the identity. NIP-17: the rumor must have the
@@ -456,6 +535,7 @@ class ChatService extends ChangeNotifier {
         kDataStateKind,
         {'name': final String name, 'content': final String content},
       ):
+        await outbox.keep(event);
         await _mergeState(
           name,
           content,
@@ -470,6 +550,8 @@ class ChatService extends ChangeNotifier {
           final int seconds => seconds,
           _ => null,
         };
+        if (_isPast(expiresAt)) return;
+        await outbox.keep(event);
         final copies = {signer.publicKey: event.id};
         switch (rumor.kind) {
           case kChatMessageKind || kFileMessageKind:
@@ -528,6 +610,12 @@ class ChatService extends ChangeNotifier {
     await store.putCopies(id, known);
   }
 
+  /// What disappears leaves this device as its data keys signed it too.
+  void _forgetCopies(String id) {
+    final copies = _copies.remove(id);
+    if (copies != null) unawaited(outbox.forget(copies.values.toList()));
+  }
+
   /// A reaction lives as long as its message: it is kept without a time of
   /// its own, also when it comes before the message it names.
   Future<void> _keepReaction(
@@ -559,7 +647,7 @@ class ChatService extends ChangeNotifier {
     final reactions = _reactionsTo.remove(id) ?? const <Reaction>[];
     for (final reaction in reactions) {
       _reactions.remove(reaction.id);
-      _copies.remove(reaction.id);
+      _forgetCopies(reaction.id);
     }
     return [for (final reaction in reactions) reaction.id];
   }
@@ -611,7 +699,7 @@ class ChatService extends ChangeNotifier {
     for (final message in messages) {
       _expiring.remove(message.id);
       _messages.remove(message.id);
-      _copies.remove(message.id);
+      _forgetCopies(message.id);
       _conversations[message.conversationId]?.messages.remove(message);
       _filesInMemory -= _files.remove(message.id)?.length ?? 0;
       reactions.addAll(_forgetReactionsTo(message.id));
@@ -802,8 +890,13 @@ class ChatService extends ChangeNotifier {
     // it was
     final replaced = await _wrapRumor(rumor, others, expiresAt);
     final deleted = await _wrapRumor(deletion, others, expiresAt);
-    await _publishEvents([...replaced.events, ...deleted.events]);
-    await _keepMessage(rumor, expiresAt: expiresAt, copies: replaced.copies);
+    await _publishWrapped(replaced);
+    await _publishWrapped(deleted);
+    await _keepMessage(
+      rumor,
+      expiresAt: expiresAt,
+      copies: _idsOf(replaced.copies),
+    );
     await _applyDeletion(deletion);
   }
 
@@ -1067,38 +1160,53 @@ class ChatService extends ChangeNotifier {
     Set<String> others,
     int? expiresAt,
   ) async {
-    final (:events, :copies) = await _wrapRumor(rumor, others, expiresAt);
-    await _publishEvents(events);
-    return copies;
+    final wrapped = await _wrapRumor(rumor, others, expiresAt);
+    await _publishWrapped(wrapped);
+    return _idsOf(wrapped.copies);
   }
 
-  /// [rumor] wrapped for each of [others] and copied under each data key,
-  /// with the event that holds it under each data key.
-  Future<({List<(Nip01Event, UrlSet)> events, Map<String, String> copies})>
-  _wrapRumor(Nip01Event rumor, Set<String> others, int? expiresAt) async {
+  /// [rumor] wrapped for each of [others] and copied under each data key.
+  Future<_Wrapped> _wrapRumor(
+    Nip01Event rumor,
+    Set<String> others,
+    int? expiresAt,
+  ) async {
     final keys = writableKeys;
     if (keys.isEmpty) {
       throw StateError('No data key of the dm scope is reachable here');
     }
-    final events = <(Nip01Event, UrlSet)>[
-      for (final recipient in others.difference({me}))
-        (await _wrap(rumor, recipient, expiresAt), UrlSet.dm(recipient)),
-    ];
-    final copies = <String, String>{};
-    for (final key in keys) {
-      final copy = await _copy(rumor, key, expiresAt);
-      copies[key.publicKey] = copy.id;
-      events.add((copy, UrlSet.explicit(dataRelays)));
-    }
-    return (events: events, copies: copies);
+    return (
+      wraps: [
+        for (final recipient in others.difference({me}))
+          (recipient, await _wrap(rumor, recipient, expiresAt)),
+      ],
+      copies: [for (final key in keys) await _copy(rumor, key, expiresAt)],
+    );
   }
 
-  Future<void> _publishEvents(List<(Nip01Event, UrlSet)> events) async {
-    for (final (event, relaySet) in events) {
-      _knownEvents.add(event.id);
-      await store.markKnown(event.id);
-      await queue.publish(event, relaySet: relaySet, account: me);
+  Future<void> _publishWrapped(_Wrapped wrapped) async {
+    for (final (recipient, wrap) in wrapped.wraps) {
+      await _markKnown(wrap);
+      await queue.publish(wrap, relaySet: UrlSet.dm(recipient), account: me);
     }
+    for (final copy in wrapped.copies) {
+      await _publishData(copy);
+    }
+  }
+
+  /// The id of each of [copies] by its data key.
+  static Map<String, String> _idsOf(List<Nip01Event> copies) => {
+    for (final copy in copies) copy.pubkey: copy.id,
+  };
+
+  Future<void> _publishData(Nip01Event event) async {
+    await _markKnown(event);
+    await outbox.publish(event);
+  }
+
+  Future<void> _markKnown(Nip01Event event) async {
+    _knownEvents.add(event.id);
+    await store.markKnown(event.id);
   }
 
   /// [rumor] sealed by the identity and wrapped for [recipient]. NIP-17: one
@@ -1168,41 +1276,49 @@ class ChatService extends ChangeNotifier {
   static int _upToTwoDaysBefore(int createdAt) =>
       createdAt - _random.nextInt(2 * _day) - 1;
 
-  /// Writes under [key] everything the user wrote for themselves: the copy of
-  /// each message and reaction they sent, and the current state. Used by a
-  /// rotation.
+  /// Writes under [key] what the user wrote for themselves and that it does
+  /// not hold on this device: the copy of each message and reaction they
+  /// sent, and the current state.
   Future<void> copyTo(NostrSigner key) async {
     final own = [
       for (final conversation in _conversations.values)
         for (final message in conversation.messages)
           if (message.sender == me) message,
     ];
+    bool isHeld(String id) => outbox.holds(_copies[id]?[key.publicKey]);
     Future<String> publish(Nip01Event rumor, {int? expiresAt}) async {
       final copy = await _copy(rumor, key, expiresAt);
-      await _publishEvents([(copy, UrlSet.explicit(dataRelays))]);
+      if (!_disposed) await _publishData(copy);
       return copy.id;
     }
 
     for (final message in own) {
-      if (_isPast(message.expiresAt)) continue;
+      if (_disposed) return;
+      if (isHeld(message.id) || _isPast(message.expiresAt)) continue;
       final copyId = await publish(message.rumor, expiresAt: message.expiresAt);
-      if (_messages.containsKey(message.id)) {
+      if (!_disposed && _messages.containsKey(message.id)) {
         await _keepCopies(message.id, {key.publicKey: copyId});
       }
     }
     for (final reaction in _reactions.values.toList()) {
-      if (reaction.sender != me) continue;
+      if (_disposed) return;
+      if (reaction.sender != me || isHeld(reaction.id)) continue;
       final expiresAt = _messages[reaction.target]?.expiresAt;
       if (_isPast(expiresAt)) continue;
       final copyId = await publish(reaction.rumor, expiresAt: expiresAt);
-      if (_reactions.containsKey(reaction.id)) {
+      if (!_disposed && _reactions.containsKey(reaction.id)) {
         await _keepCopies(reaction.id, {key.publicKey: copyId});
       }
     }
     for (final MapEntry(key: name, value: entry) in _state.entries.toList()) {
-      if (entry.dTags.containsKey(key.publicKey)) continue;
+      if (_disposed) return;
+      if (outbox.holdsState(key.publicKey, entry.dTags[key.publicKey])) {
+        continue;
+      }
       await _publishState(name, entry, key);
-      if (identical(_state[name], entry)) await store.putState(name, entry);
+      if (!_disposed && identical(_state[name], entry)) {
+        await store.putState(name, entry);
+      }
     }
   }
 
@@ -1314,11 +1430,11 @@ class ChatService extends ChangeNotifier {
       content: {'name': name, 'content': entry.content},
       createdAt: entry.createdAt,
     );
-    await _publishEvents([(event, UrlSet.explicit(dataRelays))]);
+    if (!_disposed) await _publishData(event);
   }
 
   static (String, String) _addressTag(String dataPubkey, String d) =>
-      ('a', '$kDataStateKind:$dataPubkey:$d');
+      ('a', addressOfState(dataPubkey, d));
 
   void _deleteStateLater(String dataPubkey, String d) =>
       _deleteTagLater(dataPubkey, _addressTag(dataPubkey, d));
@@ -1328,11 +1444,13 @@ class ChatService extends ChangeNotifier {
 
   void _deleteTagLater(String dataPubkey, (String, String) tag) {
     _stale.putIfAbsent(dataPubkey, () => {}).add(tag);
+    unawaited(outbox.forget([tag.$2]));
     _deletionTimer?.cancel();
     _deletionTimer = Timer(const Duration(seconds: 5), _flushDeletions);
   }
 
   Future<void> _flushDeletions() async {
+    if (dataRelays.isEmpty) return;
     final stale = Map.of(_stale);
     _stale.clear();
     for (final MapEntry(key: dataPubkey, value: tags) in stale.entries) {
@@ -1377,6 +1495,7 @@ class ChatService extends ChangeNotifier {
     await _flushState();
     await _flushDeletions();
     _disposed = true;
+    await outbox.close();
     _notifyTimer?.cancel();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
