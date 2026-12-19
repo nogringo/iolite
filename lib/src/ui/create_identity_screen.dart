@@ -1,5 +1,6 @@
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
@@ -185,9 +186,12 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
     final create = _busy ? null : _create;
     return [
       const SizedBox(height: 16),
-      SecretBox(text: nsec),
+      SecretBox(text: nsec, masked: true),
       const SizedBox(height: 12),
-      Text(l10n.nsecKeptOnDevice),
+      Text(
+        kIsWeb ? l10n.nsecKeptInBrowser : l10n.nsecKeptOnDevice,
+        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
       const SizedBox(height: 16),
       SplitActions(
         start: [
@@ -200,8 +204,11 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
           ),
         ],
         end: _copied
-            ? FilledButton(onPressed: create, child: Text(l10n.savedIt))
-            : FilledButton.tonal(onPressed: create, child: Text(l10n.savedIt)),
+            ? FilledButton(onPressed: create, child: Text(l10n.savedItCreate))
+            : FilledButton.tonal(
+                onPressed: create,
+                child: Text(l10n.savedItCreate),
+              ),
       ),
     ];
   }

@@ -16,6 +16,10 @@
   "copyAddress": "Copier l'adresse",
   "qrCode": "Code QR",
   "savedIt": "C'est sauvegardé",
+  "savedItCreate": "C'est sauvegardé, créer",
+  "keyHidden": "Clé masquée",
+  "showKey": "Afficher la clé",
+  "hideKey": "Masquer la clé",
   "you": "Vous",
 
   "dataKeysUnreadable": "Vos clés de données sont illisibles pour le moment",
@@ -157,7 +161,8 @@
   "relaysSummary": "Relais : {relays}",
   "identityRelaysHelper": "Là où vit votre profil et où les autres vous envoient leurs messages.",
   "nsecIsIdentity": "Cette clé (nsec) est votre identité : quiconque la détient peut écrire en votre nom, et personne ne peut la réinitialiser. Sauvegardez-la maintenant dans votre gestionnaire de mots de passe.",
-  "nsecKeptOnDevice": "iolite la garde sur cet appareil, et vous pourrez la copier à nouveau depuis \"Clés et relais\". Pour plus de sécurité, vous pourrez la déplacer plus tard dans une application de signature ou un bunker, et vous connecter par ce biais.",
+  "nsecKeptOnDevice": "iolite la garde sur cet appareil, et vous pourrez la copier à nouveau depuis \"Clés et relais\".",
+  "nsecKeptInBrowser": "iolite la garde dans ce navigateur, et vous pourrez la copier à nouveau depuis \"Clés et relais\". Si vous effacez les données du navigateur, il ne restera que votre propre copie.",
 
   "identity": "Identité",
   "identityRole": "Signe les messages que vous envoyez, ouvre ceux que vous recevez, et publie vos listes de relais et de clés.",
@@ -208,6 +213,7 @@
   "keyNotReachable": "Inaccessible sur cet appareil",
   "addToThisDevice": "Ajouter à cet appareil",
   "copyNsecBackup": "Copier le nsec pour le sauvegarder",
+  "nsecSaferElsewhere": "Pour plus de sécurité, vous pouvez déplacer votre nsec dans une application de signature ou un bunker, puis vous connecter par ce biais.",
   "replace": "Remplacer",
   "keepOneRelay": "Gardez au moins un relais.",
   "addRelay": "Ajouter un relais",

@@ -291,7 +291,7 @@ class _SignerFormState extends State<SignerForm> {
       const SizedBox(height: 8),
       Text(l10n.dataKeyBackupBody),
       const SizedBox(height: 16),
-      SecretBox(text: nsec),
+      SecretBox(text: nsec, masked: true),
       const SizedBox(height: 12),
       SplitActions(
         start: [

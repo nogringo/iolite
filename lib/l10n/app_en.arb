@@ -28,6 +28,16 @@
   "@savedIt": {
     "description": "Button that confirms the user saved the key shown above in their password manager"
   },
+  "savedItCreate": "I saved it, create",
+  "@savedItCreate": {
+    "description": "Button that confirms the user saved the key of their new identity, and creates and publishes that identity"
+  },
+  "keyHidden": "Hidden key",
+  "@keyHidden": {
+    "description": "Read by a screen reader in place of a key that is masked on screen"
+  },
+  "showKey": "Show the key",
+  "hideKey": "Hide the key",
   "you": "You",
   "@you": {
     "description": "Read by a screen reader as the sender of a message the user wrote"
@@ -455,7 +465,11 @@
   },
   "identityRelaysHelper": "Where your profile lives and where others send you messages.",
   "nsecIsIdentity": "This key (nsec) is your identity: whoever has it can write as you, and nobody can reset it. Save it in your password manager now.",
-  "nsecKeptOnDevice": "iolite keeps it on this device, and you can copy it again from \"Keys and relays\". For more safety you can later move it into a signer app or a bunker, and log in through that.",
+  "nsecKeptOnDevice": "iolite keeps it on this device, and you can copy it again from \"Keys and relays\".",
+  "nsecKeptInBrowser": "iolite keeps it in this browser, and you can copy it again from \"Keys and relays\". If you clear the browser's data, only your own copy remains.",
+  "@nsecKeptInBrowser": {
+    "description": "Takes the place of nsecKeptOnDevice on the web"
+  },
 
   "identity": "Identity",
   "identityRole": "Signs the messages you send, opens the ones you receive, and publishes your relay and key lists.",
@@ -550,6 +564,7 @@
   "keyNotReachable": "Not reachable on this device",
   "addToThisDevice": "Add to this device",
   "copyNsecBackup": "Copy nsec to back it up",
+  "nsecSaferElsewhere": "For more safety, you can move your nsec into a signer app or a bunker, then log in through that.",
   "replace": "Replace",
   "keepOneRelay": "Keep at least one relay.",
   "addRelay": "Add a relay",

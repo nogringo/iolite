@@ -156,7 +156,9 @@ class KeysScreen extends StatelessWidget {
                 body: l10n.identityRole,
               ),
               _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
-              if (_nsecOf(session.account) case final nsec?)
+              if (_nsecOf(session.account) case final nsec?) ...[
+                const SizedBox(height: 8),
+                Text(l10n.nsecSaferElsewhere),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: _CopyTextButton(
@@ -164,6 +166,7 @@ class KeysScreen extends StatelessWidget {
                     label: l10n.copyNsecBackup,
                   ),
                 ),
+              ],
               if (chat != null) ...[
                 const SizedBox(height: 12),
                 _MessageRelays(chat: chat, checks: session.messageRelayChecks),

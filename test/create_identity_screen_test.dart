@@ -97,7 +97,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Save your key'), findsOneWidget);
 
-    await tester.tap(find.text('I saved it'));
+    await tester.tap(find.text('I saved it, create'));
     await tester.pumpAndSettle();
     expect(services.created.single.name, 'Alice');
     expect(services.created.single.relays, fallbackRelays);
@@ -130,6 +130,28 @@ void main() {
     expect(find.byType(CreateIdentityScreen), findsNothing);
   });
 
+  testWidgets('the key is masked until the user asks to see it', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    final box = find.byType(SecretBox);
+    final nsec = tester.widget<SecretBox>(box).text;
+    final size = tester.getSize(box);
+    expect(find.text(nsec), findsNothing);
+    expect(find.bySemanticsLabel('Hidden key'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Show the key'));
+    await tester.pumpAndSettle();
+    expect(find.text(nsec), findsOneWidget);
+    expect(tester.getSize(box), size);
+
+    await tester.tap(find.byTooltip('Hide the key'));
+    await tester.pumpAndSettle();
+    expect(find.text(nsec), findsNothing);
+  });
+
   testWidgets('copying the key moves the emphasis to what comes next', (
     tester,
   ) async {
@@ -156,7 +178,7 @@ void main() {
     await tester.pumpAndSettle();
     final colors = Theme.of(tester.element(find.byType(SecretBox))).colorScheme;
     expect(fillOf('Copy nsec'), colors.primary);
-    expect(fillOf('I saved it'), colors.secondaryContainer);
+    expect(fillOf('I saved it, create'), colors.secondaryContainer);
 
     Focus.of(tester.element(find.text('Copy nsec'))).requestFocus();
     await tester.pump();
@@ -164,7 +186,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(copied, startsWith('nsec1'));
     expect(fillOf('Copied'), colors.secondaryContainer);
-    expect(fillOf('I saved it'), colors.primary);
+    expect(fillOf('I saved it, create'), colors.primary);
     expect(Focus.of(tester.element(find.text('Copied'))).hasFocus, isTrue);
   });
 
@@ -189,7 +211,7 @@ void main() {
 
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('I saved it'));
+    await tester.tap(find.text('I saved it, create'));
     await tester.pumpAndSettle();
     expect(services.created.single.relays, [kept, 'wss://relay.example.com']);
     unawaited(services.relayManager.dispose());

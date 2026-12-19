@@ -4,25 +4,73 @@ import 'package:material_ui/material_ui.dart';
 import 'l10n.dart';
 
 /// A key or an address shown for the user to copy.
-class SecretBox extends StatelessWidget {
+class SecretBox extends StatefulWidget {
   final String text;
   final int? maxLines;
 
-  const SecretBox({super.key, required this.text, this.maxLines});
+  /// Whether to mask [text] until the user asks to see it.
+  final bool masked;
+
+  const SecretBox({
+    super.key,
+    required this.text,
+    this.maxLines,
+    this.masked = false,
+  });
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: SelectableText(
-      text,
-      maxLines: maxLines,
-      style: const TextStyle(fontFamily: 'Roboto Mono'),
-    ),
-  );
+  State<SecretBox> createState() => _SecretBoxState();
+}
+
+class _SecretBoxState extends State<SecretBox> {
+  static const _style = TextStyle(fontFamily: 'Roboto Mono');
+
+  late var _hidden = widget.masked;
+
+  /// Keeps the bech32 prefix, which tells what is masked.
+  String get _mask {
+    final start = widget.text.indexOf('1') + 1;
+    return widget.text.substring(0, start) +
+        '\u2022' * (widget.text.length - start);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            // not selectable while masked: the dots would be saved as the key
+            child: _hidden
+                ? Text(_mask, semanticsLabel: l10n.keyHidden, style: _style)
+                : SelectableText(
+                    widget.text,
+                    maxLines: widget.maxLines,
+                    style: _style,
+                  ),
+          ),
+          if (widget.masked) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: _hidden ? l10n.showKey : l10n.hideKey,
+              icon: Icon(
+                _hidden
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () => setState(() => _hidden = !_hidden),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// Copies [text], and says so on the button itself.
