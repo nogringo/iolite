@@ -61,6 +61,19 @@ class SearchQuery {
     return _words.every(folded.contains);
   }
 
+  /// Whether each word is in one of [names], or starts the npub of one of
+  /// [pubkeys]. Any letter is somewhere in an npub, so only its start counts.
+  bool matchesPeople(Iterable<String> names, Iterable<String> pubkeys) {
+    if (isEmpty) return false;
+    final folded = [for (final name in names) _fold(name)];
+    return _words.every((word) {
+      if (folded.any((name) => name.contains(word))) return true;
+      final key = word.startsWith('nostr:') ? word.substring(6) : word;
+      return key.startsWith('npub1') &&
+          pubkeys.any((pubkey) => Npub(pubkey).encode().startsWith(key));
+    });
+  }
+
   /// Where the words are in [text], as a start and an end, in order. Those
   /// that touch are one.
   List<(int, int)> rangesIn(String text) {
@@ -113,14 +126,12 @@ SearchResults search(
   final conversations = <Conversation>[];
   final messages = <ChatMessage>[];
   for (final conversation in chat.conversations) {
+    final others = conversation.othersThan(chat.me);
     final names = [
       ?chat.subjectOf(conversation),
-      for (final pubkey in conversation.othersThan(chat.me)) ...[
-        ?nameOf(pubkey),
-        Npub(pubkey).encode(),
-      ],
+      for (final pubkey in others) ?nameOf(pubkey),
     ];
-    if (query.matches(names.join('\n'))) conversations.add(conversation);
+    if (query.matchesPeople(names, others)) conversations.add(conversation);
     for (final message in chat.messagesOf(conversation)) {
       if (message.file != null) continue;
       if (query.matches(chat.textOf(message))) messages.add(message);

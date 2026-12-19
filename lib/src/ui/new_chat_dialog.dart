@@ -86,19 +86,15 @@ class _NewChatDialogState extends State<_NewChatDialog> {
 
   /// The people left to pick, or those that what is typed names.
   List<String> _offered() {
-    final typed = _typed.text.trim();
-    final query = SearchQuery(typed);
-    bool named(String pubkey) {
-      // any letter is somewhere in an npub: only its start can be looked for
-      if (typed.startsWith('npub1')) {
-        return Npub(pubkey).encode().startsWith(typed);
-      }
-      return query.matches(widget.profiles.known(pubkey)?.name ?? '');
-    }
-
+    final query = SearchQuery(_typed.text);
     return [
       for (final pubkey in _people)
-        if (!_picked.contains(pubkey) && (query.isEmpty || named(pubkey)))
+        if (!_picked.contains(pubkey) &&
+            (query.isEmpty ||
+                query.matchesPeople(
+                  [?widget.profiles.known(pubkey)?.name],
+                  [pubkey],
+                )))
           pubkey,
     ];
   }

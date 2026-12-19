@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/profiles.dart';
@@ -112,6 +113,18 @@ void main() {
     expect(find.text('Conversations'), findsOneWidget);
     // the title of the screen, and no message found
     expect(find.text('Messages'), findsOneWidget);
+
+    // the conversation is with the user, whose npub holds each of these
+    final npub = Npub(chat.me).encode();
+    for (final inside in npub.substring(5).split('').toSet()) {
+      if ('zoe'.contains(inside)) continue;
+      await tester.enterText(field, inside);
+      await tester.pump();
+      expect(find.text('Conversations'), findsNothing, reason: inside);
+    }
+    await tester.enterText(field, 'nostr:$npub');
+    await tester.pump();
+    expect(find.text('Conversations'), findsOneWidget);
 
     await tester.enterText(field, 'cafe hiver');
     await tester.pump();

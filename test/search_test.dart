@@ -1,3 +1,4 @@
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/search.dart';
 
@@ -18,6 +19,27 @@ void main() {
     expect(SearchQuery('').isEmpty, isTrue);
     expect(SearchQuery(' \n ').isEmpty, isTrue);
     expect(SearchQuery(' ').matches('some text'), isFalse);
+  });
+
+  test('people are found by their names, or by the start of an npub', () {
+    final pubkeys = ['b0' * 32, 'ca' * 32];
+    final npub = Npub(pubkeys.last).encode();
+    bool finds(String typed) =>
+        SearchQuery(typed).matchesPeople(['Zoé', 'Bob'], pubkeys);
+
+    expect(finds('zoe'), isTrue);
+    expect(finds('bob zoe'), isTrue);
+    expect(finds('bob carole'), isFalse);
+
+    expect(finds(npub), isTrue);
+    expect(finds('nostr:$npub'), isTrue);
+    expect(finds(npub.substring(0, 12)), isTrue);
+    expect(finds('bob $npub'), isTrue);
+    expect(finds(Npub('da' * 32).encode()), isFalse);
+    // what is inside an npub says nothing
+    expect(finds(npub.substring(5, 8)), isFalse);
+    expect(finds(npub.substring(20, 26)), isFalse);
+    expect(finds(''), isFalse);
   });
 
   test('the words are found where they are in the text', () {
