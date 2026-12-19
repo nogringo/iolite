@@ -9,14 +9,19 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_service.dart';
 import '../chat/deliveries.dart';
 import '../chat/models.dart';
+import '../chat/pending_file.dart';
 import '../profiles.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'link_text.dart';
+import 'media_types.dart';
 import 'moderation.dart';
 import 'pasted_files.dart';
 import 'profile_widgets.dart';
+import 'removal.dart';
 import 'theme.dart';
+import 'voice_recorder.dart';
 
 String formatTime(int createdAt) {
   final time = DateTime.fromMillisecondsSinceEpoch(createdAt * 1000);
@@ -355,6 +360,10 @@ class ChatView extends StatefulWidget {
   /// Null to open at the latest message.
   final MessageTarget? target;
 
+  /// The user deleted the conversation.
+  final VoidCallback? onRemoved;
+  final VoiceRecorder Function() newRecorder;
+
   const ChatView({
     super.key,
     required this.chat,
@@ -362,6 +371,8 @@ class ChatView extends StatefulWidget {
     required this.conversation,
     this.showBack = false,
     this.target,
+    this.onRemoved,
+    this.newRecorder = VoiceRecorder.new,
   });
 
   @override
@@ -383,6 +394,10 @@ class _ChatViewState extends State<ChatView> {
 
   /// The message the next one answers.
   ChatMessage? _replyTo;
+
+  /// Not null while the microphone is open.
+  VoiceRecorder? _recorder;
+  bool _openingMicrophone = false;
   late final void Function() _stopPastedFiles;
 
   ChatService get _chat => widget.chat;
@@ -414,6 +429,7 @@ class _ChatViewState extends State<ChatView> {
   void dispose() {
     _chat.removeListener(_onChat);
     _stopPastedFiles();
+    _recorder?.dispose();
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -431,6 +447,11 @@ class _ChatViewState extends State<ChatView> {
     final empty = position.viewportDimension - extent;
     if (empty > 0) _scroll.jumpTo(max(position.minScrollExtent, -empty));
   });
+
+  void _goTo(ChatMessage message) {
+    setState(() => _target = MessageTarget(message.id));
+    _fillAboveTarget();
+  }
 
   /// Back to the latest message, where what the user sends shows.
   void _showLatest() {
@@ -584,6 +605,73 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  Future<void> _removeConversation() async {
+    final removed = await confirmRemoveConversation(
+      context,
+      _chat,
+      _conversation,
+    );
+    if (!mounted) return;
+    if (removed) widget.onRemoved?.call();
+  }
+
+  Future<void> _openLink(Uri uri) async {
+    final l10n = context.l10n;
+    final opened = await openLink(uri);
+    if (mounted) setState(() => _error = opened ? null : l10n.linkNotOpened);
+  }
+
+  Future<void> _record() async {
+    final l10n = context.l10n;
+    final recorder = widget.newRecorder();
+    setState(() {
+      _openingMicrophone = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      if (!await recorder.start()) error = l10n.microphoneRefused;
+    } catch (_) {
+      error = l10n.notRecorded;
+    }
+    if (error != null || !mounted) unawaited(recorder.dispose());
+    if (!mounted) return;
+    setState(() {
+      _openingMicrophone = false;
+      _error = error;
+      if (error == null) _recorder = recorder;
+    });
+  }
+
+  void _discardRecording() {
+    unawaited(_recorder?.dispose());
+    setState(() => _recorder = null);
+  }
+
+  /// Makes what was recorded the file that waits to be sent, and sends it
+  /// unless the user still has to say so.
+  Future<void> _stopRecording({bool send = true}) async {
+    final l10n = context.l10n;
+    final recorder = _recorder;
+    if (recorder == null) return;
+    setState(() => _recorder = null);
+    final recording = await recorder.stop().catchError((_) => null);
+    unawaited(recorder.dispose());
+    if (!mounted) return;
+    setState(() {
+      if (recording == null) {
+        _error = l10n.notRecorded;
+      } else {
+        _attachment = Attachment(
+          name: l10n.voiceMessage,
+          bytes: recording.bytes,
+          mimeType: recording.mimeType,
+        );
+      }
+    });
+    if (recording != null && send) await _send();
+  }
+
   Future<void> _react(ChatMessage message, String emoji) async {
     final l10n = context.l10n;
     setState(() => _error = null);
@@ -603,7 +691,8 @@ class _ChatViewState extends State<ChatView> {
     final isGroup = others.length > 1;
     final renames = isGroup ? _renamesIn(messages) : const <String>{};
     // the server of an image learns who reads it, so one from a stranger waits
-    final answered = messages.any((message) => message.sender == _chat.me);
+    final accepted = _chat.isAccepted(_conversation);
+    final pending = _chat.pendingFilesOf(_conversation);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     final blocked = _chat.everyoneBlocked(_conversation);
     final canSend = _chat.canWrite && _chat.canReach(_conversation);
@@ -651,11 +740,14 @@ class _ChatViewState extends State<ChatView> {
               startsGroup: previous?.sender != message.sender,
               announce: announce,
               found: at == target,
-              loadsImage: mine || answered,
+              loadsImage: mine || accepted,
               reactions: _chat.reactionsOf(message),
               answered: _chat.repliedTo(message),
               onReact: canSend ? (emoji) => _react(message, emoji) : null,
-              onReply: () => _replyingTo(message),
+              onReply: _chat.canWrite ? () => _replyingTo(message) : null,
+              onShowAnswered: _goTo,
+              onOpenLink: _openLink,
+              isGroup: isGroup,
               onEdit: mine && canSend && message.rumor.kind == kChatMessageKind
                   ? () => showDialog<void>(
                       context: context,
@@ -663,7 +755,11 @@ class _ChatViewState extends State<ChatView> {
                           _EditMessageDialog(chat: _chat, message: message),
                     )
                   : null,
-              onDelete: mine && _chat.canWrite ? () => _delete(message) : null,
+              onDelete: !_chat.canWrite
+                  ? null
+                  : mine
+                  ? () => _delete(message)
+                  : () => confirmRemoveMessage(context, _chat, message),
               chat: _chat,
               profiles: widget.profiles,
             ),
@@ -737,6 +833,12 @@ class _ChatViewState extends State<ChatView> {
                       profiles: widget.profiles,
                       pubkey: others.first,
                     ),
+                  if (messages.isNotEmpty || pending.isNotEmpty)
+                    PopupMenuItem(
+                      enabled: _chat.canWrite,
+                      value: _removeConversation,
+                      child: Text(l10n.deleteConversation),
+                    ),
                 ],
               ),
             ],
@@ -750,55 +852,68 @@ class _ChatViewState extends State<ChatView> {
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 )
-              : CustomScrollView(
-                  // a new position, at the target or at the latest message
-                  key: ObjectKey(_target),
-                  controller: _scroll,
-                  reverse: true,
-                  center: _fromTarget,
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        0,
-                        16,
-                        after > 0 ? 12 : 0,
+              : _withWayBack(
+                  isAway: after > 0,
+                  child: CustomScrollView(
+                    // a new position, at the target or at the latest message
+                    key: ObjectKey(_target),
+                    controller: _scroll,
+                    reverse: true,
+                    center: _fromTarget,
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          after > 0 ? 12 : 0,
+                        ),
+                        sliver: SliverList.builder(
+                          itemCount: after,
+                          findChildIndexCallback: (key) {
+                            final at = indexOfKey(key);
+                            return at < upTo ? null : at - upTo;
+                          },
+                          itemBuilder: (_, index) => item(upTo + index),
+                        ),
                       ),
-                      sliver: SliverList.builder(
-                        itemCount: after,
-                        findChildIndexCallback: (key) {
-                          final at = indexOfKey(key);
-                          return at < upTo ? null : at - upTo;
-                        },
-                        itemBuilder: (_, index) => item(upTo + index),
+                      SliverPadding(
+                        key: _fromTarget,
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          12,
+                          16,
+                          after > 0 ? 0 : 12,
+                        ),
+                        sliver: SliverList.builder(
+                          itemCount: upTo,
+                          // an image keeps its state when a message comes
+                          // under it
+                          findChildIndexCallback: (key) {
+                            final at = indexOfKey(key);
+                            return at < 0 || at >= upTo ? null : upTo - 1 - at;
+                          },
+                          itemBuilder: (_, index) => item(upTo - 1 - index),
+                        ),
                       ),
-                    ),
-                    SliverPadding(
-                      key: _fromTarget,
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        12,
-                        16,
-                        after > 0 ? 0 : 12,
-                      ),
-                      sliver: SliverList.builder(
-                        itemCount: upTo,
-                        // an image keeps its state when a message comes
-                        // under it
-                        findChildIndexCallback: (key) {
-                          final at = indexOfKey(key);
-                          return at < 0 || at >= upTo ? null : upTo - 1 - at;
-                        },
-                        itemBuilder: (_, index) => item(upTo - 1 - index),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
         ),
+        if (pending.isNotEmpty) _pendingFiles(pending),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: ErrorText(_error!),
+          ),
+        if (!blocked && _chat.isRequest(_conversation))
+          _RequestBar(
+            text: isGroup ? l10n.requestFromGroup : l10n.requestFromPerson,
+            onDelete: _chat.canWrite ? _removeConversation : null,
+            onBlock: isGroup || !_chat.canWrite
+                ? null
+                : () => _chat.setBlocked(others.first, true),
+            onAccept: _chat.canWrite ? () => _chat.accept(_conversation) : null,
           ),
         if (blocked)
           _ComposerBar(
@@ -846,11 +961,53 @@ class _ChatViewState extends State<ChatView> {
               profiles: widget.profiles,
               onCancel: () => _replyingTo(null),
             ),
-          _composer(),
+          if (_recorder case final recorder?)
+            _RecordingBar(
+              key: ObjectKey(recorder),
+              onDiscard: _discardRecording,
+              onSend: _stopRecording,
+              onFull: () => _stopRecording(send: false),
+            )
+          else
+            _composer(),
         ],
       ],
     );
   }
+
+  /// The messages after the one the user went to wait under the screen.
+  Widget _withWayBack({required bool isAway, required Widget child}) => Stack(
+    children: [
+      Positioned.fill(child: child),
+      if (isAway)
+        Positioned(
+          right: 12,
+          bottom: 8,
+          child: IconButton.filledTonal(
+            tooltip: context.l10n.latestMessages,
+            icon: const Icon(Icons.keyboard_double_arrow_down),
+            onPressed: _showLatest,
+          ),
+        ),
+    ],
+  );
+
+  Widget _pendingFiles(List<PendingFile> files) => ConstrainedBox(
+    constraints: const BoxConstraints(maxHeight: 200),
+    child: SingleChildScrollView(
+      child: Column(
+        children: [
+          for (final file in files)
+            PendingFileBar(
+              key: ValueKey(file.id),
+              file: file,
+              onTryAgain: () => _chat.retryFile(file),
+              onRemove: () => _chat.cancelFile(file),
+            ),
+        ],
+      ),
+    ),
+  );
 
   String _hint(AppLocalizations l10n) {
     if (!_chat.canWrite) return l10n.addDataKeyToWrite;
@@ -937,17 +1094,23 @@ class _ChatViewState extends State<ChatView> {
         const SizedBox(width: 4),
         ListenableBuilder(
           listenable: _input,
-          builder: (context, _) => IconButton.filled(
-            tooltip: context.l10n.send,
-            icon: const Icon(Icons.arrow_upward),
-            onPressed:
+          builder: (context, _) {
+            final isEmpty = _attachment == null && _input.text.trim().isEmpty;
+            final canSend =
                 _chat.canWrite &&
-                    _chat.canReach(_conversation) &&
-                    !_sendingFile &&
-                    (_attachment != null || _input.text.trim().isNotEmpty)
-                ? _send
-                : null,
-          ),
+                _chat.canReach(_conversation) &&
+                !_sendingFile &&
+                !_openingMicrophone;
+            return IconButton.filled(
+              tooltip: isEmpty ? context.l10n.recordVoice : context.l10n.send,
+              icon: Icon(isEmpty ? Icons.mic_none : Icons.arrow_upward),
+              onPressed: !canSend
+                  ? null
+                  : isEmpty
+                  ? _record
+                  : _send,
+            );
+          },
         ),
       ],
     ),
@@ -1032,6 +1195,137 @@ class _ComposerBar extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// What to do of a conversation strangers started.
+class _RequestBar extends StatelessWidget {
+  final String text;
+
+  /// Null where the user cannot, or where there is not one account to block.
+  final VoidCallback? onDelete, onBlock, onAccept;
+
+  const _RequestBar({
+    required this.text,
+    required this.onDelete,
+    required this.onBlock,
+    required this.onAccept,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      width: double.infinity,
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      padding: const EdgeInsets.fromLTRB(18, 12, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: 4,
+              children: [
+                TextButton(onPressed: onDelete, child: Text(l10n.delete)),
+                if (onBlock != null)
+                  TextButton(onPressed: onBlock, child: Text(l10n.block)),
+                FilledButton(onPressed: onAccept, child: Text(l10n.accept)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// In the place of the field while the microphone is open.
+class _RecordingBar extends StatefulWidget {
+  final VoidCallback onDiscard;
+  final VoidCallback onSend;
+
+  /// It lasts as long as it may.
+  final VoidCallback onFull;
+
+  const _RecordingBar({
+    super.key,
+    required this.onDiscard,
+    required this.onSend,
+    required this.onFull,
+  });
+
+  static const _longest = Duration(minutes: 10);
+
+  @override
+  State<_RecordingBar> createState() => _RecordingBarState();
+}
+
+class _RecordingBarState extends State<_RecordingBar> {
+  final _elapsed = Stopwatch()..start();
+  late final Timer _ticks;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticks = Timer.periodic(const Duration(seconds: 1), (ticks) {
+      setState(() {});
+      if (_elapsed.elapsed < _RecordingBar._longest) return;
+      ticks.cancel();
+      widget.onFull();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticks.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onDiscard,
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 12, 12),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: l10n.discardRecording,
+              icon: const Icon(Icons.delete_outline),
+              onPressed: widget.onDiscard,
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.mic, color: scheme.error, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Semantics(liveRegion: true, child: Text(l10n.recording)),
+            ),
+            ExcludeSemantics(
+              child: Text(
+                formatDuration(_elapsed.elapsed),
+                style: const TextStyle(
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            IconButton.filled(
+              autofocus: true,
+              tooltip: l10n.send,
+              icon: const Icon(Icons.arrow_upward),
+              onPressed: widget.onSend,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Disabled until what it started ends.
@@ -1252,10 +1546,14 @@ class _Quote extends StatelessWidget {
   final String who;
   final Color foreground;
 
+  /// Goes to it.
+  final VoidCallback? onTap;
+
   const _Quote({
     required this.excerpt,
     required this.who,
     required this.foreground,
+    required this.onTap,
   });
 
   @override
@@ -1263,7 +1561,7 @@ class _Quote extends StatelessWidget {
     final l10n = context.l10n;
     final faded = foreground.withValues(alpha: 0.8);
     final excerpt = this.excerpt;
-    return Container(
+    final quote = Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.only(left: 8),
       decoration: BoxDecoration(
@@ -1301,6 +1599,15 @@ class _Quote extends StatelessWidget {
               ],
             ),
     );
+    if (onTap == null) return quote;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: quote,
+      ),
+    );
   }
 }
 
@@ -1325,11 +1632,16 @@ class _Bubble extends StatelessWidget {
   /// Gives a reaction or takes it back. Null where the user cannot send one.
   final void Function(String emoji)? onReact;
 
-  /// Makes this message the one the next answers.
-  final VoidCallback onReply;
+  /// Goes to the message this one answers.
+  final void Function(ChatMessage answered) onShowAnswered;
+  final void Function(Uri uri) onOpenLink;
 
-  /// Null for a message the user cannot give another text, or take back.
-  final VoidCallback? onEdit, onDelete;
+  /// Makes this message the one the next answers, gives it another text, or
+  /// deletes it. Null where the user cannot.
+  final VoidCallback? onReply, onEdit, onDelete;
+
+  /// Whether one may ask who reacted.
+  final bool isGroup;
   final ChatService chat;
   final Profiles profiles;
 
@@ -1344,12 +1656,32 @@ class _Bubble extends StatelessWidget {
     required this.reactions,
     required this.answered,
     required this.onReact,
+    required this.onShowAnswered,
+    required this.onOpenLink,
     required this.onReply,
     required this.onEdit,
     required this.onDelete,
+    required this.isGroup,
     required this.chat,
     required this.profiles,
   });
+
+  Future<void> _showReactions(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (_) =>
+        _ReactionsDialog(chat: chat, profiles: profiles, message: message),
+  );
+
+  /// The pages the text names, once each.
+  Set<Uri> get _pages => message.file == null
+      ? {for (final link in linksIn(chat.textOf(message))) link.uri}
+      : const {};
+
+  bool get _hasActions =>
+      onReply != null ||
+      answered != null ||
+      _pages.isNotEmpty ||
+      (isGroup && reactions.isNotEmpty);
 
   List<PopupMenuEntry<VoidCallback>> _actions(BuildContext context) => [
     if (onReact case final onReact?)
@@ -1360,7 +1692,24 @@ class _Bubble extends StatelessWidget {
         },
         onReact: onReact,
       ),
-    PopupMenuItem(value: onReply, child: Text(context.l10n.reply)),
+    if (onReply != null)
+      PopupMenuItem(value: onReply, child: Text(context.l10n.reply)),
+    if (answered case final answered?)
+      PopupMenuItem(
+        value: () => onShowAnswered(answered),
+        child: Text(context.l10n.goToAnswered),
+      ),
+    if (isGroup && reactions.isNotEmpty)
+      PopupMenuItem(
+        value: () => _showReactions(context),
+        child: Text(context.l10n.seeReactions),
+      ),
+    // a keyboard and a screen reader do not reach those in the text
+    for (final page in _pages.take(3))
+      PopupMenuItem(
+        value: () => onOpenLink(page),
+        child: Text(context.l10n.openLink(page.host)),
+      ),
     if (onEdit != null)
       PopupMenuItem(value: onEdit, child: Text(context.l10n.edit)),
     if (onDelete != null)
@@ -1369,7 +1718,7 @@ class _Bubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!chat.canWrite) return _row(context, null);
+    if (!_hasActions) return _row(context, null);
     return _MenuOnHover(items: _actions, builder: _row);
   }
 
@@ -1416,9 +1765,13 @@ class _Bubble extends StatelessWidget {
                         in reactions.entries)
                       _ReactionChip(
                         emoji: emoji,
-                        count: senders.length,
-                        given: senders.contains(chat.me),
+                        senders: senders,
+                        me: chat.me,
+                        profiles: isGroup ? profiles : null,
                         onTap: onReact == null ? null : () => onReact!(emoji),
+                        onLongPress: isGroup
+                            ? () => _showReactions(context)
+                            : null,
                       ),
                   ],
                 ),
@@ -1505,6 +1858,9 @@ class _Bubble extends StatelessWidget {
                       excerpt: excerpt,
                       who: answeredWho,
                       foreground: foreground,
+                      onTap: answered == null
+                          ? null
+                          : () => onShowAnswered(answered!),
                     ),
                   ),
                   content,
@@ -1520,9 +1876,10 @@ class _Bubble extends StatelessWidget {
     spacing: 10,
     children: [
       if (message.file == null)
-        SelectableText(
+        LinkText(
           chat.textOf(message),
           style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
+          onOpen: onOpenLink,
         )
       else
         FileContent(
@@ -1683,34 +2040,62 @@ class _QuickReactionsState extends State<_QuickReactions> {
 /// takes back the one of the user.
 class _ReactionChip extends StatelessWidget {
   final String emoji;
-  final int count;
+  final Set<String> senders;
+  final String me;
 
-  /// Whether the user is among those who gave it.
-  final bool given;
-  final VoidCallback? onTap;
+  /// Null between two, where one knows who reacted.
+  final Profiles? profiles;
+  final VoidCallback? onTap, onLongPress;
 
   const _ReactionChip({
     required this.emoji,
-    required this.count,
-    required this.given,
+    required this.senders,
+    required this.me,
+    required this.profiles,
     required this.onTap,
+    required this.onLongPress,
   });
 
   @override
   Widget build(BuildContext context) {
+    final profiles = this.profiles;
+    if (profiles == null) return _chip(context, '');
+    return _Names(
+      profiles: profiles,
+      pubkeys: senders.where((sender) => sender != me),
+      builder: (names) => _chip(
+        context,
+        [
+          if (names.isNotEmpty) names,
+          if (senders.contains(me)) context.l10n.you,
+        ].join(', '),
+      ),
+    );
+  }
+
+  Widget _chip(BuildContext context, String names) {
     final scheme = Theme.of(context).colorScheme;
     final l10n = context.l10n;
+    final count = senders.length;
+    final given = senders.contains(me);
     return Tooltip(
-      message: onTap == null ? '' : _reactionTooltip(l10n, emoji, given),
+      message: [
+        if (names.isNotEmpty) names,
+        if (onTap != null) _reactionTooltip(l10n, emoji, given),
+      ].join('\n'),
+      // a long press shows who reacted
+      triggerMode: TooltipTriggerMode.manual,
       excludeFromSemantics: true,
       child: Semantics(
         container: true,
         button: onTap != null,
         onTap: onTap,
+        onLongPress: onLongPress,
+        onLongPressHint: onLongPress == null ? null : l10n.seeReactions,
         excludeSemantics: true,
         label: [
           l10n.reactionCount(emoji, count),
-          if (given) l10n.youReacted,
+          if (names.isNotEmpty) names else if (given) l10n.youReacted,
         ].join(', '),
         child: Material(
           color: given ? scheme.primaryContainer : scheme.surfaceContainerHigh,
@@ -1721,6 +2106,7 @@ class _ReactionChip extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
+            onLongPress: onLongPress,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               child: ConstrainedBox(
@@ -1741,4 +2127,58 @@ class _ReactionChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Who reacted to a message, and how.
+class _ReactionsDialog extends StatelessWidget {
+  final ChatService chat;
+  final Profiles profiles;
+  final ChatMessage message;
+
+  const _ReactionsDialog({
+    required this.chat,
+    required this.profiles,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.l10n.reactions),
+    contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
+    content: SizedBox(
+      width: 420,
+      child: ListenableBuilder(
+        listenable: chat,
+        builder: (context, _) => ListView(
+          shrinkWrap: true,
+          children: [
+            for (final MapEntry(key: emoji, value: senders)
+                in chat.reactionsOf(message).entries)
+              for (final sender in senders)
+                ListTile(
+                  leading: Avatar(profiles: profiles, pubkey: sender),
+                  title: sender == chat.me
+                      ? Text(context.l10n.you)
+                      : ProfileName(profiles: profiles, pubkey: sender),
+                  trailing: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(
+                      emoji,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 20),
+                    ),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(context.l10n.close),
+      ),
+    ],
+  );
 }

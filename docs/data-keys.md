@@ -15,19 +15,21 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Reaction to a message, and the request that takes it back, to a recipient (seal, kind 13) | identity | The recipient must know who reacts |
 | Incoming messages (kind 1059 p-tagged to the identity) | identity | The sender chose that key |
 | DM relay list (kind 10050) | identity | Senders read it |
+| Deletion of a gift wrap the identity received (kind 5) | identity | NIP-59 gives it to the one the wrap is for |
 | Data key list | identity | Only the identity may announce or rotate data keys |
 | Private relay list (kind 10013) | identity | It is the list of the identity, shared with its other apps |
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
 | Profile (kind 0) | identity | Others read it |
 | Upload of the profile picture (Blossom authorization, kind 24242) | identity | The profile names the picture, so a data key that uploaded it would be tied to the identity |
 | Copy of each sent message and reaction | data | Only the user reads it |
+| What the user removed for themselves | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
 | Deletion of the user's own data (kind 5) | data | It signed the events it deletes |
 | Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for five things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, publishing a list (data keys, private relays, DM relays), signing a report, and rewriting its profile.
+The identity is asked for six things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, private relays, DM relays), signing a report, and rewriting its profile.
 
 ## The data key list
 
@@ -116,7 +118,7 @@ The events are those of NIP-78, read with `{"kinds": [78, 30078], "authors": [<d
 
 | Kind | Holds | Content, once decrypted |
 |------|-------|-------------------------|
-| 78, regular | what is written once: the copy of a message, a reaction or a deletion | `{"rumor": <rumor>, "expiration": <seconds>}`, the second entry only when it disappears |
+| 78, regular | what is written once: the copy of a message, a reaction or a deletion, and a removal | `{"rumor": <rumor>, "expiration": <seconds>}`, the second entry only when it disappears |
 | 30078, addressable | what is rewritten: the state | `{"name": <name>, "content": <text>}` |
 
 A gift wrap hides who wrote an event from the relay. Here the writer is the reader, and the `p` tag named the data key anyway. Without the wrap, a relay replaces a state by its next version on its own, a deletion is a plain NIP-09 one, and reading costs the data key one decryption instead of two.
@@ -145,7 +147,7 @@ State is a kind 30078 signed by the data key, under one of these names:
 |---------|---------|
 | `iolite:read:<conversation>` | `created_at` of the last message read |
 | `iolite:draft:<conversation>` | the unsent text |
-| `iolite:conversation:<conversation>` | JSON object of the settings of the conversation. Only `disappearAfter` is written so far, and the entries a client does not know are kept |
+| `iolite:conversation:<conversation>` | JSON object of the settings of the conversation: `disappearAfter`, a number of seconds, and `accepted`, `true` for one the user takes part in (see [Requests](#requests)). The entries a client does not know are kept |
 | `iolite:settings` | app settings |
 | `iolite:blocked` | JSON array of the blocked pubkeys |
 
@@ -164,6 +166,25 @@ The relays are tidied by the data keys. iolite keeps, for each message the user 
 Deleting costs the identity what sending cost: one encryption and one signature per recipient. Nothing is asked of it on the way in beyond opening the wrap.
 
 NIP-17 has no event for an edit: the message is deleted and another one takes its place. The user edits a text they sent (kind 14) that way. The new rumor has the tags and the `created_at` of the old one, so it holds the same place in the conversation and keeps the name it gave a group, and another id since its content differs. Its wraps and copies have the expiration the old ones had: an edit does not give a message more time. The events of the new message and of the deletion are all made before any is published, so a signer that refuses midway leaves the message as it was. Nothing marks a message as edited, on either side, and a client that does not follow the deletion shows both texts. An edit costs the identity two encryptions and two signatures per recipient.
+
+### Removing for oneself
+
+The user removes a message someone else sent, or a whole conversation. Nobody is asked for anything and nobody learns it: the others keep what they have.
+
+- The gift wraps are deleted from the message relays of the identity. NIP-59 gives that right to the one a wrap is for, so the identity signs a kind 5 that names the ids of the wraps in its `e` tags, with a `k` tag of `1059`. The reactions to the message go with it.
+- The other devices of the user learn it from the data keys: a kind 5 rumor with the identity as `pubkey` and an `e` tag per message, under a kind 78. It has no `p` tag, which tells it from the deletion of [a message the user takes back](#deleting-and-editing-a-message): it was sent to nobody, and it holds for messages of anyone.
+
+The device keeps the ids it removed, so a relay that still serves a wrap does not bring its message back. A message the user sent, removed with its conversation, loses its copies under the data keys. Its file stays on its servers, since the others still open it.
+
+A removal names 400 messages at most. A longer conversation takes several, so it costs the identity one signature for 400 wraps. A conversation that was removed comes back when someone writes there again.
+
+### Requests
+
+Anyone who knows a pubkey can write to it. A conversation is a request until one of these is true: the user wrote in it, the user accepted it, someone who wrote in it is followed by the identity (kind 3), or someone who wrote in it is a member of a conversation the user takes part in. Requests have their place apart from the other conversations. They are not hidden: a user who has nothing else sees them at once.
+
+Accepting writes `accepted` in the settings of the conversation, so it is state of the data keys: the identity signs nothing and the sender is not told. Answering accepts as well, without writing anything. When the last message the user sent there disappears, the setting takes its place.
+
+iolite reads the follow list at each launch and keeps it on the device. It never writes it.
 
 ### Replies
 
@@ -215,7 +236,15 @@ The blob goes to Blossom. The upload is authorized (kind 24242) by the first act
 
 The rumor is sent like a text: wrapped once per recipient by the identity, and copied once per active `dm` key. Another device needs nothing but a data key to open a file the user sent.
 
-On the way in, the blob is read from the address in the rumor, then from its `fallback` addresses, then from the Blossom servers of the sender (BUD-03). It has to hash to the `x` tag and to decrypt. An image shows itself in a conversation the user already wrote in. Where they never did, it waits to be asked for: downloading it tells its server the address of the reader and the time they read, and anyone can send a message.
+An image or a film leaves the device without what its camera wrote beside it, the place it was taken included. The pixels are not touched: JPEG, PNG, WebP, HEIF, AVIF, MP4 and QuickTime files lose those parts alone, but for the side the picture is up on and its colors. An image in another format is drawn again as a PNG. When neither works, iolite says so before the file is sent.
+
+A file that no server answers for waits on the device, encrypted already, and goes out once one does: iolite tries again by itself, later and later up to every 11 minutes, at each launch, and when a message relay comes back. It waits on this device alone. Only servers that all refuse it stop that, and the user then reads why, and tries again or gives up.
+
+A voice message is a file like any other, in AAC, or in WAV where the device does not write AAC.
+
+On the way in, the blob is read from the address in the rumor, then from its `fallback` addresses, then from the Blossom servers of the sender (BUD-03). It has to hash to the `x` tag and to decrypt. An image shows itself in a conversation the user wrote in or accepted. Elsewhere it waits to be asked for: downloading it tells its server the address of the reader and the time they read, and anyone can send a message. A sound and a film wait for the user to play them, everywhere.
+
+The players of most platforms read a file, not bytes. An opened sound or film is then on the disk, in a folder of the app that other accounts of the device cannot read, until it leaves the screen. What a crash left there is deleted at the next launch.
 
 When a message that disappears carried a file, the data keys ask its servers to delete the blob. Only the key that uploaded it can, so every `dm` key this device reaches tries in turn. This tidies up, as the rest does: a server that was not reached keeps a blob whose key went with the message.
 
@@ -280,6 +309,17 @@ The backup is one text with the nsec of the identity on its first line, then one
 
 Both decrypted lists are cached locally. The identity is asked again only when a newer event of one of them appears.
 
+### Reading the relays
+
+The same way for the message relays, with the gift wraps of the identity, and for the private relays, with the events of each data key. For each relay:
+
+1. A subscription gives what is new. It has no `since`: a wrap is dated up to two days before it is sent, and the copy of a device that was offline may be older.
+2. What was already there is read back in time, 500 events at once, each page with the date of the oldest event of the one before as its `until`.
+3. Once everything was read, iolite keeps the date. The next launch reads the 30 days before it alone, and a connection that comes back does the same.
+4. After 30 days, everything is read once more, for what a device wrote offline longer than that.
+
+A page a relay does not give is asked again later, and the date is not kept until then. What a signer did not open is kept on the device and tried at the next launch.
+
 ### Rotation
 
 1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.
@@ -301,7 +341,9 @@ Local data sits behind one `LocalStore` interface: SQLite (`sqlite3`) on native 
 
 The identity and the data keys are plain `NostrSigner`s, saved to secure storage and restored by the same code. They never mix: the identity is the one signer of the session, and the data keys sit in a separate set that refuses the identity's pubkey. The identity seals through `GiftWrap`, a data key signs its events directly, and each is the `AuthPolicy` of the requests on its relays.
 
-Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` with a persistent `DecryptionCache` makes that a one-time cost per device.
+Incoming messages cost the identity two decryptions each, once per device: the store keeps the opened rumors and the ids of the wraps they came in. A `CachedNostrSigner` with a persistent `DecryptionCache` does the same for the lists. Messages and state do not go through it, since the cache would keep the text of what was deleted or expired.
+
+The store is not encrypted. On Android it is left out of the backups and of the copy to a new phone.
 
 ## Open points
 
@@ -318,10 +360,11 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 - **Data written in gift wraps.** iolite first kept everything in gift wraps p-tagged to the data key. It no longer reads them. A device that already opened them still has their data, and writes all of it again as NIP-78 events the first time it knows the private relays. The old wraps stay on their relays, and a rotation asks only the current ones to forget the old key.
 - **Relays that left the list.** Nothing erases the data there. A relay that joins gets what this device holds: what only the relays that left have, and no device read, is not copied.
 - **A change made while iolite is open.** When another app changes the private relays, iolite follows at its next launch.
-- **Reactions, past the first version.** The user picks among six emojis, or one that someone else already gave. A NIP-30 custom emoji shows as its shortcode: loading its image would tell a server who reads. In a group, nothing says who gave a reaction, only how many did. A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
-- **Replies, past the first version.** A tap on the quote does not go to the message it shows. The message being answered is kept by the screen, not with the draft: it does not follow the user to another device, and it is forgotten when the conversation is closed. An edit leaves the answers to the old text without their quote: NIP-17 has no event that ties the new id to the old one.
-- **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A client that does not read the wrapped kind 5 keeps the message.
-- **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. An upload that fails is not retried, there is no queue for it. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A photo goes out with its metadata, the place it was taken included.
+- **Reactions, past the first version.** The user picks among six emojis, or one that someone else already gave. A NIP-30 custom emoji shows as its shortcode: loading its image would tell a server who reads. A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
+- **Replies, past the first version.** The message being answered is kept by the screen, not with the draft: it does not follow the user to another device, and it is forgotten when the conversation is closed. An edit leaves the answers to the old text without their quote: NIP-17 has no event that ties the new id to the old one.
+- **Deletion and edit, past the first version.** A file is deleted but not edited. When iolite follows the deletion of a sender, it leaves the wrap on the message relays, though the recipient may delete it there as they do for what they remove: that would cost the identity one signature. A wrap that was opened before iolite kept which message each one holds may stay there too when its message is removed. A message the user sent is taken back for everyone, or removed with its conversation, but not removed alone for oneself. A client that does not read the wrapped kind 5 keeps the message.
+- **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A film is not played on Windows and Linux, where `video_player` has nothing: it is saved. A film that some action cameras made holds a track of positions, which stays in it.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
-- **Paging.** Each launch asks the relays for every event again, and skips the ones it already opened. There is no `since` and no paging for a long history: a new device reads of it what a relay serves at once, 500 or 1000 events on most.
+- **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes. They can be deleted one by one only.
+- **Backups of iOS.** The store goes to iCloud with the rest of the app.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

@@ -758,5 +758,51 @@
   "bunkerAddress": "bunker:// address",
   "connect": "Connect",
   "scanWithSigner": "Scan this with your signer, or paste the address into it",
-  "waitsForSigner": "iolite waits here until the signer connects."
+  "waitsForSigner": "iolite waits here until the signer connects.",
+  "openLink": "Open {host}",
+  "@openLink": {
+    "placeholders": {
+      "host": { "type": "String" }
+    }
+  },
+  "linkNotOpened": "This link could not be opened.",
+  "goToAnswered": "Go to the original message",
+  "latestMessages": "Latest messages",
+  "reactions": "Reactions",
+  "seeReactions": "See the reactions",
+  "removeMessageBody": "It leaves your devices and your message relays. The others keep it.",
+  "deleteConversation": "Delete the conversation",
+  "deleteConversationTitle": "Delete this conversation?",
+  "deleteConversationBody": "All its messages leave your devices and your message relays. The others keep them. It comes back if someone writes there again.",
+  "deleteNotesBody": "All it holds leaves your devices and your data relays.",
+  "messageRequests": "Message requests",
+  "requestCount": "{count, plural, =1{1 request} other{{count} requests}}",
+  "@requestCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "requestFromPerson": "You do not follow this person and never wrote to them. Answering accepts the conversation.",
+  "requestFromGroup": "You do not follow the people who write here and never wrote to them. Answering accepts the conversation.",
+  "accept": "Accept",
+  "audio": "Audio",
+  "video": "Video",
+  "play": "Play",
+  "pause": "Pause",
+  "playPosition": "{position} of {duration}",
+  "@playPosition": {
+    "placeholders": {
+      "position": { "type": "String" },
+      "duration": { "type": "String" }
+    }
+  },
+  "mediaNotPlayed": "This device cannot play this file, but it can save it.",
+  "recordVoice": "Record a voice message",
+  "recording": "Recording",
+  "discardRecording": "Discard the recording",
+  "voiceMessage": "Voice message",
+  "microphoneRefused": "iolite has no access to the microphone. Allow it in the settings of this device.",
+  "notRecorded": "The recording did not work.",
+  "fileWaiting": "No file server answers. It will be sent once one does.",
+  "metadataKept": "iolite could not remove where and when it was taken."
 }

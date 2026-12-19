@@ -17,6 +17,9 @@ class FakeBlossom {
   /// The servers that take no upload.
   final refusing = <String>{};
 
+  /// No server answers, as without a network.
+  var isDown = false;
+
   /// What was asked of the servers, such as `GET https://one.test/abc`.
   final requests = <String>[];
 
@@ -34,6 +37,7 @@ class FakeBlossom {
   ) async {
     requests.add('${request.method} ${request.url}');
     final bytes = await body.toBytes();
+    if (isDown) throw http.ClientException('no network', request.url);
     final server = request.url.origin;
     final stored = blobs[server];
     final path = request.url.pathSegments.join('/');

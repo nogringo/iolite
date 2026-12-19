@@ -23,6 +23,11 @@ abstract final class Tables {
   static const deletions = 'deletions';
   static const reactions = 'reactions';
   static const wraps = 'wraps';
+  static const unopened = 'unopened';
+  static const readRelays = 'read_relays';
+  static const follows = 'follows';
+  static const pendingFiles = 'pending_files';
+  static const pendingBlobs = 'pending_blobs';
   static const state = 'state';
   static const dataEvents = 'data_events';
   static const dataKeyList = 'data_key_list';
@@ -38,6 +43,11 @@ abstract final class Tables {
     deletions,
     reactions,
     wraps,
+    unopened,
+    readRelays,
+    follows,
+    pendingFiles,
+    pendingBlobs,
     state,
     dataEvents,
     dataKeyList,

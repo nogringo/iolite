@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The messages are in clear in the database of the app. Since Android 12,
+     allowBackup does not keep them from being copied to a new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root"/>
+        <exclude domain="file"/>
+        <exclude domain="database"/>
+        <exclude domain="sharedpref"/>
+        <exclude domain="external"/>
+        <exclude domain="device_root"/>
+        <exclude domain="device_file"/>
+        <exclude domain="device_database"/>
+        <exclude domain="device_sharedpref"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root"/>
+        <exclude domain="file"/>
+        <exclude domain="database"/>
+        <exclude domain="sharedpref"/>
+        <exclude domain="external"/>
+        <exclude domain="device_root"/>
+        <exclude domain="device_file"/>
+        <exclude domain="device_database"/>
+        <exclude domain="device_sharedpref"/>
+    </device-transfer>
+</data-extraction-rules>

@@ -35,6 +35,9 @@ String conversationIdOf(Iterable<String> participants) {
 /// of a message takes it back, and anyone can name an id.
 String deletionOf(String id, String author) => '$id:$author';
 
+/// How it is kept that the user removed the message [id], whoever wrote it.
+String removalOf(String id) => '$id:';
+
 /// A group name on one line, as it is sent and shown.
 String cleanSubject(String subject) =>
     subject.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -134,20 +137,40 @@ class ChatFile {
     this.size,
   });
 
+  /// This file once it is at [urls].
+  ChatFile at(List<String> urls) => ChatFile(
+    url: urls.first,
+    mimeType: mimeType,
+    key: key,
+    nonce: nonce,
+    sha256: sha256,
+    fallbacks: urls.skip(1).toList(),
+    width: width,
+    height: height,
+    size: size,
+  );
+
   bool get isImage => mimeType.startsWith('image/');
+  bool get isVideo => mimeType.startsWith('video/');
+  bool get isAudio => mimeType.startsWith('audio/');
   bool get isPdf => mimeType == 'application/pdf';
 
   /// Null for a rumor iolite cannot open: another algorithm, a key that is
   /// not one of AES, or an address that is not on the web.
   static ChatFile? tryFromRumor(Nip01Event rumor) {
-    String? tag(String name) => rumor.getFirstTag(name);
+    final url = rumor.content.trim();
+    return _isWebUrl(url) ? fromTags(rumor.tags, url: url) : null;
+  }
+
+  /// The file that [toTags] described.
+  static ChatFile? fromTags(List<List<String>> tags, {String url = ''}) {
+    String? tag(String name) =>
+        tags.where((tag) => tag.length > 1 && tag[0] == name).firstOrNull?[1];
     if (tag('encryption-algorithm')?.toLowerCase() != algorithm) return null;
     final key = _bytesOf(tag('decryption-key'));
     final nonce = _bytesOf(tag('decryption-nonce'));
     if (key == null || nonce == null) return null;
     if (!const [16, 24, 32].contains(key.length)) return null;
-    final url = rumor.content.trim();
-    if (!_isWebUrl(url)) return null;
     final x = tag('x')?.toLowerCase();
     final dim = RegExp(r'^(\d+)x(\d+)$').firstMatch(tag('dim') ?? '');
     return ChatFile(
@@ -157,7 +180,7 @@ class ChatFile {
       nonce: nonce,
       sha256: x != null && _sha256Hex.hasMatch(x) ? x : null,
       fallbacks: [
-        for (final tag in rumor.tags)
+        for (final tag in tags)
           if (tag.length > 1 && tag[0] == 'fallback' && _isWebUrl(tag[1]))
             tag[1],
       ],
@@ -325,6 +348,10 @@ const kBlockedState = 'iolite:blocked';
 /// The setting of a conversation that holds the seconds after which what the
 /// user sends there disappears.
 const kDisappearAfter = 'disappearAfter';
+
+/// The setting that says the user takes part in a conversation where none of
+/// their messages is left, or none ever was.
+const kAccepted = 'accepted';
 
 /// The settings in the content of a [settingsOf] entry, a JSON object.
 Map<String, Object?> settingsIn(String? content) {

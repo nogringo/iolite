@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +21,7 @@ import 'moderation.dart';
 import 'new_chat_dialog.dart';
 import 'npub_dialog.dart';
 import 'profile_widgets.dart';
+import 'removal.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
@@ -35,6 +37,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   String? _openId;
   MessageTarget? _target;
+
+  /// Whether the list shows what strangers wrote, instead of the rest.
+  bool _inRequests = false;
   final _search = TextEditingController();
   String _query = '';
 
@@ -86,7 +91,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
+        builder: (context) => Scaffold(
           body: SafeArea(
             child: ChatView(
               chat: _chat,
@@ -94,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
               conversation: conversation,
               showBack: true,
               target: target,
+              onRemoved: () => Navigator.of(context).pop(),
             ),
           ),
         ),
@@ -155,6 +161,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             profiles: _profiles,
                             conversation: open,
                             target: _target,
+                            onRemoved: () => setState(() => _openId = null),
                           ),
                   ),
                 ],
@@ -168,8 +175,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _list(bool wide) {
     final conversations = _chat.conversations;
+    final requests = conversations.where(_chat.isRequest).toList();
+    final others = conversations
+        .whereNot((conversation) => _chat.isRequest(conversation))
+        .toList();
     final l10n = context.l10n;
     final query = SearchQuery(_query);
+    if (requests.isEmpty) _inRequests = false;
+    // where nothing else is, they need no place of their own
+    if (_inRequests && others.isNotEmpty) {
+      return _requestList(requests, wide);
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.messages),
@@ -276,9 +292,21 @@ class _HomeScreenState extends State<HomeScreen> {
                     onNew: () => _newChat(wide: wide),
                   )
                 : ListView.builder(
-                    itemCount: conversations.length,
-                    itemBuilder: (context, index) =>
-                        _tile(conversations[index], wide),
+                    itemCount:
+                        conversations.length -
+                        (others.isEmpty ? 0 : requests.length) +
+                        (requests.isEmpty ? 0 : 1),
+                    itemBuilder: (context, index) {
+                      final shown = others.isEmpty ? requests : others;
+                      if (requests.isEmpty) return _tile(shown[index], wide);
+                      if (index > 0) return _tile(shown[index - 1], wide);
+                      return others.isEmpty
+                          ? _SectionTitle(l10n.messageRequests)
+                          : _RequestsTile(
+                              count: requests.length,
+                              onTap: () => setState(() => _inRequests = true),
+                            );
+                    },
                   ),
           ),
         ],
@@ -286,12 +314,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _requestList(List<Conversation> requests, bool wide) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) setState(() => _inRequests = false);
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => setState(() => _inRequests = false),
+        ),
+        title: Text(context.l10n.messageRequests),
+      ),
+      body: ListView.builder(
+        itemCount: requests.length,
+        itemBuilder: (context, index) => _tile(requests[index], wide),
+      ),
+    ),
+  );
+
   Widget _tile(Conversation conversation, bool wide) => _ConversationTile(
     chat: _chat,
     profiles: _profiles,
     conversation: conversation,
     selected: wide && conversation.id == _openId,
     onTap: () => _open(conversation, wide: wide),
+    onRemoved: () {
+      if (conversation.id == _openId) setState(() => _openId = null);
+    },
   );
 
   Widget _found(SearchQuery query, bool wide) {
@@ -338,6 +388,33 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Where what strangers wrote waits, above the other conversations.
+class _RequestsTile extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+
+  const _RequestsTile({required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: scheme.surfaceContainerHigh,
+        foregroundColor: scheme.onSurfaceVariant,
+        child: const Icon(Icons.person_add_alt),
+      ),
+      title: Text(
+        context.l10n.messageRequests,
+        style: const TextStyle(fontWeight: FontWeight.w500),
+      ),
+      subtitle: Text(context.l10n.requestCount(count)),
+      trailing: const Icon(Icons.chevron_right),
     );
   }
 }
@@ -469,16 +546,26 @@ class _ConversationTile extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// The user deleted the conversation.
+  final VoidCallback onRemoved;
+
   const _ConversationTile({
     required this.chat,
     required this.profiles,
     required this.conversation,
     required this.selected,
     required this.onTap,
+    required this.onRemoved,
   });
 
-  /// Report and block without opening the conversation, which would mark
-  /// it read.
+  Future<void> _remove(BuildContext context) async {
+    if (await confirmRemoveConversation(context, chat, conversation)) {
+      onRemoved();
+    }
+  }
+
+  /// Report, block and delete without opening the conversation, which would
+  /// mark it read.
   Future<void> _menu(BuildContext context, Offset at) async {
     final others = conversation.othersThan(chat.me);
     final overlay =
@@ -489,29 +576,34 @@ class _ConversationTile extends StatelessWidget {
         at & Size.zero,
         Offset.zero & overlay.size,
       ),
-      items: others.length > 1
-          ? groupActions(
-              context,
-              chat: chat,
-              profiles: profiles,
-              conversation: conversation,
-            )
-          : accountActions(
-              context,
-              chat: chat,
-              profiles: profiles,
-              pubkey: others.first,
-            ),
+      items: [
+        if (others.length > 1)
+          ...groupActions(
+            context,
+            chat: chat,
+            profiles: profiles,
+            conversation: conversation,
+          )
+        // nobody to report in the notes to oneself
+        else if (others.first != chat.me)
+          ...accountActions(
+            context,
+            chat: chat,
+            profiles: profiles,
+            pubkey: others.first,
+          ),
+        PopupMenuItem(
+          enabled: chat.canWrite,
+          value: () => _remove(context),
+          child: Text(context.l10n.deleteConversation),
+        ),
+      ],
     );
     if (context.mounted) action?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    // nobody to report in the notes to oneself
-    if (conversation.othersThan(chat.me).first == chat.me) {
-      return _tile(context);
-    }
     void menuAtCenter() {
       final box = context.findRenderObject()! as RenderBox;
       _menu(context, box.localToGlobal(box.size.center(Offset.zero)));
@@ -540,11 +632,17 @@ class _ConversationTile extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final others = conversation.othersThan(chat.me).toList();
-    final last = chat.lastOf(conversation)!;
+    final last = chat.lastOf(conversation);
+    final waiting = chat.pendingFilesOf(conversation).lastOrNull;
+    final at = last?.createdAt ?? waiting?.createdAt;
     final unread = chat.unreadOf(conversation);
     final draft = chat.draft(conversation.id);
     final String preview;
-    if (chat.isGroup(conversation) && last.onlyNames) {
+    if (last == null) {
+      preview = waiting == null
+          ? ''
+          : l10n.ownMessagePreview(fileLabel(l10n, waiting.file));
+    } else if (chat.isGroup(conversation) && last.onlyNames) {
       preview = last.subject!.isEmpty
           ? l10n.groupNameRemoved
           : l10n.groupNamed(last.subject!);
@@ -578,7 +676,7 @@ class _ConversationTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(formatTime(last.createdAt), style: _timeStyle(theme)),
+          if (at != null) Text(formatTime(at), style: _timeStyle(theme)),
         ],
       ),
       subtitle: Row(

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dostr_bip340/dostr_bip340.dart';
@@ -17,6 +18,7 @@ import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/media_metadata.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
@@ -310,5 +312,72 @@ void main() {
     await show(sending: true);
     expect(find.byTooltip('Remove the file'), findsNothing);
     expect(find.bySemanticsLabel('Sending the file'), findsOneWidget);
+  });
+
+  testWidgets('a photo and a film lose the place they were taken at', (
+    tester,
+  ) async {
+    for (final (name, mimeType) in [
+      ('photo.jpg', 'image/jpeg'),
+      ('photo.png', 'image/png'),
+      ('film.mp4', 'video/mp4'),
+    ]) {
+      final bytes = File('test/fixtures/$name').readAsBytesSync();
+      final attachment = (await tester.runAsync(
+        () => attachmentOf(name, bytes),
+      ))!;
+      expect(attachment.mimeType, mimeType);
+      expect(attachment.keepsMetadata, isFalse);
+      expect(attachment.bytes, withoutMetadata(bytes, mimeType));
+      expect(attachment.bytes, isNot(bytes));
+    }
+  });
+
+  testWidgets('a film that cannot be cleaned says so', (tester) async {
+    final attachment = (await tester.runAsync(
+      () => attachmentOf('film.avi', Uint8List(100)),
+    ))!;
+    expect(attachment.keepsMetadata, isTrue);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: AttachmentBar(
+            attachment: attachment,
+            sending: false,
+            onRemove: () {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('iolite could not remove where and when it was taken.'),
+      findsOneWidget,
+    );
+  });
+
+  test('a sound in an MP4 stays a sound', () async {
+    final bytes = File('test/fixtures/film.mp4').readAsBytesSync();
+    expect((await attachmentOf('voice.m4a', bytes)).mimeType, 'audio/mp4');
+  });
+
+  testWidgets('a sound and a film wait for the user to play them', (
+    tester,
+  ) async {
+    for (final (mimeType, label) in [
+      ('audio/mp4', 'Audio'),
+      ('video/mp4', 'Video'),
+    ]) {
+      final message = await fileMessage(tester, Uint8List(3000), mimeType);
+      blossom.requests.clear();
+      await pump(tester, message, loadsImage: true);
+      await tester.pump();
+      expect(find.text(label), findsOneWidget);
+      expect(find.text('3 kB'), findsOneWidget);
+      expect(find.byTooltip('Save'), findsOneWidget);
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(blossom.requests, isEmpty);
+    }
   });
 }

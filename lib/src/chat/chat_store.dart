@@ -1,14 +1,16 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dostr_nip01/dostr_nip01.dart';
 
 import '../storage/local_store.dart';
 import 'models.dart';
+import 'pending_file.dart';
 
 /// What the chat keeps on this device: opened rumors, when those that
 /// disappear do, where the copies of those the user sent are, what was taken
-/// back, the events already opened, and the latest version of each piece of
-/// state.
+/// back, the events already opened, how far each relay was read, the files
+/// that wait to be sent, and the latest version of each piece of state.
 class ChatStore {
   final LocalStore store;
 
@@ -73,12 +75,87 @@ class ChatStore {
   Future<void> markDeleted(Iterable<String> deletions) =>
       store.write(Tables.deletions, {for (final key in deletions) key: ''});
 
-  /// The gift wraps and the events of the data keys already opened.
-  Future<Set<String>> knownEvents() async =>
-      (await store.readAll(Tables.wraps)).keys.toSet();
+  /// The gift wraps and the events of the data keys already opened, each with
+  /// the id of the rumor it holds, empty for one that holds none worth it.
+  Future<Map<String, String>> knownEvents() => store.readAll(Tables.wraps);
 
-  Future<void> markKnown(String eventId) =>
-      store.write(Tables.wraps, {eventId: ''});
+  Future<void> markKnown(String eventId, {String rumorId = ''}) =>
+      store.write(Tables.wraps, {eventId: rumorId});
+
+  /// What no signer opened yet.
+  Future<List<Nip01Event>> unopened() async => [
+    for (final event in (await store.readAll(Tables.unopened)).values)
+      ?Nip01Event.tryFromJson(jsonDecode(event)),
+  ];
+
+  Future<void> putUnopened(Nip01Event event) =>
+      store.write(Tables.unopened, {event.id: event.toJsonString()});
+
+  Future<void> deleteUnopened(String eventId) =>
+      store.delete(Tables.unopened, [eventId]);
+
+  /// When [relay] last gave all it holds of [lane] since some day, and when
+  /// all it holds whatever the day, in seconds.
+  Future<({int at, int wholeAt})?> readUpTo(String lane, String relay) async {
+    final saved = await store.read(Tables.readRelays, '$lane $relay');
+    return switch (saved == null ? null : jsonDecode(saved)) {
+      {'at': final int at, 'wholeAt': final int wholeAt} => (
+        at: at,
+        wholeAt: wholeAt,
+      ),
+      _ => null,
+    };
+  }
+
+  Future<void> putReadUpTo(
+    String lane,
+    String relay, {
+    required int at,
+    required int wholeAt,
+  }) => store.write(Tables.readRelays, {
+    '$lane $relay': jsonEncode({'at': at, 'wholeAt': wholeAt}),
+  });
+
+  /// False on a device whose signers kept the text of what they opened.
+  Future<bool> isCacheClean() async =>
+      await store.read(Tables.readRelays, _cleanKey) != null;
+
+  Future<void> markCacheClean() =>
+      store.write(Tables.readRelays, {_cleanKey: ''});
+
+  static const _cleanKey = 'cache is clean';
+
+  /// Who the identity followed when the relays last told.
+  Future<Set<String>> follows() async =>
+      (await store.readAll(Tables.follows)).keys.toSet();
+
+  Future<void> putFollows(Set<String> pubkeys) async {
+    final gone = (await follows()).difference(pubkeys);
+    await store.delete(Tables.follows, gone);
+    await store.write(Tables.follows, {for (final key in pubkeys) key: ''});
+  }
+
+  Future<List<PendingFile>> pendingFiles() async => [
+    for (final file in (await store.readAll(Tables.pendingFiles)).values)
+      PendingFile.fromMap(jsonDecode(file) as Map<String, Object?>),
+  ];
+
+  /// [encrypted] goes first: a file without it could never be sent.
+  Future<void> putPendingFile(PendingFile file, Uint8List encrypted) async {
+    await store.write(Tables.pendingBlobs, {file.id: base64.encode(encrypted)});
+    await store.write(Tables.pendingFiles, {file.id: jsonEncode(file.toMap())});
+  }
+
+  Future<Uint8List?> pendingBlob(String id) async =>
+      switch (await store.read(Tables.pendingBlobs, id)) {
+        final blob? => base64.decode(blob),
+        null => null,
+      };
+
+  Future<void> deletePendingFile(String id) async {
+    await store.delete(Tables.pendingFiles, [id]);
+    await store.delete(Tables.pendingBlobs, [id]);
+  }
 
   Future<Map<String, StateEntry>> state() async => {
     for (final MapEntry(key: name, :value) in (await store.readAll(

@@ -141,4 +141,91 @@ void main() {
     await until(() => closed);
     await tester.runAsync(relay.stop);
   });
+
+  testWidgets('what strangers write waits apart from the other '
+      'conversations', (tester) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final (bob, closeBob) = (await tester.runAsync(() => openChat(relay)))!;
+    await tester.runAsync(() async {
+      await chat.start();
+      await chat.publishDmRelays([relay.url]);
+      await bob.start();
+      await bob.send({chat.me}, 'hello stranger');
+    });
+    await until(() => chat.conversations.isNotEmpty);
+    final session = Session(_Services(Profiles(NoProfile())), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session),
+      ),
+    );
+    await tester.pump();
+    // nothing else to show: a newcomer reads it at once
+    expect(find.text('Message requests'), findsOneWidget);
+    expect(find.text('hello stranger'), findsOneWidget);
+
+    await tester.runAsync(() => chat.send({chat.me}, 'a note'));
+    await until(() => find.text('You: a note').evaluate().isNotEmpty);
+    expect(find.text('hello stranger'), findsNothing);
+    expect(find.text('1 request'), findsOneWidget);
+
+    await tester.tap(find.text('Message requests'));
+    await tester.pumpAndSettle();
+    expect(find.text('hello stranger'), findsOneWidget);
+    expect(find.text('You: a note'), findsNothing);
+
+    // the system back button leaves the requests, not the app
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('You: a note'), findsOneWidget);
+
+    await tester.tap(find.text('Message requests'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('hello stranger'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Message requests'), findsNothing);
+    expect(find.text('You: a note'), findsOneWidget);
+    expect(find.text('hello stranger'), findsOneWidget);
+
+    await tester.longPress(find.text('You: a note'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete the conversation'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await until(() => find.text('You: a note').evaluate().isEmpty);
+    expect(chat.conversations, hasLength(1));
+    expect(tester.takeException(), isNull);
+
+    for (final close in [close, closeBob]) {
+      var closed = false;
+      unawaited(close().whenComplete(() => closed = true));
+      await until(() => closed);
+    }
+    await tester.runAsync(relay.stop);
+  });
 }

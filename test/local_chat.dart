@@ -48,7 +48,10 @@ class NoDoubts implements MessageRelayChecks {
 }
 
 /// A chat with one data key, and what to close once done with it.
-Future<(ChatService, Future<void> Function())> openChat(MockRelay relay) async {
+Future<(ChatService, Future<void> Function())> openChat(
+  MockRelay relay, {
+  FakeBlossom? blossom,
+}) async {
   final identity = _factory.createWithNewKeyPair();
   final dataKey = _factory.createWithNewKeyPair();
   final relayManager = RelayManager(
@@ -106,8 +109,9 @@ Future<(ChatService, Future<void> Function())> openChat(MockRelay relay) async {
     reqs: reqs,
     queue: queue,
     dmRelaysFetcher: dmRelays,
-    blossom: Blossom(httpClient: FakeBlossom(const []).client),
+    blossom: Blossom(httpClient: (blossom ?? FakeBlossom(const [])).client),
     blossomServers: blossomServers,
+    defaultFileServers: [...?blossom?.blobs.keys],
     store: ChatStore(SqliteLocalStore.inMemory()),
     list: DataKeyList(
       keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],

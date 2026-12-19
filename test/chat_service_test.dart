@@ -47,6 +47,67 @@ class _Device {
   }
 }
 
+/// A signer that may refuse everything, as a person does on their phone.
+class _Moody implements NostrSigner {
+  final NostrSigner signer;
+  var refuses = false;
+
+  _Moody(this.signer);
+
+  Future<T> _ask<T>(Future<T> Function() request) async =>
+      refuses ? throw SignerRequestRejectedException() : await request();
+
+  @override
+  String get publicKey => signer.publicKey;
+
+  @override
+  bool get canSign => true;
+
+  @override
+  Future<Nip01Event> sign(Nip01Event event) => _ask(() => signer.sign(event));
+
+  @override
+  Future<String> encryptNip44({
+    required String plaintext,
+    required String recipientPubkey,
+  }) => _ask(
+    () => signer.encryptNip44(
+      plaintext: plaintext,
+      recipientPubkey: recipientPubkey,
+    ),
+  );
+
+  @override
+  Future<String> decryptNip44({
+    required String ciphertext,
+    required String senderPubkey,
+  }) => _ask(
+    () =>
+        signer.decryptNip44(ciphertext: ciphertext, senderPubkey: senderPubkey),
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SpyCache extends MemoryDecryptionCache {
+  final saved = <String>[];
+
+  @override
+  Future<void> save({
+    required String accountPubkey,
+    required String key,
+    required String plaintext,
+  }) {
+    saved.add(plaintext);
+    return super.save(
+      accountPubkey: accountPubkey,
+      key: key,
+      plaintext: plaintext,
+    );
+  }
+}
+
 Future<_Device> _device(
   MockRelay relay,
   FakeBlossom blossom, {
@@ -102,6 +163,12 @@ Future<_Device> _device(
       blossomServers: blossomServers,
     ),
   )..start();
+  final follows = OutboxFetcher(
+    reqs: reqs,
+    kind: kFollowListKind,
+    nip65Fetcher: nip65,
+    relays: [relay.url],
+  );
   final chat = ChatService(
     identity: identity,
     dataSigners: signers,
@@ -121,6 +188,7 @@ Future<_Device> _device(
       },
     ),
     blossomServers: blossomServers,
+    followsFetcher: follows,
     defaultFileServers: const [_serverOne, _serverTwo],
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list:
@@ -187,6 +255,14 @@ void main() {
   late FakeBlossom blossom;
   late NostrSigner alice, aliceData, bob, bobData;
   final devices = <_Device>[];
+  final stores = <LocalStore>[];
+
+  /// Closed once the devices that write to it are.
+  LocalStore newStore() {
+    final store = SqliteLocalStore.inMemory();
+    stores.add(store);
+    return store;
+  }
 
   Future<_Device> open({
     required NostrSigner identity,
@@ -229,6 +305,10 @@ void main() {
       await device.close();
     }
     devices.clear();
+    for (final store in stores) {
+      await store.close();
+    }
+    stores.clear();
     await relay.stop();
   });
 
@@ -521,8 +601,7 @@ void main() {
     });
 
     test('a change made while the app was closed is followed', () async {
-      final store = SqliteLocalStore.inMemory();
-      addTearDown(store.close);
+      final store = newStore();
       await withData(store: store);
       final ids = idsOn(one);
       await devices.removeLast().close();
@@ -553,8 +632,7 @@ void main() {
     });
 
     test('without any, the data waits on this device', () async {
-      final store = SqliteLocalStore.inMemory();
-      addTearDown(store.close);
+      final store = newStore();
       final a = await open(
         identity: alice,
         dataKeys: [aliceData],
@@ -581,8 +659,7 @@ void main() {
     });
 
     test('what was deleted is not copied', () async {
-      final store = SqliteLocalStore.inMemory();
-      addTearDown(store.close);
+      final store = newStore();
       final (a, conversation) = await withData(store: store);
       final copy = (await a.chat.store.copies()).values.single.values.single;
       await a.chat.deleteMessage(named(conversation, 'hello'));
@@ -595,8 +672,7 @@ void main() {
     });
 
     test('what disappears leaves the copy this device keeps', () async {
-      final store = SqliteLocalStore.inMemory();
-      addTearDown(store.close);
+      final store = newStore();
       final (a, conversation) = await withData(store: store);
       a.chat.setDisappearAfter(conversation.id, 1);
       await a.chat.send({bob.publicKey}, 'for a second');
@@ -614,8 +690,7 @@ void main() {
 
     test('what was written before the events were kept is written '
         'again', () async {
-      final store = SqliteLocalStore.inMemory();
-      addTearDown(store.close);
+      final store = newStore();
       final (_, conversation) = await withData(store: store);
       await devices.removeLast().close();
       final kept = await store.readAll(Tables.dataEvents);
@@ -658,8 +733,7 @@ void main() {
     });
 
     test('one that refuses the data key says so until it takes it', () async {
-      final store = SqliteLocalStore.inMemory();
-      addTearDown(store.close);
+      final store = newStore();
       two.rejectEventsWith = 'restricted: not a member';
       final (a, conversation) = await withData(store: store);
       a.chat.setDataRelays([one.url, two.url]);
@@ -783,8 +857,7 @@ void main() {
     test(
       'an ignored event is never opened, at the next launch either',
       () async {
-        final store = SqliteLocalStore.inMemory();
-        addTearDown(store.close);
+        final store = newStore();
         final giftWrap = GiftWrap(
           signer: () => bob,
           eventVerifier: Bip340EventVerifier(),
@@ -1081,8 +1154,7 @@ void main() {
   });
 
   test('a message that expired while the app was closed is gone', () async {
-    final store = SqliteLocalStore.inMemory();
-    addTearDown(store.close);
+    final store = newStore();
     final a = await open(identity: alice, dataKeys: [aliceData], store: store);
     final conversation = a.chat.conversationWith({bob.publicKey});
     a.chat.setDisappearAfter(conversation.id, 2);
@@ -1236,8 +1308,7 @@ void main() {
   });
 
   test('a message deleted while the app was closed is gone', () async {
-    final store = SqliteLocalStore.inMemory();
-    addTearDown(store.close);
+    final store = newStore();
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final b = await open(identity: bob, dataKeys: [bobData], store: store);
     await a.chat.send({bob.publicKey}, 'oops');
@@ -1917,8 +1988,7 @@ void main() {
     test(
       'a reaction taken back leaves both sides and the data relays',
       () async {
-        final store = SqliteLocalStore.inMemory();
-        addTearDown(store.close);
+        final store = newStore();
         final a = await open(identity: alice, dataKeys: [aliceData]);
         final b = await open(identity: bob, dataKeys: [bobData], store: store);
         await a.chat.send({bob.publicKey}, 'hello');
@@ -2327,8 +2397,372 @@ void main() {
       await a.chat.deleteMessage(sent);
       expect(conversation.messages, isEmpty);
       expect(a.chat.openedFile(sent), isNull);
-      expect(blossom.blobs[_serverOne], isEmpty);
-      expect(blossom.blobs[_serverTwo], isEmpty);
+      await _until(
+        () =>
+            blossom.blobs[_serverOne]!.isEmpty &&
+            blossom.blobs[_serverTwo]!.isEmpty,
+      );
+    });
+  });
+
+  group('removed for oneself', () {
+    List<Nip01Event> deletionsBy(NostrSigner signer) => relay.matchingEvents(
+      Filter(kinds: [kDeletionKind], authors: [signer.publicKey]),
+    );
+
+    test('a received message leaves the devices and the relays of who removes '
+        'it, and nobody is told', () async {
+      final store = newStore();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData], store: store);
+      final other = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'keep');
+      await a.chat.send({bob.publicKey}, 'remove');
+      await _until(() => contentsOf(b).length == 2);
+      await _until(() => contentsOf(other).length == 2);
+      final wraps = _wrapsFor(relay, bob.publicKey);
+      expect(wraps, hasLength(2));
+
+      await b.chat.removeMessages([
+        named(b.chat.conversations.single, 'remove'),
+      ]);
+      expect(contentsOf(b), ['keep']);
+      await _until(() => contentsOf(other).length == 1);
+      expect(contentsOf(other), ['keep']);
+      await _until(() => _wrapsFor(relay, bob.publicKey).length == 1);
+      final deletion = deletionsBy(bob).single;
+      expect(wraps.map((wrap) => wrap.id), contains(deletion.getFirstTag('e')));
+      expect(deletion.getFirstTag('k'), '1059');
+
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(contentsOf(a), hasLength(2));
+      expect(_wrapsFor(relay, alice.publicKey), isEmpty);
+
+      // a relay that kept the wrap changes nothing
+      wraps.forEach(relay.events.add);
+      await devices.removeAt(1).close();
+      final again = await open(
+        identity: bob,
+        dataKeys: [bobData],
+        store: store,
+      );
+      final late = await open(identity: bob, dataKeys: [bobData]);
+      await _until(() => contentsOf(late).isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(contentsOf(again), ['keep']);
+      expect(contentsOf(late), ['keep']);
+    });
+
+    test('a conversation leaves with all there is in it, and comes back with '
+        'a new message', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      final other = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'theirs');
+      await _until(() => contentsOf(b).isNotEmpty);
+      final conversation = b.chat.conversations.single;
+      await b.chat.sendFile(
+        {alice.publicKey},
+        Uint8List.fromList(List.generate(100, (i) => i)),
+        mimeType: 'application/pdf',
+      );
+      await b.chat.toggleReaction(conversation.messages.first, '\u{1F44D}');
+      b.chat.setDraft(conversation.id, 'a draft');
+      await _until(() => contentsOf(a).length == 2);
+      await _until(() => contentsOf(other).length == 2);
+
+      await b.chat.removeConversation(conversation);
+      expect(b.chat.conversations, isEmpty);
+      expect(b.chat.draft(conversation.id), isEmpty);
+      await _until(() => other.chat.conversations.isEmpty);
+      await _until(() => _wrapsFor(relay, bob.publicKey).isEmpty);
+      // the identity signs once, however many they are
+      expect(deletionsBy(bob), hasLength(1));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(contentsOf(a), hasLength(2));
+      expect(blossom.blobs[_serverOne], isNotEmpty);
+
+      await a.chat.send({bob.publicKey}, 'still there?');
+      await _until(() => contentsOf(b).isNotEmpty);
+      expect(contentsOf(b), ['still there?']);
+      expect(b.chat.isRequest(b.chat.conversations.single), isFalse);
+    });
+
+    test(
+      'notes to oneself leave with their files, which nobody else has',
+      () async {
+        final a = await open(identity: alice, dataKeys: [aliceData]);
+        final other = await open(identity: alice, dataKeys: [aliceData]);
+        Future<void> sendNotes() async {
+          await a.chat.send({alice.publicKey}, 'a note');
+          await a.chat.sendFile(
+            {alice.publicKey},
+            Uint8List.fromList(List.generate(100, (i) => i)),
+            mimeType: 'application/pdf',
+          );
+          await _until(() => contentsOf(other).length == 2);
+          expect(blossom.blobs[_serverOne], isNotEmpty);
+        }
+
+        await sendNotes();
+        final notes = a.chat.conversations.single;
+        await a.chat.deleteMessage(notes.last!);
+        await _until(() => blossom.blobs[_serverOne]!.isEmpty);
+        await _until(() => contentsOf(other).length == 1);
+
+        await a.chat.removeConversation(notes);
+        await _until(() => other.chat.conversations.isEmpty);
+
+        await sendNotes();
+        await a.chat.removeConversation(a.chat.conversations.single);
+        await _until(() => other.chat.conversations.isEmpty);
+        await _until(() => blossom.blobs[_serverOne]!.isEmpty);
+      },
+    );
+
+    test('an identity that refuses leaves the message where it is', () async {
+      final identity = _Moody(bob);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: identity, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => contentsOf(b).isNotEmpty);
+      identity.refuses = true;
+      await expectLater(
+        b.chat.removeMessages(b.chat.conversations.single.messages),
+        throwsA(isA<SignerRequestRejectedException>()),
+      );
+      expect(contentsOf(b), ['hello']);
+      expect(_wrapsFor(relay, bob.publicKey), hasLength(1));
+    });
+  });
+
+  test(
+    'a message the signer did not open is opened at the next launch',
+    () async {
+      final store = newStore();
+      final identity = _Moody(bob)..refuses = true;
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(
+        identity: identity,
+        dataKeys: [bobData],
+        store: store,
+      );
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() async => (await b.chat.store.unopened()).isNotEmpty);
+      expect(contentsOf(b), isEmpty);
+      await devices.removeLast().close();
+
+      // the relay is not asked for it again
+      relay.events.removeWhere(
+        (event) => event.kind == GiftWrap.kGiftWrapEventKind,
+      );
+      identity.refuses = false;
+      final again = await open(
+        identity: identity,
+        dataKeys: [bobData],
+        store: store,
+      );
+      await _until(() => contentsOf(again).isNotEmpty);
+      await _until(() async => (await again.chat.store.unopened()).isEmpty);
+    },
+  );
+
+  test('what is opened stays out of the cache of the signers', () async {
+    final cache = _SpyCache();
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(
+      identity: CachedNostrSigner(bob, cache: cache),
+      dataKeys: [bobData],
+    );
+    await a.chat.send({bob.publicKey}, 'hello');
+    await _until(() => contentsOf(b).isNotEmpty);
+    expect(cache.saved, isEmpty);
+  });
+
+  group('requests', () {
+    test('a stranger is one until the user answers', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => contentsOf(b).isNotEmpty);
+      final conversation = b.chat.conversations.single;
+      expect(b.chat.isRequest(conversation), isTrue);
+      expect(a.chat.isRequest(a.chat.conversations.single), isFalse);
+
+      await b.chat.send({alice.publicKey}, 'hi');
+      expect(b.chat.isRequest(conversation), isFalse);
+    });
+
+    test('accepting one tells the other devices, and nobody else', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      final other = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => contentsOf(b).isNotEmpty);
+      await _until(() => contentsOf(other).isNotEmpty);
+      expect(other.chat.isRequest(other.chat.conversations.single), isTrue);
+
+      b.chat.accept(b.chat.conversations.single);
+      expect(b.chat.isRequest(b.chat.conversations.single), isFalse);
+      await _until(
+        () => !other.chat.isRequest(other.chat.conversations.single),
+      );
+      expect(_wrapsFor(relay, alice.publicKey), isEmpty);
+    });
+
+    test('who the user follows or talks to is no stranger', () async {
+      final carol = _factory.createWithNewKeyPair();
+      final dave = _factory.createWithNewKeyPair();
+      for (final someone in [carol, dave]) {
+        for (final list in await _relayLists(relay, someone)) {
+          relay.publish(list);
+        }
+      }
+      relay.publish(
+        await bob.sign(
+          Nip01Event(
+            pubkey: bob.publicKey,
+            kind: kFollowListKind,
+            tags: [
+              ['p', carol.publicKey],
+            ],
+            content: '',
+          ),
+        ),
+      );
+      final store = newStore();
+      final b = await open(identity: bob, dataKeys: [bobData], store: store);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final c = await open(
+        identity: carol,
+        dataKeys: [_factory.createWithNewKeyPair()],
+      );
+      final d = await open(
+        identity: dave,
+        dataKeys: [_factory.createWithNewKeyPair()],
+      );
+      await b.chat.send({alice.publicKey}, 'hello alice');
+      await c.chat.send({bob.publicKey}, 'hello from carol');
+      await d.chat.send({bob.publicKey}, 'hello from dave');
+      await a.chat.send({bob.publicKey, dave.publicKey}, 'a group');
+      await _until(() => contentsOf(b).length == 4);
+      await _until(() async => (await b.chat.store.follows()).isNotEmpty);
+      List<String> requestsOf(_Device device) => [
+        for (final conversation in device.chat.conversations)
+          if (device.chat.isRequest(conversation)) conversation.last!.content,
+      ];
+      expect(requestsOf(b), ['hello from dave']);
+
+      // at the next launch, before any relay answers
+      await devices.removeAt(0).close();
+      relay.answerRequests = false;
+      final again = await open(
+        identity: bob,
+        dataKeys: [bobData],
+        store: store,
+      );
+      expect(requestsOf(again), ['hello from dave']);
+      relay.answerRequests = true;
+    });
+
+    test('a conversation stays accepted once the messages of the user '
+        'disappeared', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      await _until(() => contentsOf(b).isNotEmpty);
+      final conversation = b.chat.conversations.single;
+      b.chat.setDisappearAfter(conversation.id, 1);
+      await b.chat.send({alice.publicKey}, 'for a second');
+      await _until(() => contentsOf(b).length == 1);
+      expect(contentsOf(b), ['hello']);
+      expect(b.chat.isRequest(conversation), isFalse);
+    });
+  });
+
+  group('files that wait', () {
+    final photo = Uint8List.fromList(List.generate(500, (i) => i % 251));
+
+    test('one no server answers for is sent at the next launch', () async {
+      final store = newStore();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      blossom.isDown = true;
+      await a.chat.sendFile(
+        {bob.publicKey},
+        photo,
+        mimeType: 'image/png',
+        width: 4,
+        height: 3,
+      );
+      final conversation = a.chat.conversations.single;
+      expect(conversation.messages, isEmpty);
+      final waiting = a.chat.pendingFilesOf(conversation).single;
+      expect(waiting.refusal, isNull);
+      expect(waiting.file.mimeType, 'image/png');
+      expect(_wrapsFor(relay, bob.publicKey), isEmpty);
+      await devices.removeLast().close();
+
+      blossom.isDown = false;
+      final again = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await _until(
+        () => again.chat.conversations.firstOrNull?.last?.file != null,
+      );
+      final sent = again.chat.conversations.single.last!;
+      expect(
+        again.chat.pendingFilesOf(again.chat.conversations.single),
+        isEmpty,
+      );
+      expect((sent.file!.width, sent.file!.height), (4, 3));
+      expect(await again.chat.openFile(sent), photo);
+      expect(await store.readAll(Tables.pendingFiles), isEmpty);
+      expect(await store.readAll(Tables.pendingBlobs), isEmpty);
+      await _until(() => _wrapsFor(relay, bob.publicKey).length == 1);
+    });
+
+    test('one the user gives up on is not sent', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      blossom.isDown = true;
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      final conversation = a.chat.conversations.single;
+      await a.chat.cancelFile(a.chat.pendingFilesOf(conversation).single);
+      expect(a.chat.conversations, isEmpty);
+      expect(await a.chat.store.pendingFiles(), isEmpty);
+    });
+
+    test('one every server refuses since says why, until it is tried '
+        'again', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      blossom.isDown = true;
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      final conversation = a.chat.conversations.single;
+      final waiting = a.chat.pendingFilesOf(conversation).single;
+
+      blossom
+        ..isDown = false
+        ..refusing.addAll([_serverOne, _serverTwo]);
+      await a.chat.retryFile(waiting);
+      expect(
+        waiting.refusal,
+        isA<ChatFileException>().having(
+          (e) => e.details,
+          'details',
+          contains('not on the list'),
+        ),
+      );
+      expect(a.chat.pendingFilesOf(conversation), [waiting]);
+
+      blossom.refusing.clear();
+      await a.chat.retryFile(waiting);
+      expect(a.chat.pendingFilesOf(conversation), isEmpty);
+      expect(conversation.last!.file, isNotNull);
     });
   });
 

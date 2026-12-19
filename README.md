@@ -11,13 +11,14 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - Nothing to send again a message that did not reach someone. Only when the publish queue gave up on it more than 30 days ago is it wrapped again, for one encryption and one signature.
 - Two decryptions per incoming message, once per device.
 - One encryption and one signature when the data key list or the private relay list (NIP-37, kind 10013) changes, and one decryption per device to read the new version.
+- One signature to remove for oneself a message someone sent, or a whole conversation, for each 400 messages received.
 - One signature when the DM relay list (kind 10050) changes.
 - Nothing to check a DM relay: throwaway keys send it an empty gift wrap, read it back and try to read it as someone else. Only a relay that refuses that one gets another for the identity, which costs one decryption on each of its other devices that is online within the hour.
 - One signature when the relay list (kind 10002) changes. What lives on its write relays is copied to the ones it gains as it is, already signed.
 - One signature per report of an account (NIP-56), which is public.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.
 
-The copy of each sent message and reaction, the read markers, the drafts and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
+The copy of each sent message and reaction, the read markers, the drafts, the accepted requests and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
 
 ## Run
 
@@ -29,13 +30,16 @@ flutter run
 flutter test
 ```
 
+Building for Linux needs GStreamer, which plays the sounds (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian). Recording a voice message there needs `parecord`, `pactl` and `ffmpeg` on the machine that runs iolite.
+
 The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two accounts against a local relay and check where each wrap lands.
 
 ## Layout
 
 - [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, the signers of the keys this device can reach, and how what they sign reaches the private relays.
 - [lib/src/self_list.dart](lib/src/self_list.dart): how a list the identity encrypts to itself is fetched and published, for the data keys and for the private relays ([private_relays.dart](lib/src/private_relays.dart)).
-- [lib/src/chat/](lib/src/chat/): messages, reactions, files and state (read markers, drafts) on top of NIP-59.
+- [lib/src/chat/](lib/src/chat/): messages, reactions, files and state (read markers, drafts) on top of NIP-59. [relay_history.dart](lib/src/chat/relay_history.dart) reads what the relays hold, page after page.
+- [lib/src/media_metadata.dart](lib/src/media_metadata.dart): takes out of a photo or a film what its camera wrote beside it.
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.

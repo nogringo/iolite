@@ -174,8 +174,8 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
-  testWidgets('a mouse shows the menu of the message it is over, and nothing '
-      'is sent from an empty field', (tester) async {
+  testWidgets('a mouse shows the menu of the message it is over, and an '
+      'empty field leaves its place to the microphone', (tester) async {
     tester.view.physicalSize = const Size(340, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -216,16 +216,14 @@ void main() {
     );
     await tester.pump();
 
-    bool sendEnabled() =>
-        tester.widget<IconButton>(find.byType(IconButton).last).onPressed !=
-        null;
-    expect(sendEnabled(), isFalse);
+    expect(find.byTooltip('Record a voice message'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '  ');
     await tester.pump();
-    expect(sendEnabled(), isFalse);
+    expect(find.byTooltip('Send'), findsNothing);
     await tester.enterText(find.byType(TextField), 'third');
     await tester.pump();
-    expect(sendEnabled(), isTrue);
+    expect(find.byTooltip('Send'), findsOneWidget);
+    expect(find.byTooltip('Record a voice message'), findsNothing);
 
     double menuOpacityOf(String content) => tester
         .widget<Opacity>(

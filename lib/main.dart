@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,11 +14,13 @@ import 'src/ui/identity_menu.dart';
 import 'src/ui/l10n.dart';
 import 'src/ui/login_screen.dart';
 import 'src/ui/pending_requests.dart';
+import 'src/ui/playable_media.dart';
 import 'src/ui/setup_screen.dart';
 import 'src/ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(deleteMediaLeftovers());
   runApp(IoliteApp(services: await Services.create()));
   // off by default on the web, where a screen reader would find nothing
   if (kIsWeb) SemanticsBinding.instance.ensureSemantics();

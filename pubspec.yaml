@@ -41,6 +41,11 @@ dependencies:
   pointycastle: ^4.0.0
   qr: ^4.0.1
   pasteboard: ^0.6.2
+  url_launcher: ^6.3.3
+  video_player: ^2.14.1
+  audioplayers: ^6.8.1
+  record: ^7.2.0
+  collection: ^1.19.1
 
 dev_dependencies:
   flutter_test:

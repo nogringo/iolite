@@ -45,7 +45,8 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   /// Those the user already talks to, the latest first.
   late final _people = {
     for (final conversation in widget.chat.conversations)
-      ...conversation.othersThan(widget.chat.me),
+      if (!widget.chat.isRequest(conversation))
+        ...conversation.othersThan(widget.chat.me),
   }.where((pubkey) => pubkey != _me && !widget.chat.isBlocked(pubkey)).toList();
 
   final _picked = <String>{};

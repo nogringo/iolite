@@ -534,6 +534,11 @@ class Session extends ChangeNotifier {
         dmRelaysFetcher: services.dmRelays,
         blossom: services.blossom,
         blossomServers: services.blossomServers,
+        followsFetcher: OutboxFetcher(
+          reqs: services.reqs,
+          kind: kFollowListKind,
+          nip65Fetcher: services.nip65,
+        ),
         store: ChatStore(_store!),
         list: list,
         dataRelays: _privateRelays?.relays ?? const [],

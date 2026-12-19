@@ -11,8 +11,13 @@ import 'package:mime/mime.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
+import '../chat/pending_file.dart';
+import '../media_metadata.dart';
 import 'l10n.dart';
+import 'media_player.dart';
+import 'media_types.dart';
 import 'pasted_files.dart';
+import 'playable_media.dart';
 
 String formatBytes(AppLocalizations l10n, int bytes) => bytes < 999500
     ? l10n.kilobytes(max(1, (bytes / 1000).round()))
@@ -21,6 +26,8 @@ String formatBytes(AppLocalizations l10n, int bytes) => bytes < 999500
 /// What the file of a message is called where it is not shown.
 String fileLabel(AppLocalizations l10n, ChatFile file) {
   if (file.isImage) return l10n.image;
+  if (file.isVideo) return l10n.video;
+  if (file.isAudio) return l10n.audio;
   return file.isPdf ? 'PDF' : l10n.file;
 }
 
@@ -37,6 +44,8 @@ String fileProblemText(
 
 IconData _iconOf(String mimeType) {
   if (mimeType.startsWith('image/')) return Icons.image_outlined;
+  if (mimeType.startsWith('video/')) return Icons.movie_outlined;
+  if (mimeType.startsWith('audio/')) return Icons.audiotrack_outlined;
   return mimeType == 'application/pdf'
       ? Icons.picture_as_pdf_outlined
       : Icons.insert_drive_file_outlined;
@@ -51,12 +60,16 @@ class Attachment {
   /// In pixels, for an image this device can decode.
   final int? width, height;
 
+  /// It may still say where and when a camera took it.
+  final bool keepsMetadata;
+
   const Attachment({
     required this.name,
     required this.bytes,
     required this.mimeType,
     this.width,
     this.height,
+    this.keepsMetadata = false,
   });
 
   bool get isImage => mimeType.startsWith('image/');
@@ -85,12 +98,31 @@ Future<Attachment?> pasteAttachment() async {
 }
 
 /// What [bytes] are goes by what they start with, then by the extension of
-/// [name]. Throws a [ChatFileException] over [kMaxFileBytes].
+/// [name]. A photo or a film loses what its camera wrote beside the picture,
+/// such as the place. Throws a [ChatFileException] over [kMaxFileBytes].
 Future<Attachment> attachmentOf(String name, Uint8List bytes) async {
   if (bytes.length > kMaxFileBytes) {
     throw const ChatFileException(ChatFileProblem.tooLarge);
   }
-  final mimeType =
+  final mimeType = _mimeTypeOf(name, bytes);
+  final isImage = mimeType.startsWith('image/');
+  final clean = withoutMetadata(bytes, mimeType);
+  // drawn again, it has its pixels alone
+  final redrawn = clean == null && isImage ? await _redrawn(bytes) : null;
+  final sent = clean ?? redrawn ?? bytes;
+  final size = isImage ? await _imageSize(sent) : null;
+  return Attachment(
+    name: name,
+    bytes: sent,
+    mimeType: redrawn == null ? mimeType : 'image/png',
+    width: size?.$1,
+    height: size?.$2,
+    keepsMetadata: clean == null && redrawn == null,
+  );
+}
+
+String _mimeTypeOf(String name, Uint8List bytes) {
+  final byStart =
       lookupMimeType(
         name,
         headerBytes: Uint8List.sublistView(
@@ -100,14 +132,19 @@ Future<Attachment> attachmentOf(String name, Uint8List bytes) async {
         ),
       ) ??
       'application/octet-stream';
-  final size = mimeType.startsWith('image/') ? await _imageSize(bytes) : null;
-  return Attachment(
-    name: name,
-    bytes: bytes,
-    mimeType: mimeType,
-    width: size?.$1,
-    height: size?.$2,
-  );
+  // a sound in an MP4 starts like a film
+  final byName = lookupMimeType(name);
+  return byStart.startsWith('video/') && (byName?.startsWith('audio/') ?? false)
+      ? byName!
+      : byStart;
+}
+
+Future<Uint8List?> _redrawn(Uint8List bytes) async {
+  try {
+    return await _drawnAsPng(bytes);
+  } catch (_) {
+    return null;
+  }
 }
 
 /// Decoded, so that a photo its camera turned has the size it is shown at.
@@ -216,6 +253,13 @@ class AttachmentBar extends StatelessWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (attachment.keepsMetadata)
+                  Text(
+                    l10n.metadataKept,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -242,8 +286,83 @@ class AttachmentBar extends StatelessWidget {
   }
 }
 
+/// A file that waits for a server to answer, or that none took since.
+class PendingFileBar extends StatelessWidget {
+  final PendingFile file;
+  final VoidCallback onTryAgain;
+  final VoidCallback onRemove;
+
+  const PendingFileBar({
+    super.key,
+    required this.file,
+    required this.onTryAgain,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final refusal = file.refusal;
+    final size = file.file.size;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(_iconOf(file.file.mimeType)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    [
+                      fileLabel(l10n, file.file),
+                      if (size != null) formatBytes(l10n, size),
+                    ].join(', '),
+                  ),
+                  Text(
+                    switch (refusal) {
+                      null => l10n.fileWaiting,
+                      ChatFileException(:final problem, :final details) =>
+                        fileProblemText(l10n, problem, details),
+                      _ => l10n.notSent('$refusal'),
+                    },
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: refusal == null
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.error,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.tryAgain,
+            icon: const Icon(Icons.refresh),
+            onPressed: onTryAgain,
+          ),
+          IconButton(
+            tooltip: l10n.removeAttachment,
+            icon: const Icon(Icons.close),
+            onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The file of a message, in its bubble. An image shows itself and opens
-/// larger, anything else is saved to the device.
+/// larger, a sound and a film play, anything else is saved to the device.
 class FileContent extends StatefulWidget {
   final ChatService chat;
   final ChatMessage message;
@@ -317,7 +436,7 @@ class _FileContentState extends State<FileContent> {
   Future<void> _save() async {
     final bytes = await _load();
     if (bytes == null) return;
-    final extension = extensionFromMime(_file.mimeType) ?? 'bin';
+    final extension = extensionOf(_file.mimeType);
     var saved = true;
     try {
       await FilePicker.saveFile(
@@ -348,9 +467,21 @@ class _FileContentState extends State<FileContent> {
     builder: (_) => _ImageViewer(bytes: bytes, onSave: _save),
   );
 
+  Future<void> _watch() async {
+    final bytes = await _load();
+    if (bytes == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) =>
+          VideoViewer(bytes: bytes, mimeType: _file.mimeType, onSave: _save),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bytes = _bytes;
+    if (_file.isAudio) return _audio(context);
+    if (_file.isVideo && playsVideo) return _video(context);
     if (!_file.isImage) return _tile(context);
     return bytes == null ? _placeholder(context) : _image(context, bytes);
   }
@@ -393,6 +524,55 @@ class _FileContentState extends State<FileContent> {
       ),
       if (_problemIn(context.l10n) case final problem?) _problemText(problem),
     ],
+  );
+
+  Widget _audio(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Flexible(
+        child: AudioPlayerBar(
+          mimeType: _file.mimeType,
+          load: _load,
+          foreground: widget.foreground,
+          description: _description(context),
+        ),
+      ),
+      const SizedBox(width: 4),
+      _saveButton(context),
+    ],
+  );
+
+  Widget _video(BuildContext context) {
+    final l10n = context.l10n;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: l10n.play,
+          color: widget.foreground,
+          onPressed: _loading == null ? _watch : null,
+          icon: _loading == null
+              ? const Icon(Icons.play_circle_outline, size: 32)
+              : _progress(),
+        ),
+        const SizedBox(width: 4),
+        Flexible(child: _description(context)),
+        const SizedBox(width: 4),
+        _saveButton(context),
+      ],
+    );
+  }
+
+  Widget _saveButton(BuildContext context) => IconButton(
+    tooltip: context.l10n.save,
+    color: widget.foreground,
+    onPressed: _loading == null ? _save : null,
+    icon: const Icon(Icons.download_outlined),
+  );
+
+  Widget _progress() => SizedBox.square(
+    dimension: 20,
+    child: CircularProgressIndicator(strokeWidth: 2, color: widget.foreground),
   );
 
   /// Takes the room of the image, so the messages do not move when it comes.
@@ -440,13 +620,38 @@ class _FileContentState extends State<FileContent> {
     );
   }
 
-  Widget _tile(BuildContext context) {
+  /// What the file is, and its size or what went wrong.
+  Widget _description(BuildContext context) {
     final l10n = context.l10n;
     final size = _file.size;
-    final small = TextStyle(
-      color: widget.foreground.withValues(alpha: 0.8),
-      fontSize: 12,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          fileLabel(l10n, _file),
+          style: TextStyle(
+            color: widget.foreground,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (_problemIn(l10n) case final problem?)
+          _problemText(problem)
+        else if (size != null)
+          Text(
+            formatBytes(l10n, size),
+            style: TextStyle(
+              color: widget.foreground.withValues(alpha: 0.8),
+              fontSize: 12,
+            ),
+          ),
+      ],
     );
+  }
+
+  Widget _tile(BuildContext context) {
+    final l10n = context.l10n;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -459,35 +664,10 @@ class _FileContentState extends State<FileContent> {
             children: [
               Icon(_iconOf(_file.mimeType), color: widget.foreground, size: 32),
               const SizedBox(width: 10),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      fileLabel(l10n, _file),
-                      style: TextStyle(
-                        color: widget.foreground,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (_problemIn(context.l10n) case final problem?)
-                      _problemText(problem)
-                    else if (size != null)
-                      Text(formatBytes(l10n, size), style: small),
-                  ],
-                ),
-              ),
+              Flexible(child: _description(context)),
               const SizedBox(width: 14),
               if (_loading != null)
-                SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: widget.foreground,
-                  ),
-                )
+                _progress()
               else
                 Icon(
                   Icons.download_outlined,
@@ -525,6 +705,11 @@ Future<Uint8List> _pngOf(Uint8List bytes) async {
       listEquals(Uint8List.sublistView(bytes, 0, 8), signature)) {
     return bytes;
   }
+  return _drawnAsPng(bytes);
+}
+
+/// Throws when this device does not draw [bytes].
+Future<Uint8List> _drawnAsPng(Uint8List bytes) async {
   final codec = await ui.instantiateImageCodec(bytes);
   final image = (await codec.getNextFrame()).image;
   final png = await image.toByteData(format: ui.ImageByteFormat.png);
