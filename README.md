@@ -14,7 +14,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One signature per report of an account (NIP-56), which is public.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.
 
-The copy of each sent message and reaction, the read markers, the drafts and the blocked accounts are sealed by the data keys. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
+The copy of each sent message and reaction, the read markers, the drafts and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78). A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
 
 ## Run
 

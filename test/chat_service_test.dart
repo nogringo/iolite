@@ -18,6 +18,7 @@ import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/search.dart';
+import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
@@ -163,6 +164,12 @@ List<Nip01Event> _wrapsFor(MockRelay relay, String pubkey) =>
       Filter(kinds: [GiftWrap.kGiftWrapEventKind], pTags: [pubkey]),
     );
 
+/// What the data key [pubkey] keeps on [relay].
+List<Nip01Event> _dataOf(MockRelay relay, String pubkey) =>
+    relay.matchingEvents(
+      Filter(kinds: [kDataRecordKind, kDataStateKind], authors: [pubkey]),
+    );
+
 void main() {
   late MockRelay relay;
   late FakeBlossom blossom;
@@ -211,6 +218,15 @@ void main() {
     await relay.stop();
   });
 
+  List<String> contentsOf(_Device device) => [
+    for (final conversation in device.chat.conversations)
+      for (final message in conversation.messages) message.content,
+  ];
+
+  // two messages of the same second are not in the order they were sent
+  ChatMessage named(Conversation conversation, String content) =>
+      conversation.messages.singleWhere((m) => m.content == content);
+
   test(
     'the copy of a sent message goes to the data key, not the identity',
     () async {
@@ -224,9 +240,9 @@ void main() {
       expect(received.content, 'hello bob');
       expect(received.sender, alice.publicKey);
 
-      await _until(() => _wrapsFor(relay, aliceData.publicKey).isNotEmpty);
+      await _until(() => _dataOf(relay, aliceData.publicKey).isNotEmpty);
       expect(_wrapsFor(relay, bob.publicKey), hasLength(1));
-      expect(_wrapsFor(relay, aliceData.publicKey), hasLength(1));
+      expect(_dataOf(relay, aliceData.publicKey), hasLength(1));
       expect(_wrapsFor(relay, alice.publicKey), isEmpty);
     },
   );
@@ -234,7 +250,7 @@ void main() {
   test('another device reads the sent copy with the data key alone', () async {
     final first = await open(identity: alice, dataKeys: [aliceData]);
     await first.chat.send({bob.publicKey}, 'from my phone');
-    await _until(() => _wrapsFor(relay, aliceData.publicKey).isNotEmpty);
+    await _until(() => _dataOf(relay, aliceData.publicKey).isNotEmpty);
 
     // the identity of this device refuses every request
     final second = await open(
@@ -252,12 +268,71 @@ void main() {
     final second = _factory.createWithNewKeyPair();
     final a = await open(identity: alice, dataKeys: [aliceData, second]);
     await a.chat.send({bob.publicKey}, 'twice');
-    await _until(() => _wrapsFor(relay, second.publicKey).isNotEmpty);
-    expect(_wrapsFor(relay, aliceData.publicKey), hasLength(1));
-    expect(_wrapsFor(relay, second.publicKey), hasLength(1));
+    await _until(() => _dataOf(relay, second.publicKey).isNotEmpty);
+    expect(_dataOf(relay, aliceData.publicKey), hasLength(1));
+    expect(_dataOf(relay, second.publicKey), hasLength(1));
   });
 
-  test('a wrap to the data key that no data key sealed is dropped', () async {
+  test('a data key makes no gift wrap and gets none', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(identity: bob, dataKeys: [bobData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    a.chat.setDraft(conversation.id, 'a draft');
+    await a.chat.send({bob.publicKey}, 'hello');
+    await _until(() => contentsOf(b).isNotEmpty);
+    await a.chat.deleteMessage(named(conversation, 'hello'));
+    await _until(
+      () => relay
+          .matchingEvents(Filter(kinds: [5], authors: [aliceData.publicKey]))
+          .isNotEmpty,
+    );
+
+    final wraps = relay.matchingEvents(
+      Filter(kinds: [GiftWrap.kGiftWrapEventKind]),
+    );
+    expect(wraps, isNotEmpty);
+    expect(wraps.expand((wrap) => wrap.pTags).toSet(), {bob.publicKey});
+    expect(
+      relay
+          .matchingEvents(Filter(authors: [aliceData.publicKey]))
+          .map((event) => event.kind)
+          .toSet(),
+      {kDataRecordKind, kDataStateKind, 5},
+    );
+  });
+
+  test('nothing a data key publishes names the user or who they write '
+      'to', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    a.chat.setDisappearAfter(conversation.id, 3600);
+    a.chat.setBlocked(_factory.createWithNewKeyPair().publicKey, true);
+    await a.chat.send({bob.publicKey}, 'for an hour');
+    await _until(() => _dataOf(relay, aliceData.publicKey).length == 3);
+
+    for (final event in _dataOf(relay, aliceData.publicKey)) {
+      final visible = event.toJsonString();
+      for (final secret in [
+        alice.publicKey,
+        bob.publicKey,
+        conversation.id,
+        'iolite',
+      ]) {
+        expect(visible, isNot(contains(secret)));
+      }
+    }
+    final sent = conversation.last!;
+    final copy = relay
+        .matchingEvents(
+          Filter(kinds: [kDataRecordKind], authors: [aliceData.publicKey]),
+        )
+        .single;
+    expect(copy.createdAt, lessThan(sent.createdAt));
+    expect(expirationOf(copy)! % (24 * 60 * 60), 0);
+    expect(expirationOf(copy), greaterThanOrEqualTo(sent.expiresAt!));
+  });
+
+  test('a gift wrap to a data key is never read', () async {
     final mallory = _factory.createWithNewKeyPair();
     final forged =
         await GiftWrap(
@@ -279,14 +354,9 @@ void main() {
 
     final a = await open(identity: alice, dataKeys: [aliceData]);
     await a.chat.send({bob.publicKey}, 'real');
-    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 2);
+    await _until(() => _dataOf(relay, aliceData.publicKey).isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-
-    final contents = [
-      for (final conversation in a.chat.conversations)
-        for (final message in conversation.messages) message.content,
-    ];
-    expect(contents, ['real']);
+    expect(contentsOf(a), ['real']);
   });
 
   test('a message whose rumor is not from its seal is dropped', () async {
@@ -314,27 +384,72 @@ void main() {
     expect(a.chat.conversations, isEmpty);
   });
 
-  test('a newer draft deletes the wrap of the older one', () async {
+  test('a newer draft takes the place of the older one', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final conversation = a.chat.conversationWith({bob.publicKey});
 
     a.chat.setDraft(conversation.id, 'first');
-    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 1);
-    final firstWrap = _wrapsFor(relay, aliceData.publicKey).single.id;
+    await _until(() => _dataOf(relay, aliceData.publicKey).length == 1);
+    final first = _dataOf(relay, aliceData.publicKey).single;
 
     a.chat.setDraft(conversation.id, 'second');
-    await _until(() {
-      final wraps = _wrapsFor(relay, aliceData.publicKey);
-      return wraps.length == 1 && wraps.single.id != firstWrap;
-    });
-
-    final deletions = relay.matchingEvents(
-      Filter(kinds: [5], authors: [aliceData.publicKey]),
+    await _until(
+      () => _dataOf(relay, aliceData.publicKey).single.id != first.id,
     );
-    expect(deletions.single.tags, contains(equals(['e', firstWrap])));
+    expect(_dataOf(relay, aliceData.publicKey).single.dTag, first.dTag);
 
     final other = await open(identity: alice, dataKeys: [aliceData]);
     await _until(() => other.chat.draft(conversation.id) == 'second');
+
+    // the other device goes on at the same address
+    other.chat.setDraft(conversation.id, 'third');
+    await _until(() => a.chat.draft(conversation.id) == 'third');
+    expect(_dataOf(relay, aliceData.publicKey).single.dTag, first.dTag);
+  });
+
+  test('a state written at two addresses keeps one', () async {
+    final name = draftOf(conversationIdOf({alice.publicKey, bob.publicKey}));
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 60;
+    Future<Nip01Event> draft(String d, String text, int createdAt) => sealData(
+      aliceData,
+      kind: kDataStateKind,
+      tags: [
+        ['d', d],
+      ],
+      content: {'name': name, 'content': text},
+      createdAt: createdAt,
+    );
+    relay.publish(await draft('a', 'older', now));
+    relay.publish(await draft('c', 'same time', now + 1));
+    relay.publish(await draft('b', 'same time too', now + 1));
+
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final other = await open(identity: alice, dataKeys: [aliceData]);
+    await _until(() => _dataOf(relay, aliceData.publicKey).length == 1);
+    expect(_dataOf(relay, aliceData.publicKey).single.dTag, 'b');
+    final id = conversationIdOf({alice.publicKey, bob.publicKey});
+    expect(a.chat.draft(id), 'same time too');
+    expect(other.chat.draft(id), 'same time too');
+  });
+
+  test('a rotation copies everything under the new key', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    a.chat.setDraft(conversation.id, 'a draft');
+    await a.chat.send({bob.publicKey}, 'hello');
+    await _until(() => _dataOf(relay, aliceData.publicKey).length == 2);
+
+    final second = _factory.createWithNewKeyPair();
+    await a.chat.copyTo(second);
+    await _until(() => _dataOf(relay, second.publicKey).length == 2);
+
+    final other = await open(identity: alice, dataKeys: [second]);
+    await _until(
+      () =>
+          contentsOf(other).isNotEmpty &&
+          other.chat.draft(conversation.id) == 'a draft',
+    );
+    expect(contentsOf(other), ['hello']);
   });
 
   test('a read marker reaches the other device', () async {
@@ -495,7 +610,7 @@ void main() {
     expect(a.chat.subjectOf(conversation), isNull);
   });
 
-  test('a message with a timer expires on every wrap and seal', () async {
+  test('a message with a timer expires on every wrap, seal and copy', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final conversation = a.chat.conversationWith({bob.publicKey});
     a.chat.setDisappearAfter(conversation.id, 3600);
@@ -509,7 +624,7 @@ void main() {
     await _until(
       () =>
           _wrapsFor(relay, bob.publicKey).isNotEmpty &&
-          _wrapsFor(
+          _dataOf(
             relay,
             aliceData.publicKey,
           ).any((wrap) => expirationOf(wrap) != null),
@@ -660,25 +775,16 @@ void main() {
         recipientPubkey: recipient,
       );
 
-  List<String> contentsOf(_Device device) => [
-    for (final conversation in device.chat.conversations)
-      for (final message in conversation.messages) message.content,
-  ];
-
-  // two messages of the same second are not in the order they were sent
-  ChatMessage named(Conversation conversation, String content) =>
-      conversation.messages.singleWhere((m) => m.content == content);
-
   test('a deleted message leaves both sides and the data relays', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final b = await open(identity: bob, dataKeys: [bobData]);
     final conversation = a.chat.conversationWith({bob.publicKey});
     await a.chat.send({bob.publicKey}, 'stays');
-    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 1);
-    final kept = _wrapsFor(relay, aliceData.publicKey).single.id;
+    await _until(() => _dataOf(relay, aliceData.publicKey).length == 1);
+    final kept = _dataOf(relay, aliceData.publicKey).single.id;
     await a.chat.send({bob.publicKey}, 'oops');
-    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 2);
-    final copy = _wrapsFor(
+    await _until(() => _dataOf(relay, aliceData.publicKey).length == 2);
+    final copy = _dataOf(
       relay,
       aliceData.publicKey,
     ).firstWhere((wrap) => wrap.id != kept).id;
@@ -693,12 +799,12 @@ void main() {
       aliceData.publicKey: kept,
     });
 
-    // NIP-17: the request is one more wrap, to the other and to the data key
+    // NIP-17: the request is one more wrap to the other
     await _until(() => _wrapsFor(relay, bob.publicKey).length == 3);
     expect(_wrapsFor(relay, alice.publicKey), isEmpty);
-    // NIP-59: the data key takes its copy of the message off the relay
+    // the data key takes its copy of the message off the relay
     await _until(() {
-      final ids = _wrapsFor(relay, aliceData.publicKey).map((wrap) => wrap.id);
+      final ids = _dataOf(relay, aliceData.publicKey).map((event) => event.id);
       return ids.length == 2 && !ids.contains(copy);
     });
     final deletions = relay.matchingEvents(
@@ -717,7 +823,7 @@ void main() {
     await _until(
       () =>
           _wrapsFor(relay, bob.publicKey).length == 3 &&
-          _wrapsFor(relay, aliceData.publicKey).length == 3,
+          _dataOf(relay, aliceData.publicKey).length == 3,
     );
 
     final b = await open(identity: bob, dataKeys: [bobData]);
@@ -836,8 +942,8 @@ void main() {
     await _until(() => contentsOf(b).length == 1);
     final theirs = b.chat.conversations.single;
     b.chat.markRead(theirs);
-    await _until(() => _wrapsFor(relay, aliceData.publicKey).length == 1);
-    final copy = _wrapsFor(relay, aliceData.publicKey).single.id;
+    await _until(() => _dataOf(relay, aliceData.publicKey).length == 1);
+    final copy = _dataOf(relay, aliceData.publicKey).single.id;
 
     await a.chat.editMessage(before, 'hello');
     final after = conversation.messages.single;
@@ -851,7 +957,7 @@ void main() {
     // one more message and its deletion, to the other and to the data key
     await _until(() => _wrapsFor(relay, bob.publicKey).length == 3);
     await _until(() {
-      final ids = _wrapsFor(relay, aliceData.publicKey).map((wrap) => wrap.id);
+      final ids = _dataOf(relay, aliceData.publicKey).map((event) => event.id);
       return ids.length == 2 && !ids.contains(copy);
     });
 
@@ -1231,9 +1337,9 @@ void main() {
         ['e', message.id, '', alice.publicKey],
         ['k', '$kChatMessageKind'],
       ]);
-      await _until(() => _wrapsFor(relay, bobData.publicKey).isNotEmpty);
+      await _until(() => _dataOf(relay, bobData.publicKey).isNotEmpty);
       expect(_wrapsFor(relay, alice.publicKey), hasLength(1));
-      expect(_wrapsFor(relay, bobData.publicKey), hasLength(1));
+      expect(_dataOf(relay, bobData.publicKey), hasLength(1));
       expect(_wrapsFor(relay, bob.publicKey), hasLength(1));
 
       final later = await open(identity: bob, dataKeys: [bobData]);
@@ -1256,7 +1362,7 @@ void main() {
         await b.chat.toggleReaction(message, '❤️');
         await b.chat.toggleReaction(message, '👍');
         await _until(() => reactionsOf(a).length == 2);
-        await _until(() => _wrapsFor(relay, bobData.publicKey).length == 2);
+        await _until(() => _dataOf(relay, bobData.publicKey).length == 2);
         final heart = (await b.chat.store.reactions()).singleWhere(
           (rumor) => rumor.content == '❤️',
         );
@@ -1271,12 +1377,12 @@ void main() {
         expect(await b.chat.store.reactions(), hasLength(1));
         expect((await b.chat.store.copies()).keys, isNot(contains(heart.id)));
         await _until(() async => (await a.chat.store.reactions()).length == 1);
-        // NIP-59: the data key takes its copy of the reaction off the relay
+        // the data key takes its copy of the reaction off the relay
         await _until(() {
-          final ids = _wrapsFor(
+          final ids = _dataOf(
             relay,
             bobData.publicKey,
-          ).map((wrap) => wrap.id);
+          ).map((event) => event.id);
           return ids.length == 2 && !ids.contains(copy);
         });
 
@@ -1385,13 +1491,13 @@ void main() {
       await _until(() => contentsOf(b).isNotEmpty);
       await b.chat.toggleReaction(b.chat.conversations.single.last!, '😂');
       await _until(() => reactionsOf(a).isNotEmpty);
-      await _until(() => _wrapsFor(relay, bobData.publicKey).length == 1);
+      await _until(() => _dataOf(relay, bobData.publicKey).length == 1);
 
       await a.chat.deleteMessage(a.chat.conversations.single.last!);
       expect(await a.chat.store.reactions(), isEmpty);
       await _until(() async => (await b.chat.store.reactions()).isEmpty);
       expect(await b.chat.store.copies(), isEmpty);
-      await _until(() => _wrapsFor(relay, bobData.publicKey).isEmpty);
+      await _until(() => _dataOf(relay, bobData.publicKey).isEmpty);
     });
 
     test('a reaction to a message with a timer expires with it', () async {
@@ -1407,12 +1513,12 @@ void main() {
       await _until(
         () =>
             _wrapsFor(relay, alice.publicKey).isNotEmpty &&
-            _wrapsFor(relay, bobData.publicKey).isNotEmpty,
+            _dataOf(relay, bobData.publicKey).isNotEmpty,
       );
       expect(expirationOf(_wrapsFor(relay, alice.publicKey).single), expiresAt);
       expect(
-        expirationOf(_wrapsFor(relay, bobData.publicKey).single),
-        expiresAt,
+        expirationOf(_dataOf(relay, bobData.publicKey).single),
+        greaterThanOrEqualTo(expiresAt!),
       );
       expect(expirationOf((await b.chat.store.reactions()).single), isNull);
     });

@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 
 import '../blossom_uploads.dart';
 import '../config.dart';
+import '../data_keys/data_events.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_signers.dart';
 import 'chat_store.dart';
@@ -76,16 +77,18 @@ class ChatService extends ChangeNotifier {
   /// that comes after it.
   final _reactionsTo = <String, List<Reaction>>{};
 
-  /// The wrap that holds the copy of a sent message or reaction under each
+  /// The event that holds the copy of a sent message or reaction under each
   /// data key, by rumor id.
   final _copies = <String, Map<String, String>>{};
 
   /// The messages and reactions taken back, each as [deletionOf] names it.
   final _deleted = <String>{};
-  final _knownWraps = <String>{};
+  final _knownEvents = <String>{};
   final _state = <String, StateEntry>{};
   final _dirtyState = <String>{};
-  final _staleWraps = <String, Set<String>>{};
+
+  /// What each data key has yet to delete, as the NIP-09 tags that name it.
+  final _stale = <String, Set<(String, String)>>{};
   StateEntry? _blockedEntry;
   Set<String> _blocked = const {};
 
@@ -276,7 +279,7 @@ class ChatService extends ChangeNotifier {
   }
 
   Future<void> start() async {
-    _knownWraps.addAll(await store.knownWraps());
+    _knownEvents.addAll(await store.knownEvents());
     _state.addAll(await store.state());
     _copies.addAll(await store.copies());
     _deleted.addAll(await store.deletions());
@@ -369,60 +372,60 @@ class ChatService extends ChangeNotifier {
     if (_identityRelays.isNotEmpty) {
       _listen(
         relays: _identityRelays,
-        recipient: me,
+        filter: Filter(kinds: [GiftWrap.kGiftWrapEventKind], pTags: [me]),
         auth: AuthPolicy.allow(identity),
         open: _openForIdentity,
       );
     }
     final relays = dataRelays;
     if (relays.isEmpty) return;
-    for (final key in list.keysOf(kDmScope)) {
-      final signer = dataSigners.signerOf(key.pubkey);
+    for (final pubkey in list.trustedPubkeysOf(kDmScope)) {
+      final signer = dataSigners.signerOf(pubkey);
       if (signer == null) continue;
       _listen(
         relays: relays,
-        recipient: key.pubkey,
+        filter: Filter(
+          kinds: [kDataRecordKind, kDataStateKind],
+          authors: [pubkey],
+        ),
         auth: AuthPolicy.allow(signer),
-        open: (wrap) => _openForDataKey(wrap, signer),
+        open: (event) => _openForDataKey(event, signer),
       );
     }
   }
 
   void _listen({
     required List<RelayUrl> relays,
-    required String recipient,
+    required Filter filter,
     required AuthPolicy auth,
-    required Future<void> Function(Nip01Event wrap) open,
+    required Future<void> Function(Nip01Event event) open,
   }) {
     final req = reqs.req(
       relays: {
-        for (final relay in relays)
-          relay: [
-            Filter(kinds: [GiftWrap.kGiftWrapEventKind], pTags: [recipient]),
-          ],
+        for (final relay in relays) relay: [filter],
       },
       closeOnEose: false,
       auth: auth,
     );
     _subscriptions.add(
       req.events.listen((received) async {
-        final wrap = received.event;
-        if (!_knownWraps.add(wrap.id)) return;
+        final event = received.event;
+        if (!_knownEvents.add(event.id)) return;
         // NIP-40: a relay may still serve what expired
-        if (_isPast(expirationOf(wrap))) return store.markWrap(wrap.id);
+        if (_isPast(expirationOf(event))) return store.markKnown(event.id);
         try {
-          await open(wrap);
+          await open(event);
         } on SignerRequestException {
           // the signer may accept it next time
-          _knownWraps.remove(wrap.id);
+          _knownEvents.remove(event.id);
           return;
         } on GiftWrapDecryptionException {
-          _knownWraps.remove(wrap.id);
+          _knownEvents.remove(event.id);
           return;
         } on GiftWrapException {
           // malformed for good
         }
-        await store.markWrap(wrap.id);
+        await store.markKnown(event.id);
       }),
     );
   }
@@ -446,36 +449,36 @@ class ChatService extends ChangeNotifier {
     }
   }
 
-  /// Something the user wrote for themselves. The seal must be signed by one
-  /// of their own `dm` keys, since anyone can send a wrap to a data pubkey.
-  Future<void> _openForDataKey(Nip01Event wrap, NostrSigner signer) async {
-    final opened = await giftWrap.fromGiftWrap(
-      giftWrap: wrap,
-      customSigner: signer,
-    );
-    if (!list.trustedPubkeysOf(kDmScope).contains(opened.sender)) return;
-    final rumor = opened.rumor;
-    switch (rumor.kind) {
-      case kChatMessageKind || kFileMessageKind when rumor.pubkey == me:
-        await _keepMessage(
-          rumor,
-          expiresAt: _expirationOf(opened),
-          copies: {signer.publicKey: wrap.id},
+  /// Something the user wrote for themselves, with the data key of [signer].
+  Future<void> _openForDataKey(Nip01Event event, NostrSigner signer) async {
+    switch ((event.kind, await openData(signer, event))) {
+      case (
+        kDataStateKind,
+        {'name': final String name, 'content': final String content},
+      ):
+        await _mergeState(
+          name,
+          content,
+          createdAt: event.createdAt,
+          d: event.dTag ?? '',
+          dataPubkey: signer.publicKey,
         );
-      case kReactionKind when rumor.pubkey == me:
-        await _keepReaction(
-          rumor,
-          expiresAt: _expirationOf(opened),
-          copies: {signer.publicKey: wrap.id},
-        );
-      case kDeletionKind when rumor.pubkey == me:
-        await _applyDeletion(rumor);
-      case kAppStateKind when opened.isPubkeyMatch:
-        final d = rumor.tags
-            .where((tag) => tag.length > 1 && tag[0] == 'd')
-            .map((tag) => tag[1])
-            .firstOrNull;
-        if (d != null) await _mergeState(d, rumor, wrap.id, signer.publicKey);
+      case (kDataRecordKind, {'rumor': final json} && final record):
+        final rumor = Nip01Event.tryFromJson(json);
+        if (rumor == null || !rumor.hasValidId || rumor.pubkey != me) return;
+        final expiresAt = switch (record['expiration']) {
+          final int seconds => seconds,
+          _ => null,
+        };
+        final copies = {signer.publicKey: event.id};
+        switch (rumor.kind) {
+          case kChatMessageKind || kFileMessageKind:
+            await _keepMessage(rumor, expiresAt: expiresAt, copies: copies);
+          case kReactionKind:
+            await _keepReaction(rumor, expiresAt: expiresAt, copies: copies);
+          case kDeletionKind:
+            await _applyDeletion(rumor);
+        }
     }
   }
 
@@ -495,7 +498,7 @@ class ChatService extends ChangeNotifier {
   bool _isDeleted(Nip01Event rumor) =>
       _deleted.contains(deletionOf(rumor.id, rumor.pubkey));
 
-  /// [copies] names the wrap that holds [rumor] under a data key. The copy
+  /// [copies] names the event that holds [rumor] under a data key. The copy
   /// of a message that was taken back leaves its relays, with the reactions
   /// that waited for it.
   Future<void> _keepMessage(
@@ -561,8 +564,8 @@ class ChatService extends ChangeNotifier {
     return [for (final reaction in reactions) reaction.id];
   }
 
-  /// Has the data keys delete the wraps of their copies of the message [id]
-  /// and of the reactions to it.
+  /// Has the data keys delete their copies of the message [id] and of the
+  /// reactions to it.
   void _deleteCopiesOf(String id) {
     _copies[id]?.forEach(_deleteLater);
     for (final reaction in _reactionsTo[id] ?? const <Reaction>[]) {
@@ -623,7 +626,7 @@ class ChatService extends ChangeNotifier {
 
   /// NIP-17: a kind 5 that came in a wrap takes back the messages and the
   /// reactions its `e` tags name. It is kept for one that comes after it.
-  /// NIP-59: the data keys delete the wraps of their copies.
+  /// The data keys delete their copies.
   Future<void> _applyDeletion(Nip01Event deletion) async {
     final author = deletion.pubkey;
     final ids = {
@@ -661,33 +664,41 @@ class ChatService extends ChangeNotifier {
     await _drop(taken);
   }
 
-  /// The latest `created_at` wins. Gift wraps are not replaceable, so the
-  /// wraps of the versions that lost are deleted.
+  /// The latest `created_at` wins. Two devices that wrote the same state
+  /// before they saw each other gave it two `d` tags: one is deleted.
   Future<void> _mergeState(
-    String d,
-    Nip01Event rumor,
-    String wrapId,
-    String dataPubkey,
-  ) async {
-    final current = _state[d];
-    if (current == null || rumor.createdAt > current.createdAt) {
-      current?.wraps.forEach(_deleteLater);
-      final entry = StateEntry(
-        createdAt: rumor.createdAt,
-        content: rumor.content,
-        wraps: {dataPubkey: wrapId},
-      );
-      _state[d] = entry;
-      _dirtyState.remove(d);
-      await store.putState(d, entry);
-      _changed();
-    } else if (rumor.createdAt == current.createdAt &&
-        !current.wraps.containsKey(dataPubkey)) {
-      current.wraps[dataPubkey] = wrapId;
-      await store.putState(d, current);
-    } else if (current.wraps[dataPubkey] != wrapId) {
-      _deleteLater(dataPubkey, wrapId);
+    String name,
+    String content, {
+    required int createdAt,
+    required String d,
+    required String dataPubkey,
+  }) async {
+    final current = _state[name];
+    final known = current?.dTags[dataPubkey];
+    final wins =
+        current == null ||
+        createdAt > current.createdAt ||
+        // the same choice on every device, or each would delete the other's
+        createdAt == current.createdAt &&
+            known != null &&
+            d.compareTo(known) < 0;
+    if (!wins && known != null) {
+      if (known != d) _deleteStateLater(dataPubkey, d);
+      return;
     }
+    if (known != null && known != d) _deleteStateLater(dataPubkey, known);
+    _stale[dataPubkey]?.remove(_addressTag(dataPubkey, d));
+    final dTags = (current?.dTags ?? {})..[dataPubkey] = d;
+    if (!wins) return store.putState(name, current);
+    final entry = StateEntry(
+      createdAt: createdAt,
+      content: content,
+      dTags: dTags,
+    );
+    _state[name] = entry;
+    _dirtyState.remove(name);
+    await store.putState(name, entry);
+    _changed();
   }
 
   /// Names [conversation] for every member, or takes its name away when
@@ -791,13 +802,13 @@ class ChatService extends ChangeNotifier {
     // it was
     final replaced = await _wrapRumor(rumor, others, expiresAt);
     final deleted = await _wrapRumor(deletion, others, expiresAt);
-    await _publishWraps([...replaced.wraps, ...deleted.wraps]);
+    await _publishEvents([...replaced.events, ...deleted.events]);
     await _keepMessage(rumor, expiresAt: expiresAt, copies: replaced.copies);
     await _applyDeletion(deletion);
   }
 
   /// Sends [content] to [others]. The identity seals one copy per recipient,
-  /// and each data key seals the user's own copy. With a timer on the
+  /// and each data key keeps the user's own copy. With a timer on the
   /// conversation every copy expires, unless the message only names a group:
   /// its name would go with it. NIP-17: an `e` tag names the message of the
   /// conversation it answers, [replyTo].
@@ -1049,77 +1060,72 @@ class ChatService extends ChangeNotifier {
     );
   }
 
-  /// Sends [rumor] to each of [others] and to each data key. Gives the wrap
-  /// that holds it under each data key.
+  /// Sends [rumor] to each of [others] and keeps it under each data key.
+  /// Gives the event that holds it under each data key.
   Future<Map<String, String>> _publishRumor(
     Nip01Event rumor,
     Set<String> others,
     int? expiresAt,
   ) async {
-    final (:wraps, :copies) = await _wrapRumor(rumor, others, expiresAt);
-    await _publishWraps(wraps);
+    final (:events, :copies) = await _wrapRumor(rumor, others, expiresAt);
+    await _publishEvents(events);
     return copies;
   }
 
-  /// [rumor] wrapped for each of [others] and for each data key, with the
-  /// wrap that holds it under each data key.
-  Future<({List<(Nip01Event, UrlSet)> wraps, Map<String, String> copies})>
+  /// [rumor] wrapped for each of [others] and copied under each data key,
+  /// with the event that holds it under each data key.
+  Future<({List<(Nip01Event, UrlSet)> events, Map<String, String> copies})>
   _wrapRumor(Nip01Event rumor, Set<String> others, int? expiresAt) async {
     final keys = writableKeys;
     if (keys.isEmpty) {
       throw StateError('No data key of the dm scope is reachable here');
     }
-    final wraps = <(Nip01Event, UrlSet)>[
+    final events = <(Nip01Event, UrlSet)>[
       for (final recipient in others.difference({me}))
-        (
-          await _wrap(rumor, recipient, identity, expiresAt),
-          UrlSet.dm(recipient),
-        ),
+        (await _wrap(rumor, recipient, expiresAt), UrlSet.dm(recipient)),
     ];
-    final dataRelaySet = UrlSet.explicit(dataRelays);
     final copies = <String, String>{};
     for (final key in keys) {
-      final wrap = await _wrap(rumor, key.publicKey, key, expiresAt);
-      copies[key.publicKey] = wrap.id;
-      wraps.add((wrap, dataRelaySet));
+      final copy = await _copy(rumor, key, expiresAt);
+      copies[key.publicKey] = copy.id;
+      events.add((copy, UrlSet.explicit(dataRelays)));
     }
-    return (wraps: wraps, copies: copies);
+    return (events: events, copies: copies);
   }
 
-  Future<void> _publishWraps(List<(Nip01Event, UrlSet)> wraps) async {
-    for (final (wrap, relaySet) in wraps) {
-      _knownWraps.add(wrap.id);
-      await store.markWrap(wrap.id);
-      await queue.publish(wrap, relaySet: relaySet, account: me);
+  Future<void> _publishEvents(List<(Nip01Event, UrlSet)> events) async {
+    for (final (event, relaySet) in events) {
+      _knownEvents.add(event.id);
+      await store.markKnown(event.id);
+      await queue.publish(event, relaySet: relaySet, account: me);
     }
   }
 
-  /// [rumor] sealed by [signer] and wrapped for [recipient]. NIP-17: one that
-  /// disappears has its `expiration` on the wrap, and on the seal in case it
-  /// leaks.
+  /// [rumor] sealed by the identity and wrapped for [recipient]. NIP-17: one
+  /// that disappears has its `expiration` on the wrap, and on the seal in
+  /// case it leaks.
   Future<Nip01Event> _wrap(
     Nip01Event rumor,
     String recipient,
-    NostrSigner signer,
     int? expiresAt,
   ) async {
     if (expiresAt == null) {
       return giftWrap.toGiftWrap(
         rumor: rumor,
         recipientPubkey: recipient,
-        customSigner: signer,
+        customSigner: identity,
       );
     }
     final expiration = [
       ['expiration', '$expiresAt'],
     ];
     // dostr_nip59 seals without tags
-    final seal = await signer.sign(
+    final seal = await identity.sign(
       Nip01Event(
-        pubkey: signer.publicKey,
+        pubkey: me,
         kind: GiftWrap.kSealEventKind,
         tags: expiration,
-        content: await signer.encryptNip44(
+        content: await identity.encryptNip44(
           plaintext: rumor.withoutSig().toJsonString(),
           recipientPubkey: recipient,
         ),
@@ -1134,6 +1140,25 @@ class ChatService extends ChangeNotifier {
     );
   }
 
+  /// [rumor] as [key] keeps it. Its recipients know its exact times, which
+  /// would point them to the data key: the event shows blurred ones.
+  Future<Nip01Event> _copy(Nip01Event rumor, NostrSigner key, int? expiresAt) =>
+      sealData(
+        key,
+        kind: kDataRecordKind,
+        tags: [
+          if (expiresAt != null)
+            ['expiration', '${(expiresAt / _day).ceil() * _day}'],
+        ],
+        content: {
+          'rumor': rumor.withoutSig().toJson(),
+          'expiration': ?expiresAt,
+        },
+        createdAt: _upToTwoDaysBefore(rumor.createdAt),
+      );
+
+  static const _day = 24 * 60 * 60;
+
   static final _random = Random.secure();
 
   static Uint8List _randomBytes(int length) => Uint8List.fromList([
@@ -1141,9 +1166,9 @@ class ChatService extends ChangeNotifier {
   ]);
 
   static int _upToTwoDaysBefore(int createdAt) =>
-      createdAt - _random.nextInt(2 * 24 * 60 * 60) - 1;
+      createdAt - _random.nextInt(2 * _day) - 1;
 
-  /// Wraps for [key] everything the user wrote for themselves: the copy of
+  /// Writes under [key] everything the user wrote for themselves: the copy of
   /// each message and reaction they sent, and the current state. Used by a
   /// rotation.
   Future<void> copyTo(NostrSigner key) async {
@@ -1152,48 +1177,32 @@ class ChatService extends ChangeNotifier {
         for (final message in conversation.messages)
           if (message.sender == me) message,
     ];
-    final relaySet = UrlSet.explicit(dataRelays);
     Future<String> publish(Nip01Event rumor, {int? expiresAt}) async {
-      final wrap = await _wrap(rumor, key.publicKey, key, expiresAt);
-      _knownWraps.add(wrap.id);
-      await store.markWrap(wrap.id);
-      await queue.publish(wrap, relaySet: relaySet, account: me);
-      return wrap.id;
+      final copy = await _copy(rumor, key, expiresAt);
+      await _publishEvents([(copy, UrlSet.explicit(dataRelays))]);
+      return copy.id;
     }
 
     for (final message in own) {
       if (_isPast(message.expiresAt)) continue;
-      final wrapId = await publish(message.rumor, expiresAt: message.expiresAt);
+      final copyId = await publish(message.rumor, expiresAt: message.expiresAt);
       if (_messages.containsKey(message.id)) {
-        await _keepCopies(message.id, {key.publicKey: wrapId});
+        await _keepCopies(message.id, {key.publicKey: copyId});
       }
     }
     for (final reaction in _reactions.values.toList()) {
       if (reaction.sender != me) continue;
       final expiresAt = _messages[reaction.target]?.expiresAt;
       if (_isPast(expiresAt)) continue;
-      final wrapId = await publish(reaction.rumor, expiresAt: expiresAt);
+      final copyId = await publish(reaction.rumor, expiresAt: expiresAt);
       if (_reactions.containsKey(reaction.id)) {
-        await _keepCopies(reaction.id, {key.publicKey: wrapId});
+        await _keepCopies(reaction.id, {key.publicKey: copyId});
       }
     }
-    for (final MapEntry(key: d, value: entry) in _state.entries.toList()) {
-      if (entry.wraps.containsKey(key.publicKey)) continue;
-      final wrapId = await publish(
-        Nip01Event(
-          pubkey: key.publicKey,
-          kind: kAppStateKind,
-          tags: [
-            ['d', d],
-          ],
-          content: entry.content,
-          createdAt: entry.createdAt,
-        ),
-      );
-      if (identical(_state[d], entry)) {
-        entry.wraps[key.publicKey] = wrapId;
-        await store.putState(d, entry);
-      }
+    for (final MapEntry(key: name, value: entry) in _state.entries.toList()) {
+      if (entry.dTags.containsKey(key.publicKey)) continue;
+      await _publishState(name, entry, key);
+      if (identical(_state[name], entry)) await store.putState(name, entry);
     }
   }
 
@@ -1261,16 +1270,15 @@ class ChatService extends ChangeNotifier {
     );
   }
 
-  void _setState(String d, String content) {
-    final current = _state[d];
+  void _setState(String name, String content) {
+    final current = _state[name];
     if ((current?.content ?? '') == content) return;
-    current?.wraps.forEach(_deleteLater);
-    _state[d] = StateEntry(
+    _state[name] = StateEntry(
       createdAt: max(_now(), (current?.createdAt ?? 0) + 1),
       content: content,
-      wraps: {},
+      dTags: current?.dTags ?? {},
     );
-    _dirtyState.add(d);
+    _dirtyState.add(name);
     _stateTimer?.cancel();
     _stateTimer = Timer(const Duration(seconds: 2), _flushState);
     _changed();
@@ -1279,63 +1287,66 @@ class ChatService extends ChangeNotifier {
   Future<void> _flushState() async {
     final keys = writableKeys;
     if (keys.isEmpty) return;
-    for (final d in _dirtyState.toList()) {
-      final entry = _state[d];
-      if (entry == null || !_dirtyState.remove(d)) continue;
+    for (final name in _dirtyState.toList()) {
+      final entry = _state[name];
+      if (entry == null || !_dirtyState.remove(name)) continue;
       for (final key in keys) {
-        final rumor = Nip01Event(
-          pubkey: key.publicKey,
-          kind: kAppStateKind,
-          tags: [
-            ['d', d],
-          ],
-          content: entry.content,
-          createdAt: entry.createdAt,
-        );
-        final wrap = await giftWrap.toGiftWrap(
-          rumor: rumor,
-          recipientPubkey: key.publicKey,
-          customSigner: key,
-        );
-        _knownWraps.add(wrap.id);
-        await store.markWrap(wrap.id);
-        // a newer version may have replaced the entry while the signer worked
-        if (identical(_state[d], entry)) {
-          entry.wraps[key.publicKey] = wrap.id;
-        } else {
-          _deleteLater(key.publicKey, wrap.id);
-        }
-        await queue.publish(
-          wrap,
-          relaySet: UrlSet.explicit(dataRelays),
-          account: me,
-        );
+        await _publishState(name, entry, key);
       }
-      if (identical(_state[d], entry)) await store.putState(d, entry);
+      if (identical(_state[name], entry)) await store.putState(name, entry);
     }
   }
 
-  void _deleteLater(String dataPubkey, String wrapId) {
-    _staleWraps.putIfAbsent(dataPubkey, () => {}).add(wrapId);
+  /// The `d` tag is random and the name is encrypted: anyone can compute the
+  /// id of a conversation from its pubkeys, and would recognize the data key.
+  Future<void> _publishState(
+    String name,
+    StateEntry entry,
+    NostrSigner key,
+  ) async {
+    final d = entry.dTags[key.publicKey] ??= hexOf(_randomBytes(16));
+    final event = await sealData(
+      key,
+      kind: kDataStateKind,
+      tags: [
+        ['d', d],
+      ],
+      content: {'name': name, 'content': entry.content},
+      createdAt: entry.createdAt,
+    );
+    await _publishEvents([(event, UrlSet.explicit(dataRelays))]);
+  }
+
+  static (String, String) _addressTag(String dataPubkey, String d) =>
+      ('a', '$kDataStateKind:$dataPubkey:$d');
+
+  void _deleteStateLater(String dataPubkey, String d) =>
+      _deleteTagLater(dataPubkey, _addressTag(dataPubkey, d));
+
+  void _deleteLater(String dataPubkey, String eventId) =>
+      _deleteTagLater(dataPubkey, ('e', eventId));
+
+  void _deleteTagLater(String dataPubkey, (String, String) tag) {
+    _stale.putIfAbsent(dataPubkey, () => {}).add(tag);
     _deletionTimer?.cancel();
     _deletionTimer = Timer(const Duration(seconds: 5), _flushDeletions);
   }
 
-  /// NIP-59: relays delete a kind 1059 whose `p` tag matches the signer of
-  /// the kind 5, so the data key deletes its own wraps by their wrap id.
   Future<void> _flushDeletions() async {
-    final stale = Map.of(_staleWraps);
-    _staleWraps.clear();
-    for (final MapEntry(key: dataPubkey, value: wrapIds) in stale.entries) {
+    final stale = Map.of(_stale);
+    _stale.clear();
+    for (final MapEntry(key: dataPubkey, value: tags) in stale.entries) {
       final signer = dataSigners.signerOf(dataPubkey);
-      if (signer == null) continue;
+      if (signer == null || tags.isEmpty) continue;
+      final names = {for (final (name, _) in tags) name};
       final deletion = await signer.sign(
         Nip01Event(
           pubkey: dataPubkey,
           kind: 5,
           tags: [
-            for (final id in wrapIds) ['e', id],
-            ['k', '${GiftWrap.kGiftWrapEventKind}'],
+            for (final (name, value) in tags) [name, value],
+            if (names.contains('e')) ['k', '$kDataRecordKind'],
+            if (names.contains('a')) ['k', '$kDataStateKind'],
           ],
           content: '',
         ),

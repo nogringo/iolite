@@ -22,7 +22,7 @@ This document fixes three things: the event that lists the data keys, what iolit
 | Copy of each sent message and reaction | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
-| Deletion of the user's own data wraps (kind 5) | data | The wrap is p-tagged to the data key |
+| Deletion of the user's own data (kind 5) | data | It signed the events it deletes |
 | Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
@@ -58,7 +58,7 @@ The plaintext is a JSON array of tags, as in the private part of a NIP-51 list:
 
 - `key`: a data pubkey, its scope, and an optional status. Without a status, the key is active.
 - `bunker`: how to reach a key held by a NIP-46 bunker, namely the remote signer pubkey and its relays. It never holds a secret.
-- `relay`: where the data wraps are published and read. Putting the relays here spares a kind 10050 for the data pubkey and a lookup.
+- `relay`: where the events of the data keys are published and read. Putting the relays here spares a kind 10050 for the data pubkey and a lookup.
 
 The list never holds an nsec. Any app allowed to decrypt with the identity would otherwise get the raw key.
 
@@ -80,25 +80,38 @@ A `retiring` key is still read but no longer written. It leaves the list once it
 
 ## What iolite stores under a data key
 
-Everything is a NIP-59 gift wrap (kind 1059) p-tagged to the data key, published to the `relay` entries of the list. Nothing but the p tag and a random pubkey is visible.
+A data key signs its own events and encrypts their content to itself with NIP-44. It creates no gift wrap (kind 1059) and reads none: gift wraps are for what the identity exchanges with other people.
 
-The seal (kind 13) is signed by the data key itself and encrypted to itself. The identity takes no part in it.
+The events are those of NIP-78, read with `{"kinds": [78, 30078], "authors": [<data pubkey>]}`:
+
+| Kind | Holds | Content, once decrypted |
+|------|-------|-------------------------|
+| 78, regular | what is written once: the copy of a message, a reaction or a deletion | `{"rumor": <rumor>, "expiration": <seconds>}`, the second entry only when it disappears |
+| 30078, addressable | what is rewritten: the state | `{"name": <name>, "content": <text>}` |
+
+A gift wrap hides who wrote an event from the relay. Here the writer is the reader, and the `p` tag named the data key anyway. Without the wrap, a relay replaces a state by its next version on its own, a deletion is a plain NIP-09 one, and reading costs the data key one decryption instead of two.
+
+What a relay sees is a pubkey, the number and the size of its events, which are copies and which are states, and when each state changes. Relays that follow NIP-17 serve gift wraps to their recipient only, and nothing asks the same for kinds 78 and 30078, so this is visible to anyone who knows the data pubkey. Nothing in clear may then tie that pubkey to the identity:
+
+- the `d` tag of a state is random and its name is encrypted. The id of a conversation is a hash of pubkeys that anyone can compute,
+- the `created_at` of a copy is a random time in the two days before the message, as NIP-59 does. A recipient knows the exact second of a message and would recognize the data key by it,
+- the NIP-40 `expiration` tag of a copy is rounded up to the next day (UTC), for the same reason. The exact one is in the content.
 
 ### Copy of a sent message
 
-NIP-17 has the sender wrap each message a second time for their own identity. iolite wraps that copy for the data keys instead:
+NIP-17 has the sender wrap each message a second time for their own identity. iolite keeps that copy under the data keys instead:
 
 - the rumor is the same kind 14 (or 15) that was sent, with the identity as `pubkey` and the same id,
-- the seal is signed by the data key,
-- one wrap per active `dm` key.
+- it is the content of a kind 78 signed by the data key,
+- one event per active `dm` key.
 
 The identity's inbox then holds only what other people sent, and sending a message costs the identity one encryption and one signature per recipient, none for the copy.
 
 ### State
 
-State is a kind 30078 rumor (NIP-78), with the data key as `pubkey` and a `d` tag:
+State is a kind 30078 signed by the data key, under one of these names:
 
-| `d` tag | Content |
+| Name | Content |
 |---------|---------|
 | `iolite:read:<conversation>` | `created_at` of the last message read |
 | `iolite:draft:<conversation>` | the unsent text |
@@ -108,19 +121,19 @@ State is a kind 30078 rumor (NIP-78), with the data key as `pubkey` and a `d` ta
 
 `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
 
-For one `d` tag, the rumor with the latest `created_at` wins. Gift wraps are not replaceable, so after a successful write the client deletes the wraps of the older versions with a kind 5 signed by the data key that targets their wrap ids. NIP-59 asks relays to honor it because the p tag matches the signer.
+For one name, the event with the latest `created_at` wins. The first device that writes a state draws its `d` tag, 16 random bytes in hex, and the others write to the one they read, so each version replaces the one before on the relays. Two devices that write the same state before they see each other give it two `d` tags. The client keeps the latest version, or the one with the lowest `d` tag when both have the same `created_at`, and deletes the other with a kind 5 signed by the data key that names its address in an `a` tag.
 
 ### Deleting and editing a message
 
-The user takes back a message they sent, as NIP-17 describes: a kind 5 rumor with the identity as `pubkey`, an `e` tag with the id of the rumor to delete, a `k` tag with its kind and the `p` tags of the conversation. It is wrapped like a message, once per recipient by the identity and once per active `dm` key, so the other devices of the user follow it with a data key alone. When the message had an expiration, the wraps of the deletion carry the same one.
+The user takes back a message they sent, as NIP-17 describes: a kind 5 rumor with the identity as `pubkey`, an `e` tag with the id of the rumor to delete, a `k` tag with its kind and the `p` tags of the conversation. It is sent like a message, wrapped once per recipient by the identity and copied once per active `dm` key, so the other devices of the user follow it with a data key alone. When the message had an expiration, the wraps and the copies of the deletion have the same one.
 
 A client that receives it removes the message, on one condition: the kind 5 has the `pubkey` of the message it names, which the seal proves. Anyone in a conversation can name any id, so iolite keeps a deletion as the pair of the id and of its author. That pair stays on the device. It holds back a message that comes after its deletion, which happens on a device that reads its relays for the first time, and the deletion of someone else leaves a message alone.
 
-The relays are tidied by the data keys. iolite keeps, for each message the user sent, the id of the wrap that holds its copy under each data key. On a deletion each of those keys signs a kind 5 that targets its wrap id, as for state: NIP-59 asks relays to honor it because the p tag matches the signer. A copy that reaches a device after its deletion is deleted the same way. The file of a deleted message leaves its Blossom servers as it does when a message disappears.
+The relays are tidied by the data keys. iolite keeps, for each message the user sent, the id of the event that holds its copy under each data key. On a deletion each of those keys signs a kind 5 that names that event in an `e` tag (NIP-09). A copy that reaches a device after its deletion is deleted the same way. The file of a deleted message leaves its Blossom servers as it does when a message disappears.
 
 Deleting costs the identity what sending cost: one encryption and one signature per recipient. Nothing is asked of it on the way in beyond opening the wrap.
 
-NIP-17 has no event for an edit: the message is deleted and another one takes its place. The user edits a text they sent (kind 14) that way. The new rumor has the tags and the `created_at` of the old one, so it holds the same place in the conversation and keeps the name it gave a group, and another id since its content differs. Its wraps carry the expiration the old ones had: an edit does not give a message more time. The wraps of the new message and of the deletion are all made before any is published, so a signer that refuses midway leaves the message as it was. Nothing marks a message as edited, on either side, and a client that does not follow the deletion shows both texts. An edit costs the identity two encryptions and two signatures per recipient.
+NIP-17 has no event for an edit: the message is deleted and another one takes its place. The user edits a text they sent (kind 14) that way. The new rumor has the tags and the `created_at` of the old one, so it holds the same place in the conversation and keeps the name it gave a group, and another id since its content differs. Its wraps and copies have the expiration the old ones had: an edit does not give a message more time. The events of the new message and of the deletion are all made before any is published, so a signer that refuses midway leaves the message as it was. Nothing marks a message as edited, on either side, and a client that does not follow the deletion shows both texts. An edit costs the identity two encryptions and two signatures per recipient.
 
 ### Replies
 
@@ -138,11 +151,11 @@ The answer carries an id, not the text. When the message it answers expires or i
 
 ### Reactions
 
-A reaction is a NIP-25 kind 7, which NIP-17 allows in a conversation. The rumor has the identity as `pubkey`, the emoji as content, an `e` tag with the id of the message and the pubkey of its author, a `k` tag with its kind, and the `p` tags of the other members, the author of the message last as NIP-25 asks. It is wrapped like a message: once per recipient by the identity, and once per active `dm` key, so the other devices of the user show it with a data key alone.
+A reaction is a NIP-25 kind 7, which NIP-17 allows in a conversation. The rumor has the identity as `pubkey`, the emoji as content, an `e` tag with the id of the message and the pubkey of its author, a `k` tag with its kind, and the `p` tags of the other members, the author of the message last as NIP-25 asks. It is sent like a message: wrapped once per recipient by the identity, and copied once per active `dm` key, so the other devices of the user show it with a data key alone.
 
 On the way in, a reaction counts when its `pubkey`, which the seal proves, is a member of the conversation of the message it names: knowing an id is not enough. A member counts once per emoji, and the reactions of a blocked account are hidden with its messages. `+` or an empty content reads as 👍, and `-` as 👎. A reaction may reach a device before its message, which is common on a device that reads its relays for the first time: it is kept, and shows once the message is there.
 
-Taking a reaction back is the deletion above: a kind 5 that names the kind 7, wrapped the same way, and followed only when it comes from the author of the reaction. The data keys then delete the wraps of their copies.
+Taking a reaction back is the deletion above: a kind 5 that names the kind 7, wrapped the same way, and followed only when it comes from the author of the reaction. The data keys then delete their copies.
 
 A reaction lives as long as its message. Its wraps carry the expiration of the message, and when the message expires or is taken back, its reactions leave the device with it. In the second case the copies of those the user gave leave the data relays too.
 
@@ -153,14 +166,14 @@ A reaction costs the identity one encryption and one signature per recipient, an
 NIP-17 makes a message disappear with a NIP-40 `expiration` tag on its gift wraps. A conversation has a timer, `disappearAfter` in its settings, in seconds. While it is set, each message the user sends there expires at its `created_at` plus the timer:
 
 - the tag is on the wrap of every recipient and on its seal, in case the seal leaks,
-- the copies under the data keys carry the same tag, on the wrap and on the seal, so the sender loses the message when the others do,
+- the copies under the data keys hold the same time in their content, so the sender loses the message when the others do, and their tag is that time rounded up to the next day,
 - the rumor does not carry it, so its id is the one it would have without a timer.
 
 The timer is state of the data keys: it follows the user to their other devices and the identity signs nothing for it. NIP-17 has no way to tell the others which timer a conversation uses, so the timer covers what the user sends and each member sets their own.
 
-On the way in, a wrap whose `expiration` has passed is not opened, which spares the identity its two decryptions. A message is kept with the earliest expiration of its wrap and its seal. When the time comes the client takes it off the screen and out of its local store, and relays that support NIP-40 drop the wraps on their own.
+On the way in, a wrap whose `expiration` has passed is not opened, which spares the identity its two decryptions. A message is kept with the earliest expiration of its wrap and its seal. When the time comes the client takes it off the screen and out of its local store, and relays that support NIP-40 drop the wraps on their own, and the copies within a day.
 
-A message that only names a group is sent without the tag, or the name would go with it. A rotation re-wraps the copies with the expiration they had.
+A message that only names a group is sent without the tag, or the name would go with it. A rotation writes the copies again with the expiration they had.
 
 This tidies up, it does not protect: a recipient whose client ignores NIP-40 keeps the message, and so does anyone who copied it.
 
@@ -170,7 +183,7 @@ A file is a NIP-17 kind 15. Its bytes are encrypted with AES-256-GCM under a key
 
 The blob goes to Blossom. The upload is authorized (kind 24242) by the first active `dm` key this device reaches, never by the identity: the server gets bytes it cannot read from a pubkey nothing ties to the user, and a file costs the identity what a text costs, one encryption and one signature per recipient. The servers are the ones the identity lists in its kind 10063, or `blossom.primal.net` and `nostr.download` when it lists none. The address of the first that takes the blob is the content of the rumor, and the others are `fallback` tags.
 
-The rumor is wrapped like a text: once per recipient by the identity, and once per active `dm` key for the user's own copy. Another device needs nothing but a data key to open a file the user sent.
+The rumor is sent like a text: wrapped once per recipient by the identity, and copied once per active `dm` key. Another device needs nothing but a data key to open a file the user sent.
 
 On the way in, the blob is read from the address in the rumor, then from its `fallback` addresses, then from the Blossom servers of the sender (BUD-03). It has to hash to the `x` tag and to decrypt. An image shows itself in a conversation the user already wrote in. Where they never did, it waits to be asked for: downloading it tells its server the address of the reader and the time they read, and anyone can send a message.
 
@@ -192,11 +205,11 @@ The picture is drawn again before it goes out: the middle of the image, as a squ
 
 Changing the name costs the identity one signature. A new picture costs one more, for the upload.
 
-### Accepting a data wrap
+### Accepting the data of a key
 
-A wrap p-tagged to a data key is accepted only if its seal is signed by one of the user's data keys of that scope, retiring ones included. Anything else is dropped: anyone who learns a data pubkey can send it a wrap.
+An event is accepted only when one of the user's data keys of that scope signed it, retiring ones included: iolite asks the relays for those authors and for no one else. Knowing a data pubkey lets nobody add anything to it.
 
-This differs from the NIP-17 check on purpose. For an incoming message the rumor's pubkey must equal the seal's. For a sent copy the seal is a data key and the rumor's pubkey is the identity: the data key vouches for it.
+A message someone sent must come from the key that sealed it (NIP-17). In a copy, the rumor has the identity as `pubkey` and the data key vouches for it. A copy of anything the identity did not write is dropped.
 
 ## Reaching a data key
 
@@ -227,7 +240,7 @@ The decrypted list is cached locally. The identity is asked again only when a ne
 ### Rotation
 
 1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.
-2. Re-wrap the data for the new key and publish it.
+2. Encrypt the data for the new key and publish it.
 3. Have the old key send a NIP-62 request to vanish to the data relays.
 4. Remove the old key from the list.
 
@@ -235,7 +248,7 @@ Rotation protects what comes next. Someone who held the old key keeps what they 
 
 ### Failed writes
 
-Every wrap goes through a persistent publish queue. A copy that reached key A but not key B is retried, so it is not mistaken for an overwrite.
+Every event goes through a persistent publish queue. A copy that reached key A but not key B is retried, so it is not mistaken for an overwrite.
 
 ## Stack
 
@@ -243,7 +256,7 @@ Flutter, on the dostr packages: `dostr_core`, `dostr_nip59`, `dostr_nip46`, `dos
 
 Local data sits behind one `LocalStore` interface: SQLite (`sqlite3`) on native platforms, IndexedDB on the web. The publish queue is kept there too.
 
-The identity and the data keys are plain `NostrSigner`s, saved to secure storage and restored by the same code. They never mix: the identity is the one signer of the session, and the data keys sit in a separate set that refuses the identity's pubkey. Each is passed as `customSigner` to `GiftWrap` and as `AuthPolicy` to the requests on its relays.
+The identity and the data keys are plain `NostrSigner`s, saved to secure storage and restored by the same code. They never mix: the identity is the one signer of the session, and the data keys sit in a separate set that refuses the identity's pubkey. The identity seals through `GiftWrap`, a data key signs its events directly, and each is the `AuthPolicy` of the requests on its relays.
 
 Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` with a persistent `DecryptionCache` makes that a one-time cost per device.
 
@@ -253,17 +266,18 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 2. **NIP-07.** The working tree of dostr already passes `current_user` on encryption and decryption, uncommitted. iolite builds against it. To add a data key, the user switches the extension to the data account and iolite reads its pubkey with `getPublicKey`: whether the fork offers a better way to pick the key still has to be read from its spec.
 3. **Default data relays.** Proposal: start from the identity's kind 10050 relays, editable. A relay that filters by pubkey has to accept the data keys.
 4. **Default number of keys.** Proposal: one, with duplication as an opt-in setting.
-5. **Archiving incoming messages.** Once opened, an incoming message could be re-wrapped for the data key and deleted from the identity's inbox. A new device would then read the whole history with the data key alone. It costs one identity signature per deletion batch and drops the sender's original seal. Not in the first version unless wanted.
+5. **Archiving incoming messages.** Once opened, an incoming message could be copied under the data key and deleted from the identity's inbox. A new device would then read the whole history with the data key alone. It costs one identity signature per deletion batch and drops the sender's original seal. Not in the first version unless wanted.
 6. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) and reactions (kind 7) came next.
 
 ## Not built yet
 
 - **Divergence between keys.** Copies under several keys are merged, but two keys that disagree raise no warning and no majority vote.
-- **Expired wraps on relays without NIP-40.** A wrap that expired stays on a relay that does not support NIP-40. The data keys could delete their own with a kind 5, as they do for state. Nothing does yet.
+- **Expired copies on relays without NIP-40.** A copy that expired stays on a relay that does not support NIP-40. The data keys could delete theirs with a kind 5, as they do when a message is taken back. Nothing does yet.
+- **Data written in gift wraps.** iolite first kept everything in gift wraps p-tagged to the data key. It no longer reads them. A device that already opened them still has their data, and a rotation from that device writes all of it under the new key, then has relays erase the wraps with the old key's request to vanish.
 - **Reactions, past the first version.** The user picks among six emojis, or one that someone else already gave. A NIP-30 custom emoji shows as its shortcode: loading its image would tell a server who reads. In a group, nothing says who gave a reaction, only how many did. A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
 - **Replies, past the first version.** A tap on the quote does not go to the message it shows. The message being answered is kept by the screen, not with the draft: it does not follow the user to another device, and it is forgotten when the conversation is closed. An edit leaves the answers to the old text without their quote: NIP-17 has no event that ties the new id to the old one.
-- **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A copy sent before iolite kept the ids of its wraps stays on the data relays, hidden by the deletion. A client that does not read the wrapped kind 5 keeps the message.
+- **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A client that does not read the wrapped kind 5 keeps the message.
 - **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. An upload that fails is not retried, there is no queue for it. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A photo goes out with its metadata, the place it was taken included.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
-- **Paging.** Each launch asks the relays for every wrap again, and skips the ones it already opened. There is no `since` and no paging for a long history.
+- **Paging.** Each launch asks the relays for every event again, and skips the ones it already opened. There is no `since` and no paging for a long history.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

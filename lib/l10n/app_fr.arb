@@ -163,7 +163,7 @@
   "profileRelaysBody": "Là où vit votre profil, et où les autres applications cherchent vos relais de messages.",
   "relayListNotRead": "Votre liste de relais n'a pas pu être lue, iolite ne la réécrira donc pas : {detail}",
   "dataRelays": "Relais de données",
-  "dataRelaysBody": "Là où vos clés de données stockent leurs enveloppes chiffrées. Ils voient une clé publique sans lien visible avec votre identité.",
+  "dataRelaysBody": "Là où vos clés de données stockent leurs données chiffrées. Ils voient une clé publique sans lien visible avec votre identité.",
   "showQrCode": "Afficher le code QR",
   "yourNpub": "Votre npub",
   "npubDialogBody": "Quiconque l'a peut vous écrire. Faites scanner ce code, ou envoyez le npub.",

@@ -450,7 +450,7 @@
     }
   },
   "dataRelays": "Data relays",
-  "dataRelaysBody": "Where your data keys store their wraps. They see a pubkey with no visible link to your identity.",
+  "dataRelaysBody": "Where your data keys store their encrypted data. They see a pubkey with no visible link to your identity.",
   "showQrCode": "Show QR code",
   "yourNpub": "Your npub",
   "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the npub.",

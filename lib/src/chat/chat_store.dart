@@ -7,7 +7,7 @@ import 'models.dart';
 
 /// What the chat keeps on this device: opened rumors, when those that
 /// disappear do, where the copies of those the user sent are, what was taken
-/// back, the wraps already handled, and the latest version of each piece of
+/// back, the events already opened, and the latest version of each piece of
 /// state.
 class ChatStore {
   final LocalStore store;
@@ -54,7 +54,7 @@ class ChatStore {
     await store.delete(Tables.copies, ids);
   }
 
-  /// The wrap that holds the copy of a sent message or reaction under each
+  /// The event that holds the copy of a sent message or reaction under each
   /// data key, by rumor id.
   Future<Map<String, Map<String, String>>> copies() async => {
     for (final MapEntry(key: id, :value) in (await store.readAll(
@@ -63,8 +63,8 @@ class ChatStore {
       id: (jsonDecode(value) as Map).cast<String, String>(),
   };
 
-  Future<void> putCopies(String id, Map<String, String> wraps) =>
-      store.write(Tables.copies, {id: jsonEncode(wraps)});
+  Future<void> putCopies(String id, Map<String, String> copies) =>
+      store.write(Tables.copies, {id: jsonEncode(copies)});
 
   /// The messages and reactions taken back, each as [deletionOf] names it.
   Future<Set<String>> deletions() async =>
@@ -73,19 +73,20 @@ class ChatStore {
   Future<void> markDeleted(Iterable<String> deletions) =>
       store.write(Tables.deletions, {for (final key in deletions) key: ''});
 
-  Future<Set<String>> knownWraps() async =>
+  /// The gift wraps and the events of the data keys already opened.
+  Future<Set<String>> knownEvents() async =>
       (await store.readAll(Tables.wraps)).keys.toSet();
 
-  Future<void> markWrap(String wrapId) =>
-      store.write(Tables.wraps, {wrapId: ''});
+  Future<void> markKnown(String eventId) =>
+      store.write(Tables.wraps, {eventId: ''});
 
   Future<Map<String, StateEntry>> state() async => {
-    for (final MapEntry(key: d, :value) in (await store.readAll(
+    for (final MapEntry(key: name, :value) in (await store.readAll(
       Tables.state,
     )).entries)
-      d: ?StateEntry.fromMap(jsonDecode(value) as Map<String, Object?>),
+      name: ?StateEntry.fromMap(jsonDecode(value) as Map<String, Object?>),
   };
 
-  Future<void> putState(String d, StateEntry entry) =>
-      store.write(Tables.state, {d: jsonEncode(entry.toMap())});
+  Future<void> putState(String name, StateEntry entry) =>
+      store.write(Tables.state, {name: jsonEncode(entry.toMap())});
 }

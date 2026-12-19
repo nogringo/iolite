@@ -12,7 +12,6 @@ const kReactionKind = 7;
 
 /// A file is encrypted and uploaded from memory, whole.
 const kMaxFileBytes = 25 * 1000 * 1000;
-const kAppStateKind = 30078;
 const kReportKind = 1984;
 
 /// The types of a NIP-56 report, named as they are written in its tag.
@@ -355,31 +354,32 @@ class StateEntry {
   final int createdAt;
   final String content;
 
-  /// The wrap that holds this version under each data key.
-  final Map<String, String> wraps;
+  /// The `d` tag that holds this state under each data key. The versions of
+  /// one state share this map, so that each replaces the one before.
+  final Map<String, String> dTags;
 
   StateEntry({
     required this.createdAt,
     required this.content,
-    required this.wraps,
+    required this.dTags,
   });
 
   Map<String, Object?> toMap() => {
     'createdAt': createdAt,
     'content': content,
-    'wraps': wraps,
+    'dTags': dTags,
   };
 
   static StateEntry? fromMap(Map<String, Object?> map) => switch (map) {
-    {
-      'createdAt': final int createdAt,
-      'content': final String content,
-      'wraps': final Map wraps,
-    } =>
+    {'createdAt': final int createdAt, 'content': final String content} =>
       StateEntry(
         createdAt: createdAt,
         content: content,
-        wraps: wraps.cast<String, String>(),
+        dTags: {
+          // absent from what iolite kept while state was in gift wraps
+          if (map['dTags'] case final Map dTags)
+            ...dTags.cast<String, String>(),
+        },
       ),
     _ => null,
   };

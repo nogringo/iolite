@@ -246,22 +246,12 @@ class Services {
     }();
   }
 
-  /// A wrap for a data key and a deletion by one may authenticate as that
-  /// key: it is the recipient. A wrap for someone else stays anonymous, so
-  /// their relay does not learn who wrote to them.
+  /// An event may authenticate as the key that signed it. A gift wrap has a
+  /// random one and stays anonymous, so the relay of its recipient does not
+  /// learn who wrote to them.
   AuthPolicy? _authPolicyOf(Nip01Event event) {
     final current = session.value;
     if (current == null) return null;
-    if (event.kind == GiftWrap.kGiftWrapEventKind) {
-      final recipient = event.tags
-          .where((tag) => tag.length > 1 && tag[0] == 'p')
-          .map((tag) => tag[1])
-          .firstOrNull;
-      final signer = recipient == null
-          ? null
-          : current.dataSigners?.signerOf(recipient);
-      return signer == null ? null : AuthPolicy.allow(signer);
-    }
     final signer =
         current.dataSigners?.signerOf(event.pubkey) ??
         (event.pubkey == current.pubkey ? current.identity : null);
