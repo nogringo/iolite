@@ -263,7 +263,7 @@
   "reason": "Motif",
   "detailsOptional": "Détails (facultatif)",
   "alsoBlock": "Bloquer aussi ce compte",
-  "reportIsPublic": "Un signalement est public et signé par votre identité, détails compris. Les relais et les autres applications décident de ce qu'ils en font.",
+  "reportIsPublic": "Tout le monde peut voir ce signalement, ses détails et qu'il vient de vous. Les relais et les autres applications décident de ce qu'ils en font.",
   "nobodyBlocked": "Vous n'avez bloqué personne.",
   "blockedListBody": "Leurs messages sont masqués. Cette liste est gardée par vos clés de données : personne d'autre que vous ne peut la lire.",
 

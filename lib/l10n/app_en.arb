@@ -698,7 +698,7 @@
   "reason": "Reason",
   "detailsOptional": "Details (optional)",
   "alsoBlock": "Also block this account",
-  "reportIsPublic": "A report is public and signed by your identity, details included. Relays and other apps decide what to do with it.",
+  "reportIsPublic": "Anyone can see this report, its details, and that it comes from you. Relays and other apps decide what to do with it.",
   "nobodyBlocked": "You have not blocked anyone.",
   "blockedListBody": "Their messages are hidden. This list is kept by your data keys: only you can read it.",
 

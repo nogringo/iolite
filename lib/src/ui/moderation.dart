@@ -165,6 +165,8 @@ class _ReportDialogState extends State<_ReportDialog> {
         ReportType.other => l10n.reportOther,
       };
 
+  void _toggleBlock() => setState(() => _block = !_block);
+
   Future<void> _submit() async {
     final chat = widget.chat;
     final l10n = context.l10n;
@@ -220,8 +222,12 @@ class _ReportDialogState extends State<_ReportDialog> {
               Text(l10n.reason, style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 4,
+                spacing: 10,
+                // a padded chip already keeps its neighbours apart vertically
+                runSpacing:
+                    theme.materialTapTargetSize == MaterialTapTargetSize.padded
+                    ? 0
+                    : 10,
                 children: [
                   for (final type in ReportType.values)
                     ChoiceChip(
@@ -237,15 +243,39 @@ class _ReportDialogState extends State<_ReportDialog> {
                 minLines: 1,
                 maxLines: 4,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(labelText: l10n.detailsOptional),
+                decoration: InputDecoration(
+                  labelText: l10n.detailsOptional,
+                  enabledBorder: quietFieldBorder.copyWith(
+                    borderSide: BorderSide(
+                      color: theme.colorScheme.outlineVariant,
+                    ),
+                  ),
+                ),
               ),
               if (_canBlock)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: _block,
-                  onChanged: (value) => setState(() => _block = value ?? false),
-                  title: Text(l10n.alsoBlock),
+                // CheckboxListTile would indent the box by its splash
+                MergeSemantics(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.standard,
+                    minLeadingWidth: Checkbox.width,
+                    horizontalTitleGap: 8,
+                    leading: SizedBox.square(
+                      dimension: Checkbox.width,
+                      child: OverflowBox(
+                        maxWidth: double.infinity,
+                        maxHeight: double.infinity,
+                        child: ExcludeFocus(
+                          child: Checkbox(
+                            value: _block,
+                            onChanged: (_) => _toggleBlock(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    title: Text(l10n.alsoBlock),
+                    onTap: _toggleBlock,
+                  ),
                 ),
               const SizedBox(height: 12),
               Row(

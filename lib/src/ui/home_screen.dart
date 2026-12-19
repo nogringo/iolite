@@ -518,7 +518,10 @@ class _FoundMessage extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(formatTime(message.createdAt), style: _timeStyle(theme)),
+          Text(
+            formatTime(context, message.createdAt),
+            style: _timeStyle(theme),
+          ),
         ],
       ),
       subtitle: Text.rich(
@@ -676,7 +679,8 @@ class _ConversationTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          if (at != null) Text(formatTime(at), style: _timeStyle(theme)),
+          if (at != null)
+            Text(formatTime(context, at), style: _timeStyle(theme)),
         ],
       ),
       subtitle: Row(

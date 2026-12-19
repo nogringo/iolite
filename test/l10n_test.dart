@@ -53,6 +53,32 @@ void main() {
     expect(fr.fileTooLarge(25), 'Ce fichier dépasse 25 Mo.');
   });
 
+  testWidgets('a time follows the clock of the device, a date the language', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    int at(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+    final today = at(DateTime(now.year, now.month, now.day, 21, 41));
+    final older = at(DateTime(now.year - 1, 12, 5, 21, 41));
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+
+    Future<List<String>> read(Locale locale, {required bool is24h}) async {
+      tester.platformDispatcher.alwaysUse24HourFormatTestValue = is24h;
+      // MediaQuery does not listen to the clock format alone
+      tester.binding.handleMetricsChanged();
+      await pumpIn(tester, locale);
+      await tester.pump();
+      final context = tester.element(find.byType(CopyButton));
+      return [formatTime(context, today), formatTime(context, older)];
+    }
+
+    const en = Locale('en');
+    const fr = Locale('fr');
+    expect(await read(en, is24h: false), ['9:41 PM', 'Dec 5']);
+    expect(await read(en, is24h: true), ['21:41', 'Dec 5']);
+    expect(await read(fr, is24h: false), ['21:41', '5 déc.']);
+  });
+
   test('a timer reads in its largest whole unit', () {
     final en = lookupAppLocalizations(const Locale('en'));
     final fr = lookupAppLocalizations(const Locale('fr'));

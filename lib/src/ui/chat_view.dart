@@ -23,15 +23,11 @@ import 'removal.dart';
 import 'theme.dart';
 import 'voice_recorder.dart';
 
-String formatTime(int createdAt) {
+String formatTime(BuildContext context, int createdAt) {
   final time = DateTime.fromMillisecondsSinceEpoch(createdAt * 1000);
-  final now = DateTime.now();
-  String two(int value) => value.toString().padLeft(2, '0');
-  final sameDay =
-      time.year == now.year && time.month == now.month && time.day == now.day;
-  return sameDay
-      ? '${two(time.hour)}:${two(time.minute)}'
-      : '${two(time.day)}/${two(time.month)}';
+  return DateUtils.isSameDay(time, DateTime.now())
+      ? TimeOfDay.fromDateTime(time).format(context)
+      : MaterialLocalizations.of(context).formatShortMonthDay(time);
 }
 
 /// [seconds] in the largest unit that counts them whole.
@@ -1817,7 +1813,7 @@ class _Bubble extends StatelessWidget {
             else if (message.replyTo != null)
               l10n.answeredMessageUnavailable,
             if (file == null) chat.textOf(message),
-            formatTime(message.createdAt),
+            formatTime(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
           ].join(', '),
           child: _bubble(context, answeredWho, excerpt),
@@ -1833,7 +1829,7 @@ class _Bubble extends StatelessWidget {
         : mine
         ? (scheme.primary, scheme.onPrimary)
         : (scheme.surfaceContainer, scheme.onSurface);
-    final content = _content(foreground);
+    final content = _content(context, foreground);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 520),
       child: Container(
@@ -1870,7 +1866,7 @@ class _Bubble extends StatelessWidget {
     );
   }
 
-  Widget _content(Color foreground) => Wrap(
+  Widget _content(BuildContext context, Color foreground) => Wrap(
     alignment: WrapAlignment.end,
     crossAxisAlignment: WrapCrossAlignment.end,
     spacing: 10,
@@ -1901,7 +1897,7 @@ class _Bubble extends StatelessWidget {
               const SizedBox(width: 3),
             ],
             Text(
-              formatTime(message.createdAt),
+              formatTime(context, message.createdAt),
               style: TextStyle(
                 color: foreground.withValues(alpha: 0.8),
                 fontSize: 11,
