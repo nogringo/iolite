@@ -24,7 +24,9 @@ class CenteredScroll extends StatelessWidget {
         child: Align(
           alignment: alignment,
           child: Padding(
-            padding: padding,
+            padding:
+                padding +
+                EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: maxWidth),
               child: SizedBox(width: double.infinity, child: child),

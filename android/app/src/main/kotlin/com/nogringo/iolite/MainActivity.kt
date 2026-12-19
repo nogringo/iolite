@@ -1,6 +1,8 @@
 package com.nogringo.iolite
 
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -23,6 +25,17 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             setRecentsScreenshotEnabled(false)
         }
+        // the app draws behind the buttons: no veil over it
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    // Since Android 15 the color of the buttons comes from this background, which
+    // would stay the one of the theme the app started with.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        window.setBackgroundDrawable(ColorDrawable(themeBackground()))
     }
 
     // The recent apps do not pause the app they open from. Since Android 10.
