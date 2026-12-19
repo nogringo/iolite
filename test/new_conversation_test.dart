@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
@@ -19,22 +22,46 @@ import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
 
+class _Names implements MetadataFetcher {
+  final Map<String, String> names;
+
+  _Names(this.names);
+
+  @override
+  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
+      switch (names[pubkey]) {
+        final name? => Nip01Event(
+          pubkey: pubkey,
+          kind: 0,
+          tags: const [],
+          content: jsonEncode({'name': name}),
+        ),
+        null => null,
+      };
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Services implements Services {
   @override
-  final Profiles profiles = Profiles(NoProfile());
+  final Profiles profiles;
 
   @override
   final Nip05Resolver nip05;
 
-  _Services(this.nip05);
+  _Services(this.nip05, this.profiles);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
-  final bob = 'b0' * 32;
-  final carol = 'ca' * 32;
+  String newPubkey() =>
+      const Bip340SignerFactory().createWithNewKeyPair().publicKey;
+  final bob = newPubkey();
+  final carol = newPubkey();
+  final dave = newPubkey();
 
   late MockRelay relay;
   late ChatService chat;
@@ -53,15 +80,36 @@ void main() {
     );
   });
 
-  Future<void> openDialog(WidgetTester tester) async {
+  /// Opens the dialog of a user who already wrote to each of [wroteTo], and to
+  /// themselves.
+  Future<void> openDialog(
+    WidgetTester tester, {
+    List<Set<String>> wroteTo = const [],
+    Set<String> blocked = const {},
+    Size size = const Size(1000, 700),
+  }) async {
     // the relay is on this machine: a widget test refuses every connection
     HttpOverrides.global = null;
-    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     relay = MockRelay();
     await tester.runAsync(relay.start);
     (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    await tester.runAsync(() async {
+      for (final others in [
+        if (wroteTo.isNotEmpty) {chat.me},
+        ...wroteTo,
+      ]) {
+        await chat.send(others, 'Hello');
+      }
+    });
+    for (final pubkey in blocked) {
+      chat.setBlocked(pubkey, true);
+    }
+    final profiles = Profiles(
+      _Names({bob: 'Bob', carol: 'Carole Été', dave: 'Dave'}),
+    );
     final nip05 = Nip05Resolver(
       httpClient: MockClient((request) {
         asked.add(request.url);
@@ -73,7 +121,8 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: HomeScreen(
-          session: Session(_Services(nip05), chat.identity)..chat = chat,
+          session: Session(_Services(nip05, profiles), chat.identity)
+            ..chat = chat,
         ),
       ),
     );
@@ -82,17 +131,48 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  final field = find.descendant(
+    of: find.byType(Dialog),
+    matching: find.byType(TextField),
+  );
+
+  Future<void> type(WidgetTester tester, String typed) async {
+    await tester.enterText(field, typed);
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> enter(WidgetTester tester) async {
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
   Future<void> start(WidgetTester tester, String typed) async {
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byType(TextField),
-      ),
-      typed,
-    );
+    await type(tester, typed);
     await tester.tap(find.text('Start'));
     await tester.pump();
   }
+
+  String typed(WidgetTester tester) =>
+      tester.widget<TextField>(field).controller!.text;
+
+  bool canStart(WidgetTester tester) =>
+      tester
+          .widget<FilledButton>(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(FilledButton),
+            ),
+          )
+          .onPressed !=
+      null;
+
+  Finder chip(String name) => find.widgetWithText(InputChip, name);
+  Finder offered(String name) => find.descendant(
+    of: find.byType(Dialog),
+    matching: find.widgetWithText(ListTile, name),
+  );
 
   /// Who the open conversation is with, besides the user.
   Set<String>? openedWith(WidgetTester tester) {
@@ -137,17 +217,181 @@ void main() {
 
   testWidgets('an npub and an address start a group', (tester) async {
     await openDialog(tester);
-    await start(tester, '${Npub(carol).encode()}\nbob@example.com');
+    await start(tester, '${Npub(carol).encode()} bob@example.com');
     await tester.pump(const Duration(seconds: 1));
 
     expect(openedWith(tester), {bob, carol});
     await finish(tester);
   });
 
+  testWidgets('a pasted key shows who it is before the conversation opens', (
+    tester,
+  ) async {
+    await openDialog(tester);
+    expect(canStart(tester), isFalse);
+
+    await type(tester, 'nostr:${Npub(bob).encode()}');
+    expect(chip('Bob'), findsOneWidget);
+    expect(typed(tester), isEmpty);
+    expect(canStart(tester), isTrue);
+    expect(openedWith(tester), isNull);
+
+    await tester.tap(find.byTooltip('Remove Bob'));
+    await tester.pumpAndSettle();
+    expect(chip('Bob'), findsNothing);
+    expect(canStart(tester), isFalse);
+    await finish(tester);
+  });
+
+  testWidgets('Enter adds an address and keeps the focus, then starts', (
+    tester,
+  ) async {
+    await openDialog(tester);
+    await type(tester, 'bob@example.com');
+    expect(find.byTooltip('Add bob@example.com'), findsOneWidget);
+    await enter(tester);
+    expect(chip('Bob'), findsOneWidget);
+    expect(typed(tester), isEmpty);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    expect(openedWith(tester), isNull);
+
+    await enter(tester);
+    expect(openedWith(tester), {bob});
+    await finish(tester);
+  });
+
+  testWidgets('a pasted list adds everyone in it', (tester) async {
+    await openDialog(tester);
+    await type(
+      tester,
+      '${Npub(carol).encode()}\nbob@example.com\n${Npub(dave).encode()}',
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(InputChip), findsNWidgets(3));
+    expect(typed(tester), isEmpty);
+
+    await tester.tap(find.text('Start group'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(openedWith(tester), {bob, carol, dave});
+    await finish(tester);
+  });
+
+  testWidgets('the people the user talks to are found by their name', (
+    tester,
+  ) async {
+    await openDialog(
+      tester,
+      wroteTo: [
+        {bob, carol},
+        {dave},
+      ],
+      blocked: {dave},
+    );
+    expect(offered('Bob'), findsOneWidget);
+    expect(offered('Carole Été'), findsOneWidget);
+    // blocked, and the user
+    expect(offered('Dave'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(ListTile),
+      ),
+      findsNWidgets(2),
+    );
+
+    // a letter of every npub
+    await type(tester, 'e');
+    expect(offered('Bob'), findsNothing);
+    await type(tester, 'ete');
+    await enter(tester);
+    expect(chip('Carole Été'), findsOneWidget);
+    expect(offered('Carole Été'), findsNothing);
+    expect(typed(tester), isEmpty);
+    expect(find.text('Start'), findsOneWidget);
+
+    await tester.tap(offered('Bob'));
+    await tester.pumpAndSettle();
+    expect(asked, isEmpty);
+    await tester.tap(find.text('Start group'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(openedWith(tester), {bob, carol});
+    await finish(tester);
+  });
+
+  testWidgets('says when a name is nobody the user talks to', (tester) async {
+    await openDialog(
+      tester,
+      wroteTo: [
+        {bob},
+      ],
+    );
+    await type(tester, Npub(bob).encode().substring(0, 12));
+    expect(offered('Bob'), findsOneWidget);
+
+    await type(tester, 'zed');
+    expect(find.text('Nothing found for "zed".'), findsOneWidget);
+    expect(canStart(tester), isFalse);
+
+    // an address is not a name to look for
+    await type(tester, 'zed@example');
+    expect(find.textContaining('Nothing found'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('a name left in the field is not forgotten by Start', (
+    tester,
+  ) async {
+    await openDialog(tester);
+    await type(tester, Npub(carol).encode());
+    await start(tester, 'bo');
+    expect(find.textContaining('"bo" is not an npub'), findsOneWidget);
+    expect(openedWith(tester), isNull);
+
+    await type(tester, '');
+    expect(find.textContaining('"bo" is not an npub'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('fits a phone with its keyboard open, large text and many '
+      'people', (tester) async {
+    await openDialog(
+      tester,
+      wroteTo: [
+        {bob},
+        {carol},
+      ],
+      size: const Size(360, 740),
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await type(tester, Npub(dave).encode());
+    await tester.pumpAndSettle();
+    expect(chip('Dave').hitTestable(), findsOneWidget);
+    expect(offered('Carole Été').hitTestable(), findsOneWidget);
+
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await type(
+      tester,
+      [for (var i = 0; i < 20; i++) Npub(newPubkey()).encode()].join('\n'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsNWidgets(21));
+    expect(field.hitTestable(), findsOneWidget);
+
+    // on its side
+    tester.view.physicalSize = const Size(740, 360);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsNWidgets(21));
+    await finish(tester);
+  });
+
   testWidgets('says which address does not exist, and asks nobody about a '
       'text that is not one', (tester) async {
     await openDialog(tester);
-    await start(tester, 'bob@example.com nobody');
+    await type(tester, 'bob@example.com nobody');
+    expect(canStart(tester), isFalse);
+    await enter(tester);
     expect(find.textContaining('"nobody" is not an npub'), findsOneWidget);
     expect(asked, isEmpty);
 
@@ -157,6 +401,9 @@ void main() {
       find.text('"zed@example.com" does not exist. Check its spelling.'),
       findsOneWidget,
     );
+    // who was found is in, and only the other is left to correct
+    expect(chip('Bob'), findsOneWidget);
+    expect(typed(tester), 'zed@example.com');
     expect(openedWith(tester), isNull);
     await finish(tester);
   });

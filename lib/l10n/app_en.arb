@@ -183,7 +183,6 @@
   "noConversations": "No conversations yet.",
   "shareYourAddress": "Share your address: whoever has it can write to you, from iolite or another Nostr messaging app.",
   "copyYourAddress": "Copy your address",
-  "nostrAddress": "Nostr address",
   "writeToSomeone": "Write to someone",
   "pickConversation": "Pick a conversation.",
   "search": "Search",
@@ -221,10 +220,32 @@
       "address": {"type": "String"}
     }
   },
-  "severalKeysHelper": "An npub, or an address like name@domain. Several, one per line, start a group.",
+  "recipients": "To",
+  "@recipients": {
+    "description": "Label of the field that takes who a new conversation is with"
+  },
+  "recipientsHelper": "An npub, or an address like name@domain.",
+  "addPerson": "Add {who}",
+  "@addPerson": {
+    "description": "Tooltip of the button that adds the name@domain address typed to a new conversation",
+    "placeholders": {
+      "who": {"type": "String"}
+    }
+  },
+  "removePerson": "Remove {who}",
+  "@removePerson": {
+    "description": "Tooltip of the button that takes someone out of a new conversation",
+    "placeholders": {
+      "who": {"type": "String"}
+    }
+  },
   "start": "Start",
   "@start": {
-    "description": "Button that opens the conversation with the keys typed above"
+    "description": "Button that opens the conversation with the person picked above"
+  },
+  "startGroup": "Start group",
+  "@startGroup": {
+    "description": "Takes the place of \"Start\" when several people are picked"
   },
 
   "notSent": "Not sent: {error}",

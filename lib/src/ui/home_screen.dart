@@ -1,4 +1,3 @@
-import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +17,7 @@ import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
 import 'moderation.dart';
+import 'new_chat_dialog.dart';
 import 'npub_dialog.dart';
 import 'profile_widgets.dart';
 import 'secret_box.dart';
@@ -102,11 +102,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _newChat({required bool wide}) async {
-    final others = await showDialog<Set<String>>(
-      context: context,
-      builder: (_) => _NewChatDialog(nip05: widget.session.services.nip05),
+    final others = await showNewChatDialog(
+      context,
+      chat: _chat,
+      profiles: _profiles,
+      nip05: widget.session.services.nip05,
     );
-    if (others == null || others.isEmpty || !mounted) return;
+    if (others == null || !mounted) return;
     _open(_chat.conversationWith(others), wide: wide);
   }
 
@@ -701,148 +703,5 @@ class _NothingOpen extends StatelessWidget {
       context.l10n.pickConversation,
       style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
-  );
-}
-
-class _NewChatDialog extends StatefulWidget {
-  final Nip05Resolver nip05;
-
-  const _NewChatDialog({required this.nip05});
-
-  @override
-  State<_NewChatDialog> createState() => _NewChatDialogState();
-}
-
-class _NewChatDialogState extends State<_NewChatDialog> {
-  final _controller = TextEditingController();
-  String? _error;
-  var _busy = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_busy) return;
-    final l10n = context.l10n;
-    final pubkeys = <String>{};
-    final addresses = <String>{};
-    for (final part in _controller.text.split(RegExp(r'[\s,]+'))) {
-      if (part.isEmpty) continue;
-      if (_pubkeyOf(part) case final pubkey?) {
-        pubkeys.add(pubkey);
-      } else if (Nip05.canonicalIdentifier(part) != null) {
-        addresses.add(part);
-      } else {
-        setState(() => _error = l10n.notAPubkey(part));
-        return;
-      }
-    }
-    if (addresses.isNotEmpty) {
-      setState(() {
-        _busy = true;
-        _error = null;
-      });
-      final (found, error) = await _lookUp(addresses, l10n);
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = error;
-      });
-      if (error != null) return;
-      pubkeys.addAll(found);
-    }
-    // a dialog cancelled during the lookup is still mounted while it fades
-    // out, and the pop would close the screen under it
-    if (pubkeys.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
-    Navigator.of(context).pop(pubkeys);
-  }
-
-  /// The pubkeys [addresses] point to, and what to say about the first one
-  /// that gave none.
-  Future<(Set<String>, String?)> _lookUp(
-    Set<String> addresses,
-    AppLocalizations l10n,
-  ) async {
-    final results = await Future.wait([
-      for (final address in addresses)
-        // the key may have changed, and a retry must ask again
-        widget.nip05
-            .resolve(address, refresh: true)
-            .then((result) => (address, result)),
-    ]);
-    final found = <String>{};
-    for (final (address, result) in results) {
-      switch (result) {
-        case Nip05Found(:final data):
-          found.add(data.pubkey);
-        case Nip05NotFound():
-          return (found, l10n.addressNotFound(address));
-        case Nip05ResolveError():
-          return (found, l10n.addressNotLookedUp(address));
-      }
-    }
-    return (found, null);
-  }
-
-  static final _hex = RegExp(r'^[0-9a-f]{64}$');
-
-  static String? _pubkeyOf(String input) {
-    if (_hex.hasMatch(input)) return input;
-    try {
-      return switch (Nip19Entity.decode(input)) {
-        Npub(:final pubkey) || Nprofile(:final pubkey) => pubkey,
-        _ => null,
-      };
-    } on FormatException {
-      return null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.l10n.newConversation),
-    content: SizedBox(
-      width: 420,
-      child: TextField(
-        controller: _controller,
-        autofocus: true,
-        readOnly: _busy,
-        minLines: 1,
-        maxLines: 4,
-        decoration: InputDecoration(
-          labelText: context.l10n.nostrAddress,
-          suffixIcon: _busy
-              ? Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      semanticsLabel: context.l10n.working,
-                    ),
-                  ),
-                )
-              : null,
-          helperText: context.l10n.severalKeysHelper,
-          helperMaxLines: 3,
-          errorText: _error,
-          errorMaxLines: 3,
-        ),
-        onSubmitted: (_) => _submit(),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: Text(context.l10n.cancel),
-      ),
-      FilledButton(
-        onPressed: _busy ? null : _submit,
-        child: Text(context.l10n.start),
-      ),
-    ],
   );
 }
