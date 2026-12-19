@@ -245,6 +245,8 @@ class _ReportDialogState extends State<_ReportDialog> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
                   labelText: l10n.detailsOptional,
+                  helperText: l10n.detailsArePublic,
+                  helperMaxLines: 3,
                   enabledBorder: quietFieldBorder.copyWith(
                     borderSide: BorderSide(
                       color: theme.colorScheme.outlineVariant,
@@ -289,7 +291,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                   Expanded(
                     child: Text(
                       l10n.reportIsPublic,
-                      style: theme.textTheme.bodySmall,
+                      style: theme.textTheme.bodyMedium,
                     ),
                   ),
                 ],

@@ -695,8 +695,9 @@
       "error": {"type": "String"}
     }
   },
-  "reason": "Reason",
+  "reason": "Choose a reason",
   "detailsOptional": "Details (optional)",
+  "detailsArePublic": "Public, like the rest of the report",
   "alsoBlock": "Also block this account",
   "reportIsPublic": "Anyone can see this report, its details, and that it comes from you. Relays and other apps decide what to do with it.",
   "nobodyBlocked": "You have not blocked anyone.",
