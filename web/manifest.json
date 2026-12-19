@@ -3,9 +3,9 @@
     "short_name": "iolite",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FBFAFD",
+    "theme_color": "#FBFAFD",
+    "description": "Private messages on Nostr. Your identity signs what others read. A separate key keeps what only you read.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

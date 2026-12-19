@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-19 -19 38 38">
+  <style>
+    .identity { fill: #474b9c }
+    .data { fill: #856313 }
+    @media (prefers-color-scheme: dark) {
+      .identity { fill: #b4b7f2 }
+      .data { fill: #e3be6a }
+    }
+  </style>
+  <rect class="identity" x="-7" y="-7" width="14" height="14" rx="2.8" transform="translate(-10) rotate(45)"/>
+  <rect class="data" x="-7" y="-7" width="14" height="14" rx="2.8" transform="translate(10) rotate(45)"/>
+</svg>
