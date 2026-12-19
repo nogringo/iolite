@@ -345,6 +345,8 @@ Incoming messages cost the identity two decryptions each, once per device: the s
 
 The store is not encrypted. On Android it is left out of the backups and of the copy to a new phone, and on iOS out of the backups, in iCloud or on a computer. The keys are not in it: iOS keeps them in its keychain, which its backups encrypt.
 
+On both, the screen is covered as soon as another app takes over, so the app switcher and the picture it keeps show no message. In split screen on Android, the messages stay readable.
+
 ## Open points
 
 1. **Kind number of the list.** 10444 is a placeholder.
