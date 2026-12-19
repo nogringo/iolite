@@ -183,7 +183,7 @@
   "noConversations": "No conversations yet.",
   "shareYourAddress": "Share your address: whoever has it can write to you, from iolite or another Nostr messaging app.",
   "copyYourAddress": "Copy your address",
-  "nostrAddress": "Nostr address (npub)",
+  "nostrAddress": "Nostr address",
   "writeToSomeone": "Write to someone",
   "pickConversation": "Pick a conversation.",
   "search": "Search",
@@ -201,13 +201,27 @@
       "query": {"type": "String"}
     }
   },
-  "notAPubkey": "\"{input}\" is not an npub, nprofile or hex key.",
+  "notAPubkey": "\"{input}\" is not an npub, nprofile, hex key or name@domain address.",
   "@notAPubkey": {
     "placeholders": {
       "input": {"type": "String"}
     }
   },
-  "severalKeysHelper": "Several addresses, one per line, start a group.",
+  "addressNotFound": "\"{address}\" does not exist. Check its spelling.",
+  "@addressNotFound": {
+    "description": "The domain of a name@domain address (NIP-05) answered that it does not know the name",
+    "placeholders": {
+      "address": {"type": "String"}
+    }
+  },
+  "addressNotLookedUp": "\"{address}\" could not be looked up. Try again, or ask this person for their npub.",
+  "@addressNotLookedUp": {
+    "description": "The domain of a name@domain address (NIP-05) did not answer, or its answer could not be read",
+    "placeholders": {
+      "address": {"type": "String"}
+    }
+  },
+  "severalKeysHelper": "An npub, or an address like name@domain. Several, one per line, start a group.",
   "start": "Start",
   "@start": {
     "description": "Button that opens the conversation with the keys typed above"

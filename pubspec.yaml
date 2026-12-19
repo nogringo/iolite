@@ -23,6 +23,7 @@ dependencies:
   dostr_core: ^0.1.2
   dostr_fetchers: ^0.1.1
   dostr_nip01: ^0.1.1
+  dostr_nip05: ^0.1.0
   dostr_nip07: ^0.1.1
   dostr_nip19: ^0.1.0
   dostr_nip46: ^0.2.0

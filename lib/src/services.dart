@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip46/dostr_nip46.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
@@ -46,6 +47,7 @@ class Services {
   final BlossomServersFetcher blossomServers;
   final Blossom blossom;
   final Profiles profiles;
+  final Nip05Resolver nip05;
   final Bunkers bunkers;
   final FlutterSecureStorage secureStorage;
   final PublishQueue queue;
@@ -73,6 +75,7 @@ class Services {
     required this.blossomServers,
     required this.blossom,
     required this.profiles,
+    required this.nip05,
     required this.bunkers,
     required this.secureStorage,
     required this.queue,
@@ -156,6 +159,7 @@ class Services {
         },
       ),
       profiles: Profiles(MetadataFetcher(reqs: reqs, nip65Fetcher: nip65)),
+      nip05: Nip05Resolver(),
       bunkers: Bunkers(
         relayReqs: reqs,
         relayPublishes: publishes,

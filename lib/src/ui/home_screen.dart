@@ -1,3 +1,4 @@
+import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -103,7 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _newChat({required bool wide}) async {
     final others = await showDialog<Set<String>>(
       context: context,
-      builder: (_) => const _NewChatDialog(),
+      builder: (_) => _NewChatDialog(nip05: widget.session.services.nip05),
     );
     if (others == null || others.isEmpty || !mounted) return;
     _open(_chat.conversationWith(others), wide: wide);
@@ -704,7 +705,9 @@ class _NothingOpen extends StatelessWidget {
 }
 
 class _NewChatDialog extends StatefulWidget {
-  const _NewChatDialog();
+  final Nip05Resolver nip05;
+
+  const _NewChatDialog({required this.nip05});
 
   @override
   State<_NewChatDialog> createState() => _NewChatDialogState();
@@ -713,6 +716,7 @@ class _NewChatDialog extends StatefulWidget {
 class _NewChatDialogState extends State<_NewChatDialog> {
   final _controller = TextEditingController();
   String? _error;
+  var _busy = false;
 
   @override
   void dispose() {
@@ -720,19 +724,67 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_busy) return;
+    final l10n = context.l10n;
     final pubkeys = <String>{};
+    final addresses = <String>{};
     for (final part in _controller.text.split(RegExp(r'[\s,]+'))) {
       if (part.isEmpty) continue;
-      final pubkey = _pubkeyOf(part);
-      if (pubkey == null) {
-        setState(() => _error = context.l10n.notAPubkey(part));
+      if (_pubkeyOf(part) case final pubkey?) {
+        pubkeys.add(pubkey);
+      } else if (Nip05.canonicalIdentifier(part) != null) {
+        addresses.add(part);
+      } else {
+        setState(() => _error = l10n.notAPubkey(part));
         return;
       }
-      pubkeys.add(pubkey);
     }
-    if (pubkeys.isEmpty) return;
+    if (addresses.isNotEmpty) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      final (found, error) = await _lookUp(addresses, l10n);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error;
+      });
+      if (error != null) return;
+      pubkeys.addAll(found);
+    }
+    // a dialog cancelled during the lookup is still mounted while it fades
+    // out, and the pop would close the screen under it
+    if (pubkeys.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
     Navigator.of(context).pop(pubkeys);
+  }
+
+  /// The pubkeys [addresses] point to, and what to say about the first one
+  /// that gave none.
+  Future<(Set<String>, String?)> _lookUp(
+    Set<String> addresses,
+    AppLocalizations l10n,
+  ) async {
+    final results = await Future.wait([
+      for (final address in addresses)
+        // the key may have changed, and a retry must ask again
+        widget.nip05
+            .resolve(address, refresh: true)
+            .then((result) => (address, result)),
+    ]);
+    final found = <String>{};
+    for (final (address, result) in results) {
+      switch (result) {
+        case Nip05Found(:final data):
+          found.add(data.pubkey);
+        case Nip05NotFound():
+          return (found, l10n.addressNotFound(address));
+        case Nip05ResolveError():
+          return (found, l10n.addressNotLookedUp(address));
+      }
+    }
+    return (found, null);
   }
 
   static final _hex = RegExp(r'^[0-9a-f]{64}$');
@@ -757,10 +809,23 @@ class _NewChatDialogState extends State<_NewChatDialog> {
       child: TextField(
         controller: _controller,
         autofocus: true,
+        readOnly: _busy,
         minLines: 1,
         maxLines: 4,
         decoration: InputDecoration(
           labelText: context.l10n.nostrAddress,
+          suffixIcon: _busy
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: context.l10n.working,
+                    ),
+                  ),
+                )
+              : null,
           helperText: context.l10n.severalKeysHelper,
           helperMaxLines: 3,
           errorText: _error,
@@ -774,7 +839,10 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         onPressed: () => Navigator.of(context).pop(),
         child: Text(context.l10n.cancel),
       ),
-      FilledButton(onPressed: _submit, child: Text(context.l10n.start)),
+      FilledButton(
+        onPressed: _busy ? null : _submit,
+        child: Text(context.l10n.start),
+      ),
     ],
   );
 }

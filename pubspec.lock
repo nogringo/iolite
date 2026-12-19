@@ -193,6 +193,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.1"
+  dostr_nip05:
+    dependency: "direct main"
+    description:
+      name: dostr_nip05
+      sha256: ff81a136d36cde127a6e7ae9a2a22e5f04a08726b2d51b30abf7706d4c54b917
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   dostr_nip07:
     dependency: "direct main"
     description:
