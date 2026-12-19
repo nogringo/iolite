@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/config.dart';
+import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/data_relays_screen.dart';
@@ -36,6 +37,9 @@ class _Session extends Session {
   Exception? failure;
 
   _Session(super.services, super.account);
+
+  @override
+  MessageRelayChecks get messageRelayChecks => NoDoubts(services.relayManager);
 
   @override
   Future<void> setDataRelays(List<RelayUrl> relays) async {

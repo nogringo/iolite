@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'relay_note.dart';
 
 /// Has the user add relays to [initial] and remove some, and closes once
 /// [onSave] took the new list. What it throws is shown, and the dialog stays
@@ -11,15 +12,15 @@ import 'l10n.dart';
 ///
 /// The relays of [recommended] that the list lacks are offered under it.
 ///
-/// A relay the list gains is put to [answers] at once: one that does not
-/// answer says so on its row, and is saved only once the user saw that.
+/// A relay the list gains is put to [check] at once, and shows its note on its
+/// row. One whose note is not good is saved only once the user saw that.
 Future<void> showRelaysDialog(
   BuildContext context, {
   required String title,
   required String helper,
   required List<String> initial,
   List<String> recommended = const [],
-  required Future<bool> Function(RelayUrl relay) answers,
+  required Future<RelayNote?> Function(RelayUrl relay) check,
   required Future<void> Function(List<RelayUrl> relays) onSave,
 }) => showDialog<void>(
   context: context,
@@ -28,7 +29,7 @@ Future<void> showRelaysDialog(
     helper: helper,
     initial: initial,
     recommended: recommended,
-    answers: answers,
+    check: check,
     onSave: onSave,
   ),
 );
@@ -38,7 +39,7 @@ class _RelaysDialog extends StatefulWidget {
   final String helper;
   final List<String> initial;
   final List<String> recommended;
-  final Future<bool> Function(RelayUrl relay) answers;
+  final Future<RelayNote?> Function(RelayUrl relay) check;
   final Future<void> Function(List<RelayUrl> relays) onSave;
 
   const _RelaysDialog({
@@ -46,7 +47,7 @@ class _RelaysDialog extends StatefulWidget {
     required this.helper,
     required this.initial,
     required this.recommended,
-    required this.answers,
+    required this.check,
     required this.onSave,
   });
 
@@ -72,9 +73,9 @@ class _RelaysDialogState extends State<_RelaysDialog> {
   /// What was typed that is not a relay address. It stays in the field.
   var _notRelays = const <String>[];
 
-  /// The relays being asked whether they answer.
-  final _asked = <RelayUrl, Future<void>>{};
-  final _silent = <RelayUrl>{};
+  /// The relays being checked.
+  final _checking = <RelayUrl, Future<void>>{};
+  final _notes = <RelayUrl, RelayNote>{};
   var _busy = false;
   String? _failure;
 
@@ -84,19 +85,25 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     super.dispose();
   }
 
-  Future<void> _ask(RelayUrl relay) async {
-    final answers = await widget.answers(relay);
-    _asked.remove(relay);
+  /// The relays the user may not want after all.
+  Set<RelayUrl> get _doubtful => {
+    for (final MapEntry(key: relay, value: note) in _notes.entries)
+      if (note.level != RelayNoteLevel.good) relay,
+  };
+
+  Future<void> _check(RelayUrl relay) async {
+    final note = await widget.check(relay);
+    _checking.remove(relay);
     if (!mounted) return;
     setState(() {
-      if (!answers && _relays.contains(relay)) _silent.add(relay);
+      if (note != null && _relays.contains(relay)) _notes[relay] = note;
     });
   }
 
   void _add(RelayUrl relay) {
     if (_relays.contains(relay)) return;
     _relays.add(relay);
-    if (!_initial.contains(relay)) _asked[relay] ??= _ask(relay);
+    if (!_initial.contains(relay)) _checking[relay] ??= _check(relay);
   }
 
   /// Moves the addresses in the field to the list, and says whether the field
@@ -132,22 +139,22 @@ class _RelaysDialogState extends State<_RelaysDialog> {
 
   void _remove(RelayUrl relay) => setState(() {
     _relays.remove(relay);
-    _silent.remove(relay);
+    _notes.remove(relay);
   });
 
   Future<void> _save() async {
     final l10n = context.l10n;
     // what was typed and not added yet is meant to be saved too
     if (!_addTyped() || _relays.isEmpty) return;
-    final seen = {..._silent};
+    final seen = _doubtful;
     setState(() {
       _busy = true;
       _failure = null;
     });
     try {
-      await Future.wait(_asked.values);
+      await Future.wait(_checking.values);
       if (!mounted) return;
-      if (_silent.any((relay) => !seen.contains(relay))) {
+      if (!seen.containsAll(_doubtful)) {
         setState(() => _busy = false);
         return;
       }
@@ -196,15 +203,11 @@ class _RelaysDialogState extends State<_RelaysDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(relay),
-                        if (_silent.contains(relay))
-                          DefaultTextStyle.merge(
-                            style: theme.textTheme.bodySmall,
-                            child: ErrorText(l10n.relayNotAnswering),
-                          ),
+                        if (_notes[relay] case final note?) RelayNoteText(note),
                       ],
                     ),
                   ),
-                  if (_asked.containsKey(relay))
+                  if (_checking.containsKey(relay))
                     SizedBox.square(
                       dimension: 16,
                       child: CircularProgressIndicator(
@@ -288,7 +291,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
           onPressed: _busy || !changed || (_relays.isEmpty && !typed)
               ? null
               : _save,
-          child: Text(_silent.isEmpty ? l10n.saveRelays : l10n.saveAnyway),
+          child: Text(_doubtful.isEmpty ? l10n.saveRelays : l10n.saveAnyway),
         ),
       ],
     );

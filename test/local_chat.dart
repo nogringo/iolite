@@ -10,6 +10,7 @@ import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
@@ -21,6 +22,25 @@ class NoProfile implements MetadataFetcher {
   @override
   Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
       null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Finds nothing to say against a relay that answers.
+class NoDoubts implements MessageRelayChecks {
+  @override
+  final RelayManager relayManager;
+
+  NoDoubts(this.relayManager);
+
+  @override
+  Future<MessageRelayCheck> check(RelayUrl relay) async => (
+    verdict: (await relayManager.connectRelay(relay)).connected
+        ? MessageRelayVerdict.protects
+        : MessageRelayVerdict.silent,
+    detail: '',
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

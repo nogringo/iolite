@@ -17,6 +17,7 @@ import 'data_keys/data_key_list.dart';
 import 'data_keys/data_signers.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
+import 'message_relay_checks.dart';
 import 'platform.dart';
 import 'private_relays.dart';
 import 'profile_editor.dart';
@@ -302,6 +303,14 @@ class Session extends ChangeNotifier {
   ChatService? chat;
   ProfileEditor? profile;
   RelayListEditor? relayList;
+  late final messageRelayChecks = MessageRelayChecks(
+    relayManager: services.relayManager,
+    reqs: services.reqs,
+    publishes: services.publishes,
+    signerFactory: services.signerFactory,
+    identity: pubkey,
+    onSendToIdentity: (eventId) async => chat?.ignore(eventId),
+  );
   DataKeyList _list = const DataKeyList();
 
   /// The private relays of the identity (NIP-37), null until they are known.

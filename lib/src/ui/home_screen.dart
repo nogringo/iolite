@@ -193,6 +193,14 @@ class _HomeScreenState extends State<HomeScreen> {
               text: l10n.noDmRelaysNotice,
               action: l10n.publishRelays(fallbackRelays.length),
               onAction: () => _chat.publishDmRelays(fallbackRelays),
+            )
+          else if (_chat.messageRelayRefusals.length case final refusing
+              when refusing > 0)
+            _Notice(
+              axis: KeyAxis.identity,
+              text: l10n.messageRelaysRefuseNotice(refusing),
+              action: l10n.seeRelays,
+              onAction: _openKeys,
             ),
           if (!_chat.canWrite)
             _Notice(

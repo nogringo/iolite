@@ -1,0 +1,233 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/message_relay_checks.dart';
+import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/services.dart';
+import 'package:iolite/src/ui/home_screen.dart';
+import 'package:iolite/src/ui/keys_screen.dart';
+import 'package:iolite/src/ui/l10n.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'local_chat.dart';
+import 'local_only.dart';
+
+class _Services implements Services {
+  @override
+  final Profiles profiles = Profiles(NoProfile());
+
+  @override
+  final RelayManager relayManager = RelayManager(
+    nostrTransportFactory: webSocketTransportFactory(),
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Session extends Session {
+  _Session(super.services, super.account);
+
+  @override
+  MessageRelayChecks get messageRelayChecks => _checks;
+
+  late final _checks = MessageRelayChecks(
+    relayManager: services.relayManager,
+    reqs: RelayReqs(
+      relayManager: services.relayManager,
+      eventVerifier: Bip340EventVerifier(),
+    ),
+    publishes: RelayPublishes(relayManager: services.relayManager),
+    signerFactory: const Bip340SignerFactory(),
+    identity: pubkey,
+    onSendToIdentity: (eventId) async => chat?.ignore(eventId),
+    // of the test clock, which runs far ahead of the relays
+    timeout: const Duration(minutes: 1),
+  );
+}
+
+/// Has [relay] serve each reader the messages sent to them alone.
+void _guard(MockRelay relay) => relay
+  ..challengeOnConnect = true
+  ..onMessage = (client, message) {
+    if (message.first != 'REQ') return false;
+    final reader = client.authenticatedAs;
+    final pTags = Filter.fromJson(message[2] as Map).pTags;
+    if (reader != null && pTags != null && pTags.every((p) => p == reader)) {
+      return false;
+    }
+    client.send(['CLOSED', message[1], 'auth-required: these are not yours']);
+    return true;
+  };
+
+void main() {
+  late MockRelay data, safe, open;
+  late ChatService chat;
+  late Future<void> Function() closeChat;
+  late _Session session;
+
+  Future<void> until(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 200 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(done(), isTrue);
+  }
+
+  Future<void> show(
+    WidgetTester tester,
+    Widget Function() screen, {
+    required List<MockRelay> on,
+  }) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // the relays are on this machine: a widget test refuses every connection
+    HttpOverrides.global = LocalOnly();
+    FlutterSecureStorage.setMockInitialValues({});
+    for (final relay in [data, safe, open]) {
+      await tester.runAsync(relay.start);
+    }
+    (chat, closeChat) = (await tester.runAsync(() => openChat(data)))!;
+    await tester.runAsync(
+      () => chat.publishDmRelays([for (final relay in on) relay.url]),
+    );
+    session = _Session(_Services(), chat.identity)
+      ..chat = chat
+      ..dataSigners = chat.dataSigners;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: screen(),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(closeChat().whenComplete(() => closed = true));
+    await until(tester, () => closed);
+    await tester.runAsync(session.services.relayManager.dispose);
+    for (final relay in [data, safe, open]) {
+      await tester.runAsync(relay.stop);
+    }
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  setUp(() {
+    data = MockRelay();
+    safe = MockRelay();
+    open = MockRelay();
+    _guard(safe);
+  });
+
+  final protects = find.text('Protects your messages');
+  final exposes = find.textContaining('Lets anyone see');
+  final tryAgain = find.widgetWithText(TextButton, 'Try again');
+
+  testWidgets('each message relay says what it does with the messages', (
+    tester,
+  ) async {
+    await show(tester, () => KeysScreen(session: session), on: [safe, open]);
+    await until(
+      tester,
+      () => protects.evaluate().isNotEmpty && exposes.evaluate().isNotEmpty,
+    );
+    // asking again would change nothing
+    expect(tryAgain, findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a relay that shows the messages is added only once the user '
+      'saw that', (tester) async {
+    await show(tester, () => KeysScreen(session: session), on: [safe]);
+    await until(tester, () => protects.evaluate().isNotEmpty);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Edit').first);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), open.url);
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save relays'));
+    final saveAnyway = find.widgetWithText(FilledButton, 'Save anyway');
+    await until(tester, () => saveAnyway.evaluate().isNotEmpty);
+    expect(exposes, findsOneWidget);
+    expect(chat.identityRelays, [safe.url]);
+
+    await tester.tap(saveAnyway);
+    await until(tester, () => saveAnyway.evaluate().isEmpty);
+    expect(chat.identityRelays, [safe.url, open.url]);
+    await until(tester, () => exposes.evaluate().isNotEmpty);
+    // the screen shows what the dialog found
+    expect(open.received('EVENT').where(_isTest), hasLength(1));
+    await close(tester);
+  });
+
+  testWidgets('a relay that does not serve the identity shows on both screens, '
+      'until it does', (tester) async {
+    safe.onMessage = null;
+    safe.closeRequestsWith = 'restricted: members only';
+    await show(tester, () => HomeScreen(session: session), on: [safe]);
+    final notice = find.text(
+      'One of your message relays does not give you your messages.',
+    );
+    await until(tester, () => notice.evaluate().isNotEmpty);
+
+    await tester.tap(find.text('See relays'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final refusal = find.text(
+      'Does not give you your messages: restricted: members only',
+    );
+    expect(refusal, findsOneWidget);
+    await until(tester, () => tryAgain.evaluate().isNotEmpty);
+
+    safe.closeRequestsWith = null;
+    _guard(safe);
+    await tester.tap(tryAgain);
+    await until(tester, () => protects.evaluate().isNotEmpty);
+    expect(refusal, findsNothing);
+    expect(chat.messageRelayRefusals, isEmpty);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a relay for its members is fine for one of them', (
+    tester,
+  ) async {
+    _guard(safe);
+    final guarded = safe.onMessage!;
+    safe.onMessage = (client, message) {
+      if (message.first == 'REQ' &&
+          client.authenticatedAs != null &&
+          client.authenticatedAs != chat.me) {
+        client.send(['CLOSED', message[1], 'restricted: members only']);
+        return true;
+      }
+      return guarded(client, message);
+    };
+    await show(tester, () => KeysScreen(session: session), on: [safe]);
+    await until(tester, () => protects.evaluate().isNotEmpty);
+    expect(find.textContaining('members only'), findsNothing);
+    expect(
+      (await tester.runAsync(() => session.messageRelayChecks.check(safe.url)))!
+          .verdict,
+      MessageRelayVerdict.membersOnly,
+    );
+    await close(tester);
+  });
+}
+
+bool _isTest(List<dynamic> message) => (message[1] as Map)['kind'] == 1059;

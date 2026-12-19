@@ -1,0 +1,242 @@
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/message_relay_checks.dart';
+
+const _factory = Bip340SignerFactory();
+
+void main() {
+  late MockRelay relay;
+  late RelayManager relayManager;
+  late MessageRelayChecks checks;
+  late String identity;
+
+  /// The test messages sent to the identity, and whether the relay had them
+  /// when iolite was told.
+  late Map<String, bool> sentToIdentity;
+
+  setUp(() async {
+    relay = MockRelay();
+    await relay.start();
+    relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    identity = _factory.createWithNewKeyPair().publicKey;
+    sentToIdentity = {};
+    checks = MessageRelayChecks(
+      relayManager: relayManager,
+      reqs: RelayReqs(
+        relayManager: relayManager,
+        eventVerifier: Bip340EventVerifier(),
+      ),
+      publishes: RelayPublishes(relayManager: relayManager),
+      signerFactory: _factory,
+      identity: identity,
+      onSendToIdentity: (eventId) async => sentToIdentity[eventId] = relay
+          .receivedEvents
+          .any((event) => event.id == eventId),
+      timeout: const Duration(seconds: 2),
+    );
+  });
+
+  tearDown(() async {
+    await relayManager.dispose();
+    await relay.stop();
+  });
+
+  Future<MessageRelayVerdict> verdict() async =>
+      (await checks.check(relay.url)).verdict;
+
+  String? recipientOf(List<dynamic> message) =>
+      Nip01Event.fromJson(message[1] as Map).getFirstTag('p');
+
+  /// Closes the REQs that [allows] turns down, for want of an identity.
+  void guard(
+    bool Function(Filter filter, String? reader) allows, {
+    String reason = 'auth-required: these are not yours',
+  }) {
+    relay
+      ..challengeOnConnect = true
+      ..onMessage = (client, message) {
+        if (message.first != 'REQ') return false;
+        final filters = message.skip(2).map((json) => Filter.fromJson(json));
+        if (filters.every((f) => allows(f, client.authenticatedAs))) {
+          return false;
+        }
+        client.send(['CLOSED', message[1], reason]);
+        return true;
+      };
+  }
+
+  bool asksForItsOwn(Filter filter, String? reader) =>
+      reader != null && (filter.pTags?.every((p) => p == reader) ?? false);
+
+  test(
+    'a relay that serves the recipient alone protects the messages',
+    () async {
+      guard(asksForItsOwn);
+      expect(await verdict(), MessageRelayVerdict.protects);
+      expect(sentToIdentity, isEmpty);
+
+      // what it was sent looks like a message, and goes away
+      final sent = relay.receivedEvents.single;
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      expect(sent.kind, GiftWrap.kGiftWrapEventKind);
+      expect(sent.createdAt, lessThan(now - 172790));
+      expect(
+        int.parse(sent.getFirstTag('expiration')!),
+        inInclusiveRange(now, now + 3600),
+      );
+
+      // throwaway keys alone met the relay, and their connections are closed
+      final readers = {
+        for (final message in relay.received('AUTH'))
+          Nip01Event.fromJson(message[1] as Map).pubkey,
+      };
+      expect(readers, hasLength(2));
+      expect(readers, isNot(contains(identity)));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(readers.map(relay.connectionsAuthenticatedAs), everyElement(0));
+    },
+  );
+
+  group('a relay exposes the messages when it shows them', () {
+    test('to anyone', () async {
+      expect(await verdict(), MessageRelayVerdict.exposes);
+    });
+
+    test('to anyone who authenticates', () async {
+      relay.requireAuthForRequests = true;
+      expect(await verdict(), MessageRelayVerdict.exposes);
+    });
+
+    test('to who does not name a recipient', () async {
+      guard(
+        (filter, reader) =>
+            reader != null && (filter.pTags?.every((p) => p == reader) ?? true),
+      );
+      expect(await verdict(), MessageRelayVerdict.exposes);
+    });
+
+    test('to who authenticates before asking', () async {
+      relay
+        ..challengeOnConnect = true
+        ..onMessage = (client, message) {
+          if (message.first != 'REQ' || client.authenticatedAs != null) {
+            return false;
+          }
+          final isForOne = Filter.fromJson(message[2]).pTags != null;
+          client.send(
+            isForOne
+                ? ['CLOSED', message[1], 'auth-required: who are you?']
+                : ['EOSE', message[1]],
+          );
+          return true;
+        };
+      expect(await verdict(), MessageRelayVerdict.exposes);
+    });
+
+    test('to who does not name their kind', () async {
+      guard(
+        (filter, reader) =>
+            filter.kinds == null || asksForItsOwn(filter, reader),
+      );
+      expect(await verdict(), MessageRelayVerdict.exposes);
+    });
+  });
+
+  test('a relay that hides the messages of others without a word protects '
+      'them', () async {
+    relay
+      ..challengeOnConnect = true
+      ..onMessage = (client, message) {
+        if (message.first != 'REQ') return false;
+        if (client.authenticatedAs == null) {
+          client.send(['CLOSED', message[1], 'auth-required: who are you?']);
+          return true;
+        }
+        final filter = Filter.fromJson(message[2]);
+        if (asksForItsOwn(filter, client.authenticatedAs)) return false;
+        client.send(['EOSE', message[1]]);
+        return true;
+      };
+    expect(await verdict(), MessageRelayVerdict.protects);
+  });
+
+  group('a relay for its members', () {
+    test('that takes the messages of the identity protects them', () async {
+      guard(asksForItsOwn);
+      final readsAreGuarded = relay.onMessage!;
+      relay.onMessage = (client, message) {
+        if (message.first == 'EVENT' && recipientOf(message) != identity) {
+          final id = (message[1] as Map)['id'];
+          client.send(['OK', id, false, 'restricted: not a member']);
+          return true;
+        }
+        return readsAreGuarded(client, message);
+      };
+      expect(await verdict(), MessageRelayVerdict.protects);
+      // iolite knew of it first, so as not to have the identity open it
+      expect(sentToIdentity, {relay.events.single.id: false});
+    });
+
+    test('is one when it takes the messages of anyone', () async {
+      guard((_, _) => false, reason: 'restricted: members only');
+      expect(await checks.check(relay.url), (
+        verdict: MessageRelayVerdict.membersOnly,
+        detail: 'restricted: members only',
+      ));
+    });
+
+    test('that takes nothing for the identity says why', () async {
+      relay.rejectEventsWith = 'restricted: not a member';
+      expect(await checks.check(relay.url), (
+        verdict: MessageRelayVerdict.refuses,
+        detail: 'restricted: not a member',
+      ));
+      expect(sentToIdentity, hasLength(1));
+    });
+  });
+
+  test('a relay that asks senders who they are refuses them', () async {
+    relay.requireAuthForEvents = true;
+    expect(await verdict(), MessageRelayVerdict.refusesAnonymous);
+    expect(relay.received('AUTH'), isEmpty);
+  });
+
+  test(
+    'a relay that takes a message and never serves it is found out',
+    () async {
+      relay.onMessage = (client, message) {
+        if (message.first != 'REQ') return false;
+        client.send(['EOSE', message[1]]);
+        return true;
+      };
+      expect(await verdict(), MessageRelayVerdict.withholds);
+    },
+  );
+
+  test('a verdict is kept until it is forgotten', () async {
+    await Future.wait([verdict(), verdict()]);
+    await verdict();
+    expect(relay.received('EVENT'), hasLength(1));
+    checks.forget();
+    await verdict();
+    expect(relay.received('EVENT'), hasLength(2));
+  });
+
+  test('a relay that gave no verdict is asked again', () async {
+    relay.rejectEventsWith = 'rate-limited: slow down';
+    expect(await verdict(), MessageRelayVerdict.unknown);
+    expect(sentToIdentity, isEmpty);
+
+    relay.rejectEventsWith = null;
+    await relay.stop();
+    expect(await verdict(), MessageRelayVerdict.silent);
+
+    await relay.start();
+    expect(await verdict(), MessageRelayVerdict.exposes);
+  });
+}

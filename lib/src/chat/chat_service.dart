@@ -88,6 +88,12 @@ class ChatService extends ChangeNotifier {
   /// What a relay said when it ended the subscription of a data key.
   final _unread = <RelayUrl, String>{};
   List<RelayUrl> _identityRelays = [];
+
+  /// What a relay said when it ended the subscription of the identity.
+  final _unreadMessages = <RelayUrl, String>{};
+
+  /// The relays that gave the identity the messages they have.
+  final _serving = <RelayUrl>{};
   var _dmRelaysAt = 0;
 
   final _conversations = <String, Conversation>{};
@@ -152,6 +158,13 @@ class ChatService extends ChangeNotifier {
   bool hasDmRelays = true;
 
   List<RelayUrl> get identityRelays => _identityRelays;
+
+  /// What each message relay that does not serve the identity said.
+  Map<RelayUrl, String> get messageRelayRefusals => {
+    for (final relay in identityRelays) relay: ?_unreadMessages[relay],
+  };
+
+  bool servesIdentity(RelayUrl relay) => _serving.contains(relay);
 
   /// The private relays of the identity. Empty while they are not known: what
   /// the data keys sign then waits on this device.
@@ -425,6 +438,19 @@ class ChatService extends ChangeNotifier {
     await outbox.retry();
   }
 
+  /// Asks again the message relays that did not serve the identity.
+  void retryMessageRelays() {
+    _subscribe();
+    _changed();
+  }
+
+  /// Never opens the event [eventId], so the identity is not asked to.
+  Future<void> ignore(String eventId) async {
+    if (_disposed) return;
+    _knownEvents.add(eventId);
+    await store.markKnown(eventId);
+  }
+
   void updateList(DataKeyList list) {
     this.list = list;
     _subscribe();
@@ -437,15 +463,18 @@ class ChatService extends ChangeNotifier {
     }
     _subscriptions.clear();
     _unread.clear();
+    _unreadMessages.clear();
+    _serving.clear();
     if (_disposed) return;
 
     if (_identityRelays.isNotEmpty) {
-      _listen(
+      final req = _listen(
         relays: _identityRelays,
         filter: Filter(kinds: [GiftWrap.kGiftWrapEventKind], pTags: [me]),
         auth: AuthPolicy.allow(identity),
         open: _openForIdentity,
       );
+      _subscriptions.add(req.outcomesStream.listen(_onMessageOutcomes));
     }
     if (dataRelays.isEmpty) return;
     for (final pubkey in list.trustedPubkeysOf(kDmScope)) {
@@ -471,6 +500,21 @@ class ChatService extends ChangeNotifier {
       if (outcome.status != RelayRequestStatus.closed) continue;
       _unread[relay] = outcome.message ?? '';
       _changed();
+    }
+  }
+
+  void _onMessageOutcomes(Map<RelayUrl, RelayRequestOutcome> outcomes) {
+    for (final MapEntry(key: relay, value: outcome) in outcomes.entries) {
+      switch (outcome.status) {
+        case RelayRequestStatus.eose:
+          if (_serving.add(relay)) _changed();
+        case RelayRequestStatus.closed:
+          _serving.remove(relay);
+          _unreadMessages[relay] = outcome.message ?? '';
+          _changed();
+        default:
+          break;
+      }
     }
   }
 

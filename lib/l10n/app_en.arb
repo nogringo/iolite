@@ -107,6 +107,12 @@
       "count": {"type": "int"}
     }
   },
+  "messageRelaysRefuseNotice": "{count, plural, =1{One of your message relays does} other{{count} of your message relays do}} not give you your messages.",
+  "@messageRelaysRefuseNotice": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "dataRelaysUnreadNotice": "Your data relays could not be read. What you write for yourself stays on this device for now.",
   "dataRelaysRefuseNotice": "{count, plural, =1{One of your data relays refuses} other{{count} of your data relays refuse}} your data key.",
   "@dataRelaysRefuseNotice": {
@@ -447,7 +453,35 @@
   "addSecondKey": "Add a second key",
   "secondKeyBody": "Every write then goes under both keys. If one is lost or overwritten, the other copy remains.",
   "messageRelays": "Message relays",
-  "messageRelaysBody": "Where others send you their messages.",
+  "messageRelaysBody": "Where others send you their messages. One to three are enough, and the best ones show them to nobody else.",
+  "checkingRelays": "Checking the relays",
+  "relayProtectsMessages": "Protects your messages",
+  "relayExposesMessages": "Lets anyone see that you receive messages, and when, but not what they say",
+  "relayMembersOnly": "Gives messages to its members only: {detail}",
+  "@relayMembersOnly": {
+    "description": "Under a message relay. The detail is what the relay said, often in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "relayWithholdsMessages": "Takes messages but does not give them back",
+  "relayRefusesAnonymous": "Refuses messages when their sender does not authenticate",
+  "relayRefusesMessages": "Refuses the messages sent to you: {detail}",
+  "@relayRefusesMessages": {
+    "description": "Under a message relay. The detail is what the relay said, often in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "relayNotChecked": "Could not be checked",
+  "messageRelayRefuses": "Does not give you your messages: {detail}",
+  "@messageRelayRefuses": {
+    "description": "Under a message relay. The detail is what the relay said, often in English",
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "messageRelaysHelp": "Some messages may not reach you. If a relay is for its members, give it your npub and try again. Otherwise, replace it.",
   "profileRelays": "Profile relays",
   "profileRelaysBody": "Where your profile lives, and where other apps look for your message relays.",
   "relayListNotRead": "Your relay list could not be read, so iolite will not rewrite it: {detail}",

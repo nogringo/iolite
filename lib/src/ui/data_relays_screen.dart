@@ -7,6 +7,7 @@ import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'identity_menu.dart';
 import 'l10n.dart';
+import 'relay_note.dart';
 import 'relays_dialog.dart';
 import 'theme.dart';
 
@@ -52,8 +53,8 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
       helper: l10n.chooseDataRelaysAdvice,
       initial: const [],
       recommended: recommendedDataRelays,
-      answers: (relay) async =>
-          (await _session.services.relayManager.connectRelay(relay)).connected,
+      check: (relay) =>
+          noteIfSilent(_session.services.relayManager, relay, l10n),
       onSave: _session.setDataRelays,
     );
   }

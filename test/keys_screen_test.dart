@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
 import 'package:iolite/src/services.dart';
@@ -32,6 +33,13 @@ class _Services implements Services {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Session extends Session {
+  _Session(super.services, super.account);
+
+  @override
+  MessageRelayChecks get messageRelayChecks => NoDoubts(services.relayManager);
 }
 
 class _NoDataSigners implements DataSigners {
@@ -72,7 +80,7 @@ void main() {
       nostrTransportFactory: webSocketTransportFactory(),
     );
     final session =
-        Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
+        _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
           ..chat = chat
           ..dataSigners = chat.dataSigners
           ..relayList = RelayListEditor(

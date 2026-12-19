@@ -11,6 +11,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - Two decryptions per incoming message, once per device.
 - One encryption and one signature when the data key list or the private relay list (NIP-37, kind 10013) changes, and one decryption per device to read the new version.
 - One signature when the DM relay list (kind 10050) changes.
+- Nothing to check a DM relay: throwaway keys send it an empty gift wrap, read it back and try to read it as someone else. Only a relay that refuses that one gets another for the identity, which costs one decryption on each of its other devices that is online within the hour.
 - One signature when the relay list (kind 10002) changes. What lives on its write relays is copied to the ones it gains as it is, already signed.
 - One signature per report of an account (NIP-56), which is public.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.

@@ -725,6 +725,98 @@ void main() {
     });
   });
 
+  group('message relays', () {
+    test(
+      'one that does not serve the identity says so until it does',
+      () async {
+        final a = await open(identity: alice, dataKeys: [aliceData]);
+        await _until(() => a.chat.servesIdentity(relay.url));
+        expect(a.chat.messageRelayRefusals, isEmpty);
+
+        final other = MockRelay();
+        await other.start();
+        addTearDown(other.stop);
+        other.closeRequestsWith = 'restricted: members only';
+        await a.chat.publishDmRelays([relay.url, other.url]);
+        await _until(() => a.chat.messageRelayRefusals.isNotEmpty);
+        expect(a.chat.messageRelayRefusals, {
+          other.url: 'restricted: members only',
+        });
+        expect(a.chat.servesIdentity(other.url), isFalse);
+        expect(a.chat.dataRelayRefusals, isEmpty);
+
+        other.closeRequestsWith = null;
+        a.chat.retryMessageRelays();
+        await _until(() => a.chat.servesIdentity(other.url));
+        expect(a.chat.messageRelayRefusals, isEmpty);
+
+        // one that left the list refuses nothing any more
+        other.closeRequestsWith = 'restricted: members only';
+        a.chat.retryMessageRelays();
+        await _until(() => a.chat.messageRelayRefusals.isNotEmpty);
+        await a.chat.publishDmRelays([relay.url]);
+        expect(a.chat.messageRelayRefusals, isEmpty);
+      },
+    );
+
+    test('one that does not answer refuses nothing', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final gone = MockRelay();
+      await a.chat.publishDmRelays([relay.url, gone.url]);
+      await _until(() => a.chat.servesIdentity(relay.url));
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(a.chat.messageRelayRefusals, isEmpty);
+      expect(a.chat.servesIdentity(gone.url), isFalse);
+    });
+
+    test(
+      'an ignored event is never opened, at the next launch either',
+      () async {
+        final store = SqliteLocalStore.inMemory();
+        addTearDown(store.close);
+        final giftWrap = GiftWrap(
+          signer: () => bob,
+          eventVerifier: Bip340EventVerifier(),
+          signerFactory: _factory,
+        );
+        Future<Nip01Event> messageToAlice(String content) async =>
+            giftWrap.toGiftWrap(
+              rumor: giftWrap.createRumor(
+                content: content,
+                kind: kChatMessageKind,
+                tags: [
+                  ['p', alice.publicKey],
+                ],
+              ),
+              recipientPubkey: alice.publicKey,
+            );
+        final a = await open(
+          identity: alice,
+          dataKeys: [aliceData],
+          store: store,
+        );
+        final ignored = await messageToAlice('ignored');
+        await a.chat.ignore(ignored.id);
+        relay
+          ..publish(ignored)
+          ..publish(await messageToAlice('read'));
+        await _until(() => contentsOf(a).isNotEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(contentsOf(a), ['read']);
+
+        await devices.removeLast().close();
+        final again = await open(
+          identity: alice,
+          dataKeys: [aliceData],
+          store: store,
+        );
+        await _until(() => again.chat.servesIdentity(relay.url));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(contentsOf(again), ['read']);
+      },
+    );
+  });
+
   test('a rotation copies everything under the new key', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final conversation = a.chat.conversationWith({bob.publicKey});

@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_service.dart';
 import '../config.dart';
 import '../data_keys/data_key_list.dart';
+import '../message_relay_checks.dart';
 import '../profiles.dart';
 import '../relay_list_editor.dart';
 import '../services.dart';
@@ -15,6 +19,7 @@ import 'form_widgets.dart';
 import 'l10n.dart';
 import 'profile_widgets.dart';
 import 'qr_code.dart';
+import 'relay_note.dart';
 import 'relays_dialog.dart';
 import 'secret_box.dart';
 import 'signer_form.dart';
@@ -34,9 +39,6 @@ class KeysScreen extends StatelessWidget {
   const KeysScreen({super.key, required this.session});
 
   Profiles get _profiles => session.services.profiles;
-
-  Future<bool> _answers(RelayUrl relay) async =>
-      (await session.services.relayManager.connectRelay(relay)).connected;
 
   Future<void> _addKey(
     BuildContext context, {
@@ -92,9 +94,12 @@ class KeysScreen extends StatelessWidget {
       title: l10n.dataRelays,
       body: l10n.dataRelaysBody,
       relays: relays,
-      refusals: {
+      notes: {
         for (final MapEntry(key: relay, value: reason) in refusals.entries)
-          relay: l10n.dataRelayRefuses(reason),
+          relay: (
+            level: RelayNoteLevel.problem,
+            text: l10n.dataRelayRefuses(reason),
+          ),
       },
       onEdit: notRead != null
           ? null
@@ -104,7 +109,8 @@ class KeysScreen extends StatelessWidget {
               helper: l10n.dataRelaysHelper,
               initial: relays,
               recommended: recommendedDataRelays,
-              answers: _answers,
+              check: (relay) =>
+                  noteIfSilent(session.services.relayManager, relay, l10n),
               onSave: session.setDataRelays,
             ),
       status: notRead != null
@@ -154,23 +160,14 @@ class KeysScreen extends StatelessWidget {
                 ),
               if (chat != null) ...[
                 const SizedBox(height: 12),
-                _RelaysSection(
-                  title: l10n.messageRelays,
-                  body: l10n.messageRelaysBody,
-                  relays: chat.identityRelays,
-                  onEdit: () => showRelaysDialog(
-                    context,
-                    title: l10n.messageRelays,
-                    helper: l10n.messageRelaysHelper,
-                    initial: chat.identityRelays,
-                    answers: _answers,
-                    onSave: chat.publishDmRelays,
-                  ),
-                ),
+                _MessageRelays(chat: chat, checks: session.messageRelayChecks),
               ],
               if (session.relayList case final editor?) ...[
                 const SizedBox(height: 20),
-                _ProfileRelays(editor: editor, answers: _answers),
+                _ProfileRelays(
+                  editor: editor,
+                  relayManager: session.services.relayManager,
+                ),
               ],
               const SizedBox(height: 28),
               _Heading(
@@ -475,10 +472,10 @@ class _CopyTextButtonState extends State<_CopyTextButton> {
 class _RelaysSection extends StatelessWidget {
   final String title;
   final String body;
-  final List<String> relays;
+  final List<RelayUrl> relays;
 
-  /// What is wrong with some of [relays].
-  final Map<String, String> refusals;
+  /// What there is to know about some of [relays].
+  final Map<RelayUrl, RelayNote> notes;
 
   /// Null while the list can't be edited.
   final VoidCallback? onEdit;
@@ -491,7 +488,7 @@ class _RelaysSection extends StatelessWidget {
     required this.body,
     required this.relays,
     required this.onEdit,
-    this.refusals = const {},
+    this.notes = const {},
     this.status,
   });
 
@@ -528,7 +525,7 @@ class _RelaysSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(relay),
-                if (refusals[relay] case final refusal?) ErrorText(refusal),
+                if (notes[relay] case final note?) RelayNoteText(note),
               ],
             ),
           ),
@@ -538,13 +535,112 @@ class _RelaysSection extends StatelessWidget {
   }
 }
 
+/// Where the identity receives its messages (kind 10050), each relay checked
+/// when the screen opens.
+class _MessageRelays extends StatefulWidget {
+  final ChatService chat;
+  final MessageRelayChecks checks;
+
+  const _MessageRelays({required this.chat, required this.checks});
+
+  @override
+  State<_MessageRelays> createState() => _MessageRelaysState();
+}
+
+class _MessageRelaysState extends State<_MessageRelays> {
+  /// What the check of each relay found, null while it runs.
+  final _found = <RelayUrl, MessageRelayCheck?>{};
+
+  ChatService get _chat => widget.chat;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkNew();
+  }
+
+  @override
+  void didUpdateWidget(_MessageRelays oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _checkNew();
+  }
+
+  void _checkNew() {
+    for (final relay in _chat.identityRelays) {
+      if (_found.containsKey(relay)) continue;
+      _found[relay] = null;
+      unawaited(_check(relay));
+    }
+  }
+
+  Future<void> _check(RelayUrl relay) async {
+    final found = await widget.checks.check(relay);
+    if (mounted) setState(() => _found[relay] = found);
+  }
+
+  void _retry() {
+    widget.checks.forget();
+    _chat.retryMessageRelays();
+    setState(() {
+      _found.clear();
+      _checkNew();
+    });
+  }
+
+  RelayNote? _noteOf(RelayUrl relay, AppLocalizations l10n) {
+    if (_chat.messageRelayRefusals[relay] case final reason?) {
+      return (
+        level: RelayNoteLevel.problem,
+        text: l10n.messageRelayRefuses(reason),
+      );
+    }
+    return switch (_found[relay]) {
+      null => null,
+      (verdict: MessageRelayVerdict.membersOnly, detail: _)
+          when _chat.servesIdentity(relay) =>
+        messageRelayNote(l10n, (
+          verdict: MessageRelayVerdict.protects,
+          detail: '',
+        )),
+      final found => messageRelayNote(l10n, found),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final relays = _chat.identityRelays;
+    final notes = {for (final relay in relays) relay: ?_noteOf(relay, l10n)};
+    return _RelaysSection(
+      title: l10n.messageRelays,
+      body: l10n.messageRelaysBody,
+      relays: relays,
+      notes: notes,
+      onEdit: () => showRelaysDialog(
+        context,
+        title: l10n.messageRelays,
+        helper: l10n.messageRelaysHelper,
+        initial: relays,
+        check: (relay) async =>
+            messageRelayNote(l10n, await widget.checks.check(relay)),
+        onSave: _chat.publishDmRelays,
+      ),
+      status: relays.any((relay) => _found[relay] == null)
+          ? LinearProgressIndicator(semanticsLabel: l10n.checkingRelays)
+          : notes.values.any((note) => note.level == RelayNoteLevel.problem)
+          ? _RelaysProblem(text: l10n.messageRelaysHelp, onRetry: _retry)
+          : null,
+    );
+  }
+}
+
 /// The relay list of the identity (kind 10002), asked from the relays when
 /// the screen opens: an edit rewrites what they hold.
 class _ProfileRelays extends StatefulWidget {
   final RelayListEditor editor;
-  final Future<bool> Function(RelayUrl relay) answers;
+  final RelayManager relayManager;
 
-  const _ProfileRelays({required this.editor, required this.answers});
+  const _ProfileRelays({required this.editor, required this.relayManager});
 
   @override
   State<_ProfileRelays> createState() => _ProfileRelaysState();
@@ -600,7 +696,7 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
               title: l10n.profileRelays,
               helper: l10n.profileRelaysHelper,
               initial: relays,
-              answers: widget.answers,
+              check: (relay) => noteIfSilent(widget.relayManager, relay, l10n),
               onSave: _save,
             ),
       status: _loading
