@@ -8,6 +8,8 @@ import '../services.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'relay_note.dart';
+import 'relays_dialog.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
@@ -24,48 +26,36 @@ class CreateIdentityScreen extends StatefulWidget {
 
 class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
   final _name = TextEditingController();
-  final _relays = TextEditingController(text: fallbackRelays.join('\n'));
-  final _relaysFocus = FocusNode();
+  List<String> _relays = fallbackRelays;
   KeyPair? _key;
   var _busy = false;
   var _copied = false;
   var _showKey = false;
-  var _editRelays = false;
-  String? _relaysError;
   String? _error;
 
   @override
   void dispose() {
     _name.dispose();
-    _relays.dispose();
-    _relaysFocus.dispose();
     super.dispose();
   }
 
-  List<String> get _relayList => [
-    for (final line in _relays.text.split('\n'))
-      if (line.trim().isNotEmpty) line.trim(),
-  ];
+  void _next() => setState(() {
+    // kept when the user comes back to change a relay
+    _key ??= widget.services.signerFactory.generateKeyPair();
+    _showKey = true;
+  });
 
-  void _next() {
-    final relays = _relayList;
-    final invalid = relays
-        .where((relay) => RelayUrl.tryParse(relay) == null)
-        .firstOrNull;
-    if (relays.isEmpty || invalid != null) {
-      setState(
-        () => _relaysError = invalid == null
-            ? context.l10n.giveOneRelay
-            : context.l10n.notARelayAddress(invalid),
-      );
-      _relaysFocus.requestFocus();
-      return;
-    }
-    setState(() {
-      // kept when the user comes back to change a relay
-      _key ??= widget.services.signerFactory.generateKeyPair();
-      _showKey = true;
-    });
+  void _editRelays() {
+    final l10n = context.l10n;
+    showRelaysDialog(
+      context,
+      title: l10n.relays,
+      helper: l10n.identityRelaysHelper,
+      initial: _relays,
+      recommended: fallbackRelays,
+      check: (relay) => noteIfSilent(widget.services.relayManager, relay, l10n),
+      onSave: (relays) async => setState(() => _relays = relays),
+    );
   }
 
   Future<void> _create() async {
@@ -78,7 +68,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
       await widget.services.createIdentity(
         privateKey: _key!.privateKey,
         name: _name.text.trim(),
-        relays: _relayList,
+        relays: _relays,
       );
       if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
     } on IdentityNotPublishedException catch (e) {
@@ -152,47 +142,26 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
       ),
     ),
     const SizedBox(height: 16),
-    if (_editRelays)
-      TextField(
-        controller: _relays,
-        focusNode: _relaysFocus,
-        minLines: 2,
-        maxLines: 5,
-        onChanged: (_) {
-          if (_relaysError != null) setState(() => _relaysError = null);
-        },
-        decoration: InputDecoration(
-          labelText: l10n.relays,
-          helperText: l10n.identityRelaysHelper,
-          helperMaxLines: 2,
-          errorText: _relaysError,
-          errorMaxLines: 3,
+    Row(
+      children: [
+        Expanded(
+          child: Text(
+            l10n.relaysSummary(
+              _relays
+                  .map((relay) => relay.replaceFirst('wss://', ''))
+                  .join(', '),
+            ),
+          ),
         ),
-      )
-    else
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              l10n.relaysSummary(
-                _relayList
-                    .map((relay) => relay.replaceFirst('wss://', ''))
-                    .join(', '),
-              ),
-            ),
+        TextButton(
+          onPressed: _editRelays,
+          child: Text(
+            l10n.edit,
+            semanticsLabel: '${l10n.edit}, ${l10n.relays}',
           ),
-          TextButton(
-            onPressed: () {
-              setState(() => _editRelays = true);
-              _relaysFocus.requestFocus();
-            },
-            child: Text(
-              l10n.edit,
-              semanticsLabel: '${l10n.edit}, ${l10n.relays}',
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
+    ),
     const SizedBox(height: 20),
     Align(
       alignment: Alignment.centerRight,

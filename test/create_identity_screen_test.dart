@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/services.dart';
@@ -6,9 +9,42 @@ import 'package:iolite/src/ui/create_identity_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
+class _OpenTransport implements NostrTransport {
+  final _received = StreamController<dynamic>();
+
+  @override
+  Future<void> get ready async {}
+
+  @override
+  bool get isOpen => !_received.isClosed;
+
+  @override
+  Future<void> close() async => unawaited(_received.close());
+
+  @override
+  void send(dynamic data) {}
+
+  @override
+  StreamSubscription<dynamic> listen(
+    void Function(dynamic) onData, {
+    Function? onError,
+    void Function()? onDone,
+  }) => _received.stream.listen(onData, onError: onError, onDone: onDone);
+
+  @override
+  int? get closeCode => null;
+
+  @override
+  String? get closeReason => null;
+}
+
 class _Services implements Services {
   @override
   final signerFactory = const Bip340SignerFactory();
+  @override
+  final RelayManager relayManager = RelayManager(
+    nostrTransportFactory: (_) => _OpenTransport(),
+  );
   final created = <({String name, List<String> relays})>[];
 
   @override
@@ -25,7 +61,6 @@ class _Services implements Services {
 void main() {
   late _Services services;
   final nameField = find.widgetWithText(TextField, 'Name');
-  final relaysField = find.widgetWithText(TextField, 'Relays');
 
   Future<void> open(WidgetTester tester) async {
     services = _Services();
@@ -41,7 +76,6 @@ void main() {
 
   testWidgets('a name and Enter are enough to reach the key', (tester) async {
     await open(tester);
-    expect(relaysField, findsNothing);
     expect(
       find.text('Relays: relay.primal.net, relay.ditto.pub'),
       findsOneWidget,
@@ -58,31 +92,31 @@ void main() {
     expect(services.created.single.relays, fallbackRelays);
   });
 
-  testWidgets('a wrong relay is told on its field until it is changed', (
-    tester,
-  ) async {
+  testWidgets('the relays are added and removed one by one', (tester) async {
     await open(tester);
+    final [kept, removed] = fallbackRelays;
+
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
-    TextField relays() => tester.widget<TextField>(relaysField);
-    expect(relays().focusNode!.hasFocus, isTrue);
-    expect(relays().controller!.text, fallbackRelays.join('\n'));
-
-    await tester.enterText(relaysField, 'https://example.com');
-    await tester.tap(nameField);
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.byTooltip('Remove $removed'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Add a relay'),
+      'relay.example.com',
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save relays'));
     await tester.pumpAndSettle();
     expect(
-      relays().decoration!.errorText,
-      '"https://example.com" is not a relay address.',
+      find.text('Relays: relay.primal.net, relay.example.com'),
+      findsOneWidget,
     );
-    expect(relays().focusNode!.hasFocus, isTrue);
 
-    await tester.enterText(relaysField, 'wss://relay.example.com');
-    await tester.pumpAndSettle();
-    expect(relays().decoration!.errorText, isNull);
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    expect(find.text('Save your key'), findsOneWidget);
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(services.created.single.relays, [kept, 'wss://relay.example.com']);
+    unawaited(services.relayManager.dispose());
+    await tester.pumpAndSettle();
   });
 }
