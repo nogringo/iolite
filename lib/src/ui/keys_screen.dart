@@ -14,23 +14,16 @@ import '../profiles.dart';
 import '../relay_list_editor.dart';
 import '../services.dart';
 import '../signers/signer_codec.dart';
+import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'npub_dialog.dart';
 import 'profile_widgets.dart';
-import 'qr_code.dart';
 import 'relay_note.dart';
 import 'relays_dialog.dart';
-import 'secret_box.dart';
 import 'signer_form.dart';
 import 'theme.dart';
-
-/// Null for a signer that keeps its key elsewhere.
-String? _nsecOf(NostrSigner? signer) =>
-    switch (SignerCodec.privateKeyOf(signer)) {
-      final String privateKey => Nsec(privateKey).encode(),
-      null => null,
-    };
 
 /// Who signs what, and where the data lives.
 class KeysScreen extends StatelessWidget {
@@ -156,15 +149,18 @@ class KeysScreen extends StatelessWidget {
                 body: l10n.identityRole,
               ),
               _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
-              if (_nsecOf(session.account) case final nsec?) ...[
+              if (nsecOf(session.account) case final nsec?) ...[
                 const SizedBox(height: 8),
                 Text(l10n.nsecSaferElsewhere),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _CopyTextButton(
-                    text: nsec,
-                    label: l10n.copyNsecBackup,
-                  ),
+                Wrap(
+                  children: [
+                    TextButton.icon(
+                      icon: const Icon(Icons.key, size: 16),
+                      label: Text(l10n.backUpAccount),
+                      onPressed: () => showBackupDialog(context, session),
+                    ),
+                    _CopyTextButton(text: nsec, label: l10n.copyNsec),
+                  ],
                 ),
               ],
               if (chat != null) ...[
@@ -189,7 +185,7 @@ class KeysScreen extends StatelessWidget {
                   npub: Npub(key.pubkey).encode(),
                   dataKey: key,
                   kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
-                  nsec: _nsecOf(signers.signerOf(key.pubkey)),
+                  nsec: nsecOf(signers.signerOf(key.pubkey)),
                   onReach: () => _addKey(
                     context,
                     title: l10n.addKeyToDeviceTitle,
@@ -316,60 +312,10 @@ class _IdentityTileState extends State<_IdentityTile> {
         IconButton(
           tooltip: context.l10n.showQrCode,
           icon: const Icon(Icons.qr_code),
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (_) => _NpubDialog(npub: _npub),
-          ),
+          onPressed: () => showNpubDialog(context, widget.pubkey),
         ),
       ],
     ),
-  );
-}
-
-class _NpubDialog extends StatefulWidget {
-  final String npub;
-
-  const _NpubDialog({required this.npub});
-
-  @override
-  State<_NpubDialog> createState() => _NpubDialogState();
-}
-
-class _NpubDialogState extends State<_NpubDialog> {
-  var _copied = false;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.l10n.yourNpub),
-    content: SizedBox(
-      width: 320,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(context.l10n.npubDialogBody),
-            const SizedBox(height: 16),
-            // NIP-21, so that a phone camera opens a Nostr app
-            Center(child: QrCodeView(data: 'nostr:${widget.npub}')),
-            const SizedBox(height: 16),
-            SecretBox(text: widget.npub),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: Text(context.l10n.close),
-      ),
-      CopyButton(
-        text: widget.npub,
-        label: context.l10n.copyNpub,
-        copied: _copied,
-        onCopied: () => setState(() => _copied = true),
-      ),
-    ],
   );
 }
 

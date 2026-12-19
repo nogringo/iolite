@@ -8,6 +8,8 @@ import '../chat/search.dart';
 import '../config.dart';
 import '../profiles.dart';
 import '../services.dart';
+import 'backup_dialog.dart';
+import 'centered_scroll.dart';
 import 'chat_view.dart';
 import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
@@ -15,7 +17,9 @@ import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
 import 'moderation.dart';
+import 'npub_dialog.dart';
 import 'profile_widgets.dart';
+import 'secret_box.dart';
 import 'theme.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -224,6 +228,13 @@ class _HomeScreenState extends State<HomeScreen> {
               action: l10n.seeRelays,
               onAction: _openKeys,
             ),
+          if (widget.session.backupDue && conversations.isNotEmpty)
+            _Notice(
+              axis: KeyAxis.identity,
+              text: l10n.backupNotice,
+              action: l10n.backUp,
+              onAction: () => showBackupDialog(context, widget.session),
+            ),
           if (conversations.isNotEmpty || _query.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -257,7 +268,10 @@ class _HomeScreenState extends State<HomeScreen> {
             child: !query.isEmpty
                 ? _found(query, wide)
                 : conversations.isEmpty
-                ? _Empty(onNew: () => _newChat(wide: wide))
+                ? _Empty(
+                    me: _chat.me,
+                    onNew: () => _newChat(wide: wide),
+                  )
                 : ListView.builder(
                     itemCount: conversations.length,
                     itemBuilder: (context, index) =>
@@ -622,28 +636,59 @@ class _Notice extends StatelessWidget {
   );
 }
 
-class _Empty extends StatelessWidget {
+/// Nobody to read yet: how to be written to, and how to write first.
+class _Empty extends StatefulWidget {
+  final String me;
   final VoidCallback onNew;
 
-  const _Empty({required this.onNew});
+  const _Empty({required this.me, required this.onNew});
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
+  State<_Empty> createState() => _EmptyState();
+}
+
+class _EmptyState extends State<_Empty> {
+  var _copied = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    return CenteredScroll(
+      maxWidth: 320,
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(context.l10n.noConversations),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: onNew,
-            child: Text(context.l10n.writeToSomeone),
+          Semantics(
+            header: true,
+            child: Text(
+              l10n.noConversations,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
           ),
+          const SizedBox(height: 8),
+          Text(l10n.shareYourAddress, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          CopyButton(
+            text: Npub(widget.me).encode(),
+            label: l10n.copyYourAddress,
+            copied: _copied,
+            onCopied: () => setState(() => _copied = true),
+            prominent: true,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.qr_code, size: 18),
+            label: Text(l10n.showQrCode),
+            onPressed: () => showNpubDialog(context, widget.me),
+          ),
+          const SizedBox(height: 8),
+          TextButton(onPressed: widget.onNew, child: Text(l10n.writeToSomeone)),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _NothingOpen extends StatelessWidget {
@@ -715,8 +760,9 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         minLines: 1,
         maxLines: 4,
         decoration: InputDecoration(
-          labelText: 'npub',
+          labelText: context.l10n.nostrAddress,
           helperText: context.l10n.severalKeysHelper,
+          helperMaxLines: 3,
           errorText: _error,
           errorMaxLines: 3,
         ),

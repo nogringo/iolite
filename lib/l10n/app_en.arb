@@ -4,7 +4,6 @@
   "cancel": "Cancel",
   "close": "Close",
   "back": "Back",
-  "continueAction": "Continue",
   "edit": "Edit",
   "save": "Save",
   "tryAgain": "Try again",
@@ -27,10 +26,6 @@
   "savedIt": "I saved it",
   "@savedIt": {
     "description": "Button that confirms the user saved the key shown above in their password manager"
-  },
-  "savedItCreate": "I saved it, create",
-  "@savedItCreate": {
-    "description": "Button that confirms the user saved the key of their new identity, and creates and publishes that identity"
   },
   "keyHidden": "Hidden key",
   "@keyHidden": {
@@ -102,13 +97,27 @@
     }
   },
 
-  "loginIntro": "Private messages on Nostr.",
+  "loginIntro": "Private messages on Nostr, with no email and no phone number.",
+  "getStarted": "Get started",
+  "@getStarted": {
+    "description": "Button that creates an account at once and opens the messages"
+  },
+  "createAccount": "Create a new account",
+  "@createAccount": {
+    "description": "Takes the place of getStarted for a user who is logged in and adds an account"
+  },
+  "getStartedHint": "Creates an account right away. Nothing to fill in.",
+  "haveKey": "I already have a Nostr key",
+  "notCreated": "Not created: {error}",
+  "@notCreated": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "loginIdentityRole": "Your identity signs what others read.",
   "loginDataRole": "A separate key keeps your drafts and sent messages.",
   "logIn": "Log in",
   "whatASignerIs": "A signer is the app that holds your Nostr key.",
-  "newToNostr": "New to Nostr?",
-  "createIdentity": "Create an identity",
 
   "addDataKey": "Add a data key",
   "whyDataKey": "With a key for your data, iolite doesn't ask your identity for every draft.",
@@ -172,6 +181,9 @@
     }
   },
   "noConversations": "No conversations yet.",
+  "shareYourAddress": "Share your address: whoever has it can write to you, from iolite or another Nostr messaging app.",
+  "copyYourAddress": "Copy your address",
+  "nostrAddress": "Nostr address (npub)",
   "writeToSomeone": "Write to someone",
   "pickConversation": "Pick a conversation.",
   "search": "Search",
@@ -195,7 +207,7 @@
       "input": {"type": "String"}
     }
   },
-  "severalKeysHelper": "Several keys, one per line, start a group.",
+  "severalKeysHelper": "Several addresses, one per line, start a group.",
   "start": "Start",
   "@start": {
     "description": "Button that opens the conversation with the keys typed above"
@@ -445,32 +457,39 @@
       "inputs": {"type": "String"}
     }
   },
-  "identityNotPublished": "None of your relays took your relay lists. {reasons}. Check the relays and your connection, then try again.",
-  "@identityNotPublished": {
-    "description": "The reasons are what each relay answered, in English, joined by periods",
-    "placeholders": {
-      "reasons": {"type": "String"}
-    }
-  },
-  "saveYourKey": "Save your key",
-  "identityIntro": "On Nostr you have a key instead of an account. You will save it in the next step, because nobody can reset it for you.",
   "name": "Name",
   "nameHelper": "What others see. You can leave it empty.",
-  "relays": "Relays",
-  "relaysSummary": "Relays: {relays}",
-  "@relaysSummary": {
-    "description": "The relays a new identity starts with, separated by commas",
+
+  "backUp": "Back up",
+  "backUpAccount": "Back up the account",
+  "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
+  "backupWhy": "iolite keeps the keys of this account on this device only. If you lose it without a backup, nobody can give you the account back.",
+  "backupWhyInBrowser": "iolite keeps the keys of this account in this browser only. If you clear its data without a backup, nobody can give you the account back.",
+  "@backupWhyInBrowser": {
+    "description": "Takes the place of backupWhy on the web"
+  },
+  "backupHow": "Paste the backup into your password manager. Whoever has it can write as you and read your messages. To restore it on another device, choose \"I already have a Nostr key\" there.",
+  "@backupHow": {
+    "description": "Quotes haveKey"
+  },
+  "copyBackup": "Copy the backup",
+  "backupIdentityLine": "iolite, identity: {nsec}",
+  "@backupIdentityLine": {
+    "description": "First line of the backup, which the user reads in their password manager",
     "placeholders": {
-      "relays": {"type": "String"}
+      "nsec": {"type": "String"}
     }
   },
-  "identityRelaysHelper": "Where your profile lives and where others send you messages.",
-  "nsecIsIdentity": "This key (nsec) is your identity: whoever has it can write as you, and nobody can reset it. Save it in your password manager now.",
-  "nsecKeptOnDevice": "iolite keeps it on this device, and you can copy it again from \"Keys and relays\".",
-  "nsecKeptInBrowser": "iolite keeps it in this browser, and you can copy it again from \"Keys and relays\". If you clear the browser's data, only your own copy remains.",
-  "@nsecKeptInBrowser": {
-    "description": "Takes the place of nsecKeptOnDevice on the web"
+  "backupDataKeyLine": "iolite, data key: {nsec}",
+  "@backupDataKeyLine": {
+    "placeholders": {
+      "nsec": {"type": "String"}
+    }
   },
+  "later": "Later",
+  "notBackedUpTitle": "This account is not backed up",
+  "notBackedUpBody": "If you log out now, its keys may be lost, and nobody can give you the account and its messages back.",
+  "logOutAnyway": "Log out anyway",
 
   "identity": "Identity",
   "identityRole": "Signs the messages you send, opens the ones you receive, and publishes your relay and key lists.",
@@ -545,8 +564,8 @@
   "chooseOtherRelays": "Choose others",
   "identityPublishesDataRelays": "Your identity publishes them, encrypted, as its private relays (NIP-37). Other apps that know this list use them too.",
   "showQrCode": "Show QR code",
-  "yourNpub": "Your npub",
-  "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the npub.",
+  "yourNpub": "Your Nostr address (npub)",
+  "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the address.",
   "keyActive": "Active",
   "@keyActive": {
     "description": "Status of a data key, followed by where it is held"
@@ -661,11 +680,13 @@
   "pasteBunkerDataHint": "The bunker:// address of your data account, not your identity.",
   "pasteBunkerIdentityHint": "The bunker:// address your signer gives you.",
   "pasteNsec": "Paste an nsec",
+  "pasteNsecOrBackup": "Paste an nsec or a backup",
   "pasteNsecDataHint": "For a data key you already saved. Also takes an ncryptsec.",
-  "pasteNsecIdentityHint": "Least safe: iolite then holds the key of your profile.",
+  "pasteNsecIdentityHint": "iolite then holds your key. A signer app is safer.",
   "saveKeyBeforeContinue": "Save this key before you continue",
   "dataKeyBackupBody": "It opens the copies of the messages you send, your drafts and your read markers. iolite never publishes it, so your password manager is the only way to get it back on another device.",
   "nsecOrNcryptsec": "nsec or ncryptsec",
+  "nsecNcryptsecOrBackup": "nsec, ncryptsec or backup",
   "password": "Password",
   "useThisKey": "Use this key",
   "bunkerAddress": "bunker:// address",

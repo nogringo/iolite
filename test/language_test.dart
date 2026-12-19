@@ -76,14 +76,14 @@ void main() {
     final language = await Language.load(store);
     await tester.pumpWidget(IoliteApp(services: _Services(language)));
     await tester.pumpAndSettle();
-    expect(find.text('New to Nostr?'), findsOneWidget);
+    expect(find.text('Get started'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Language'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Français'));
     await tester.pumpAndSettle();
     expect(find.text('Langue du système'), findsOneWidget);
-    expect(find.text('Vous découvrez Nostr ?'), findsOneWidget);
+    expect(find.text('Commencer'), findsOneWidget);
     expect(language.value, const Locale('fr'));
 
     // the keyboard goes back up to English, then to the system

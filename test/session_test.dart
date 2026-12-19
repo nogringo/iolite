@@ -11,7 +11,9 @@ import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
+import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/private_relays.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
@@ -131,7 +133,10 @@ void main() {
   late _Kept store;
   final opened = <(Session, _Services)>[];
 
-  Future<Session> open() async {
+  Future<Session> open({
+    List<NostrSigner> dataKeys = const [],
+    bool isNew = false,
+  }) async {
     final services = _Services(relay.url);
     final session = Session(
       services,
@@ -139,7 +144,7 @@ void main() {
       openStore: (_) async => store,
     );
     opened.add((session, services));
-    await session.open();
+    await session.open(dataKeys: dataKeys, isNew: isNew);
     return session;
   }
 
@@ -224,6 +229,55 @@ void main() {
     for (final relay in [relay, data, other]) {
       await relay.stop();
     }
+  });
+
+  test('a new identity is ready before any relay answers', () async {
+    await relay.stop();
+    final session = await open(dataKeys: [aliceData], isNew: true);
+    expect(session.status, SessionStatus.ready);
+    expect(session.chat!.canWrite, isTrue);
+    expect(session.chat!.dataRelays, recommendedDataRelays);
+    await session.refresh();
+    expect(session.status, SessionStatus.ready);
+  });
+
+  test('a new identity publishes its lists, and its backup opens it '
+      'elsewhere', () async {
+    await open(dataKeys: [aliceData], isNew: true);
+    List<Nip01Event> keyLists() => relay.matchingEvents(
+      Filter(kinds: [kDataKeyListKind], authors: [alice.publicKey]),
+    );
+    await _until(() => published() != null && keyLists().isNotEmpty);
+    expect(await contentOf(published()!), [
+      for (final relay in recommendedDataRelays) ['relay', relay],
+    ]);
+    expect(await contentOf(keyLists().single), [
+      ['key', aliceData.publicKey, kDmScope],
+    ]);
+    await closeLast();
+
+    await store.store.close();
+    store = _Kept();
+    FlutterSecureStorage.setMockInitialValues({});
+    final elsewhere = await open(
+      dataKeys: [_factory.create((aliceData as Bip340Signer).privateKey!)],
+    );
+    await _until(() => elsewhere.status == SessionStatus.ready);
+    expect(elsewhere.chat!.canWrite, isTrue);
+    expect(elsewhere.backupDue, isFalse);
+  });
+
+  test('a new identity is to be backed up until the user did', () async {
+    expect((await open(dataKeys: [aliceData], isNew: true)).backupDue, isTrue);
+    await closeLast();
+
+    final again = await open();
+    expect(again.backupDue, isTrue);
+    await again.backupSaved();
+    expect(again.backupDue, isFalse);
+    await closeLast();
+
+    expect((await open()).backupDue, isFalse);
   });
 
   test('an identity without private relays is asked for them, and they '

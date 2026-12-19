@@ -8,6 +8,7 @@ import 'package:dostr_nip49/dostr_nip49.dart';
 import 'package:dostr_nip55/dostr_nip55.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backup.dart';
 import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../services.dart';
@@ -17,8 +18,16 @@ import 'qr_code.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
-/// A signer the user picked, and where its bunker is when it has one.
-typedef PickedSigner = ({NostrSigner signer, BunkerPointer? bunker});
+/// A signer the user picked, where its bunker is when it has one, and the data
+/// keys that came with an identity in its backup.
+typedef PickedSigner = ({
+  NostrSigner signer,
+  BunkerPointer? bunker,
+  List<NostrSigner> dataKeys,
+});
+
+PickedSigner _picked(NostrSigner signer, {BunkerPointer? bunker}) =>
+    (signer: signer, bunker: bunker, dataKeys: const []);
 
 enum _Mode { choose, backup, import, bunker, nostrConnect }
 
@@ -136,25 +145,42 @@ class _SignerFormState extends State<SignerForm> {
 
   Future<PickedSigner> _import() async {
     final input = _secret.text.trim();
-    final privateKey = input.startsWith('ncryptsec')
-        ? await Ncryptsec.decode(input).decrypt(_password.text)
-        : Nsec.decode(input).privateKey;
-    return (signer: _factory.create(privateKey), bunker: null);
+    if (input.startsWith('ncryptsec')) {
+      final privateKey = await Ncryptsec.decode(input).decrypt(_password.text);
+      return _picked(_factory.create(privateKey));
+    }
+    final signers = privateKeysIn(input).map(_factory.create).toList();
+    if (!_isData) {
+      return (
+        signer: signers.first,
+        bunker: null,
+        dataKeys: signers.sublist(1),
+      );
+    }
+    // a whole backup may be pasted where one of its data keys is expected
+    final expected = widget.expectedPubkey;
+    return _picked(
+      signers.firstWhere(
+        (signer) => expected == null
+            ? signer.publicKey != widget.identityPubkey
+            : signer.publicKey == expected,
+        orElse: () => signers.first,
+      ),
+    );
   }
 
   Future<PickedSigner> _signerApp() async {
     final login = await const Nip55SignerApp().login();
-    return (
-      signer: Nip55Signer(
+    return _picked(
+      Nip55Signer(
         publicKey: login.pubkey,
         signerApp: Nip55SignerApp(package: login.package),
       ),
-      bunker: null,
     );
   }
 
   Future<PickedSigner> _extension() async =>
-      (signer: await Nip07Signer.connect(), bunker: null);
+      _picked(await Nip07Signer.connect());
 
   Future<PickedSigner> _bunker() async => _signerOf(
     await widget.services.bunkers.connectWithBunkerUrl(
@@ -164,8 +190,8 @@ class _SignerFormState extends State<SignerForm> {
     ),
   );
 
-  Future<PickedSigner> _signerOf(BunkerConnection connection) async => (
-    signer: await widget.services.bunkers.createSigner(
+  Future<PickedSigner> _signerOf(BunkerConnection connection) async => _picked(
+    await widget.services.bunkers.createSigner(
       connection,
       authCallback: widget.services.addBunkerAuthUrl,
     ),
@@ -297,7 +323,7 @@ class _SignerFormState extends State<SignerForm> {
     ),
     _Choice(
       icon: Icons.password,
-      title: l10n.pasteNsec,
+      title: _isData ? l10n.pasteNsec : l10n.pasteNsecOrBackup,
       subtitle: _isData ? l10n.pasteNsecDataHint : l10n.pasteNsecIdentityHint,
       onTap: () => setState(() => _mode = _Mode.import),
     ),
@@ -307,10 +333,8 @@ class _SignerFormState extends State<SignerForm> {
     final nsec = Nsec(_created!.privateKey).encode();
     final use = _busy
         ? null
-        : () => _run(
-            () async =>
-                (signer: _factory.create(_created!.privateKey), bunker: null),
-          );
+        : () =>
+              _run(() async => _picked(_factory.create(_created!.privateKey)));
     return [
       Text(l10n.saveKeyBeforeContinue, style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),
@@ -341,7 +365,9 @@ class _SignerFormState extends State<SignerForm> {
       controller: _secret,
       autofocus: true,
       obscureText: true,
-      decoration: InputDecoration(labelText: l10n.nsecOrNcryptsec),
+      decoration: InputDecoration(
+        labelText: _isData ? l10n.nsecOrNcryptsec : l10n.nsecNcryptsecOrBackup,
+      ),
       onChanged: (_) => setState(() {}),
     ),
     if (_secret.text.trim().startsWith('ncryptsec')) ...[

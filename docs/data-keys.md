@@ -84,7 +84,7 @@ The data keys write and read on the private relays of the identity: the kind 100
 
 A relay that keeps this data has to take events from a key nobody follows, and to keep a kind 78 for good. Many public relays do not: `relay.primal.net` drops a kind 78 within three weeks, and others serve a long history only to the accounts they trust. The two that iolite recommends still served kinds 78 and 30078 of more than 200 days on 2026-12-19. They also support NIP-40, which erases the copies that disappear, and NIP-62, which a rotation relies on.
 
-Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises other relays when the user has some. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
+Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises other relays when the user has some, and its own defaults have none in common. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
 
 iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the three cases below rely on.
 
@@ -256,7 +256,19 @@ When iolite cannot reach an active key on this device, it says which one and how
 
 ## Flows
 
-### First launch
+### New account
+
+One tap, for a user who has no Nostr key. Nothing is typed and no relay is waited for.
+
+1. iolite generates two keys, the identity and a data key. Neither is derived from the other.
+2. The identity signs its relay list (kind 10002) and its DM relay list (kind 10050), both with the default relays, then the data key list and the private relay list (kind 10013), with the recommended data relays. The publish queue sends them.
+3. The messages open. The name, the picture and the relays are changed from there.
+
+The keys are on this device only, and nobody can give them back. From the first message on, the conversation list asks the user to back the account up, until they say they did. Logging out before that asks for a confirmation. The reminder is kept on the device, and an identity that iolite did not make never gets it.
+
+The backup is one text with the nsec of the identity on its first line, then one line per data key this device holds. Pasted at the login of another device, it gives both, and the data key list says which data keys are in use.
+
+### First launch of an existing identity
 
 1. Log in with the identity.
 2. Fetch and decrypt the list: one identity decryption.

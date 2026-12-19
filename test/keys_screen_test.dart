@@ -203,7 +203,8 @@ void main() {
   });
 
   group('the nsec of the identity', () {
-    final copyNsec = find.text('Copy nsec to back it up');
+    final copyNsec = find.text('Copy nsec');
+    final backUp = find.text('Back up the account');
     final saferElsewhere = find.textContaining('into a signer app or a bunker');
 
     Future<void> open(WidgetTester tester, NostrSigner account) async {
@@ -247,6 +248,7 @@ void main() {
           const Bip340SignerFactory().createWithNewKeyPair() as Bip340Signer;
       await open(tester, account);
       expect(saferElsewhere, findsOneWidget);
+      expect(backUp, findsOneWidget);
 
       await tester.tap(copyNsec);
       await tester.pump();
@@ -269,6 +271,7 @@ void main() {
 
       expect(find.text('Identity'), findsOneWidget);
       expect(copyNsec, findsNothing);
+      expect(backUp, findsNothing);
       expect(saferElsewhere, findsNothing);
     });
   });

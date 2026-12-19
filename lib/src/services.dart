@@ -180,10 +180,13 @@ class Services {
   }
 
   /// Logs [signer] in as the identity, next to the ones this device already
-  /// keeps, and keeps it for the next launch.
-  Future<void> login(NostrSigner signer) async {
+  /// keeps, and keeps it for the next launch, along with [dataKeys].
+  Future<void> login(
+    NostrSigner signer, {
+    List<NostrSigner> dataKeys = const [],
+  }) async {
     await _saved.add(signer);
-    await _show(signer);
+    await _show(signer, dataKeys: dataKeys);
   }
 
   /// Moves to another identity this device keeps. The one before stays
@@ -194,37 +197,30 @@ class Services {
     if (signer != null) await _show(signer);
   }
 
-  /// Creates an identity whose key iolite holds, announces it on [relays]
-  /// and logs it in. Nothing is kept when no relay takes it, see
-  /// [publishNewIdentity].
-  Future<void> createIdentity({
-    required String privateKey,
-    required String name,
-    required List<String> relays,
-  }) async {
-    final signer = signerFactory.create(privateKey);
-    final List<PublishedEvent> published;
-    try {
-      published = await publishNewIdentity(
-        signer: signer,
-        name: name,
-        relays: relays,
-        publishes: publishes,
-        indexers: defaultIndexerRelays,
-      );
-    } catch (_) {
-      await signer.dispose();
-      rethrow;
-    }
-    // for the relays that did not answer in time
-    for (final (:event, :relays) in published) {
+  /// Makes an identity and a data key, two keys with nothing in common, and
+  /// logs the identity in. Waits for no relay: the queue publishes the lists.
+  Future<void> createIdentity() async {
+    final signer = signerFactory.createWithNewKeyPair();
+    final lists = await newIdentityLists(
+      signer: signer,
+      relays: fallbackRelays.map(RelayUrl.parse).toList(),
+      indexers: defaultIndexerRelays,
+    );
+    await _saved.add(signer);
+    for (final (:event, :relays) in lists) {
+      // the fetchers of both lists share it
+      await nip65.cache?.save(event);
       await queue.publish(
         event,
         relaySet: UrlSet.explicit(relays),
         account: signer.publicKey,
       );
     }
-    await login(signer);
+    await _show(
+      signer,
+      dataKeys: [signerFactory.createWithNewKeyPair()],
+      isNew: true,
+    );
   }
 
   /// Forgets the logged identity on this device, tells a bunker that the
@@ -239,7 +235,12 @@ class Services {
   /// Shows the session of [signer] at once, and opens it when the one before
   /// is closed. Sessions change one after the other, so two never hold the
   /// same local database.
-  Future<void> _show(NostrSigner? signer, {bool endBunkerSession = false}) {
+  Future<void> _show(
+    NostrSigner? signer, {
+    List<NostrSigner> dataKeys = const [],
+    bool isNew = false,
+    bool endBunkerSession = false,
+  }) {
     final previous = session.value;
     final next = session.value = signer == null ? null : Session(this, signer);
     final before = _sessionChange;
@@ -249,7 +250,7 @@ class Services {
         await before;
       } catch (_) {}
       await previous?.close();
-      await next?.open();
+      await next?.open(dataKeys: dataKeys, isNew: isNew);
       final left = previous?.account;
       if (endBunkerSession && left is Nip46Signer) await left.logout();
       await left?.dispose();
@@ -288,6 +289,8 @@ class Session extends ChangeNotifier {
   final Services services;
   final String pubkey;
 
+  static const _backupDueKey = 'backup_due';
+
   /// The signer the user logged in with.
   final NostrSigner account;
 
@@ -325,6 +328,11 @@ class Session extends ChangeNotifier {
   PrivateRelays? _privateRelays;
   bool _closed = false;
 
+  /// Whether iolite made the identity, and the user did not say yet that they
+  /// saved its keys: this device may be the only place that has them.
+  bool get backupDue => _backupDue;
+  var _backupDue = false;
+
   /// Opens the local database of the identity.
   final Future<LocalStore> Function(String name) openStore;
 
@@ -333,7 +341,12 @@ class Session extends ChangeNotifier {
 
   DataKeyList get list => _list;
 
-  Future<void> open() async {
+  /// Keeps [dataKeys] on this device. With [isNew], the identity has no list
+  /// yet: they become its data keys, on the recommended relays.
+  Future<void> open({
+    List<NostrSigner> dataKeys = const [],
+    bool isNew = false,
+  }) async {
     final store = _store = await openStore('iolite_$pubkey');
     final cache = LocalDecryptionCache(store);
     final identity = this.identity = CachedNostrSigner(account, cache: cache);
@@ -357,6 +370,9 @@ class Session extends ChangeNotifier {
       cache: cache,
     );
     await signers.restore();
+    for (final key in dataKeys) {
+      await signers.add(key);
+    }
     final lists = _lists = SelfList(
       store: store,
       table: Tables.dataKeyList,
@@ -400,10 +416,33 @@ class Session extends ChangeNotifier {
       ],
     );
 
+    if (isNew) {
+      await store.write(Tables.dataKeyList, {_backupDueKey: ''});
+      await privateRelays.publish(
+        PrivateRelays(recommendedDataRelays.map(RelayUrl.parse).toList()),
+      );
+      await lists.publish(
+        DataKeyList(
+          keys: [
+            for (final key in dataKeys)
+              DataKey(pubkey: key.publicKey, scope: kDmScope),
+          ],
+        ),
+      );
+    }
+    _backupDue = await store.read(Tables.dataKeyList, _backupDueKey) != null;
     _privateRelays = await privateRelays.cached();
     final cached = await lists.cached();
     if (cached != null) await _apply(cached);
     unawaited(refresh());
+  }
+
+  /// The user has their own copy of the keys.
+  Future<void> backupSaved() async {
+    if (!_backupDue) return;
+    _backupDue = false;
+    notifyListeners();
+    await _store!.delete(Tables.dataKeyList, [_backupDueKey]);
   }
 
   /// Reads the data keys and the private relays again from the relays.

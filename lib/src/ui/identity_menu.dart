@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
+import 'backup_dialog.dart';
 import 'l10n.dart';
 import 'language_dialog.dart';
 import 'login_screen.dart';
@@ -18,6 +19,10 @@ class IdentityMenu extends StatelessWidget {
     required this.session,
     this.actions = const [],
   });
+
+  Future<void> _logOut(BuildContext context) async {
+    if (await confirmLogOut(context, session)) await session.services.logout();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +66,10 @@ class IdentityMenu extends StatelessWidget {
           value: () => showLanguageDialog(context, services.language),
           child: Text(context.l10n.language),
         ),
-        PopupMenuItem(value: services.logout, child: Text(context.l10n.logOut)),
+        PopupMenuItem(
+          value: () => _logOut(context),
+          child: Text(context.l10n.logOut),
+        ),
       ],
       child: SizedBox.square(
         dimension: kMinInteractiveDimension,
