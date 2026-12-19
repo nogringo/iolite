@@ -19,8 +19,15 @@ class LoginScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return Scaffold(
-      // pushed over a session to add an account, it needs a way back
-      appBar: Navigator.of(context).canPop() ? AppBar() : null,
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: l10n.language,
+            icon: const Icon(Icons.language),
+            onPressed: () => showLanguageDialog(context, services.language),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: CenteredScroll(
           maxWidth: 440,
@@ -37,17 +44,14 @@ class LoginScreen extends StatelessWidget {
                     header: true,
                     child: Text(appName, style: theme.textTheme.headlineMedium),
                   ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: l10n.language,
-                    icon: const Icon(Icons.language),
-                    onPressed: () =>
-                        showLanguageDialog(context, services.language),
-                  ),
                 ],
               ),
               const SizedBox(height: 16),
               Text(l10n.loginIntro, style: theme.textTheme.bodyLarge),
+              const SizedBox(height: 12),
+              _KeyRole(axis: KeyAxis.identity, text: l10n.loginIdentityRole),
+              const SizedBox(height: 4),
+              _KeyRole(axis: KeyAxis.data, text: l10n.loginDataRole),
               const SizedBox(height: 28),
               Semantics(
                 header: true,
@@ -85,4 +89,23 @@ class LoginScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class _KeyRole extends StatelessWidget {
+  final KeyAxis axis;
+  final String text;
+
+  const _KeyRole({required this.axis, required this.text});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 6, right: 14, left: 2),
+        child: KeyMark(axis),
+      ),
+      Expanded(child: Text(text, style: Theme.of(context).textTheme.bodyLarge)),
+    ],
+  );
 }

@@ -241,16 +241,16 @@ class _SignerFormState extends State<SignerForm> {
         onTap: _busy ? null : () => _run(_extension),
       ),
     _Choice(
-      icon: Icons.router_outlined,
-      title: l10n.connectBunker,
-      subtitle: l10n.connectBunkerHint,
-      onTap: () => setState(() => _mode = _Mode.bunker),
+      icon: Icons.qr_code,
+      title: l10n.scanQrCode,
+      subtitle: l10n.scanQrCodeHint,
+      onTap: _busy ? null : _showNostrConnect,
     ),
     _Choice(
       icon: Icons.link,
-      title: l10n.letSignerConnect,
-      subtitle: l10n.letSignerConnectHint,
-      onTap: _busy ? null : _showNostrConnect,
+      title: l10n.pasteBunker,
+      subtitle: l10n.pasteBunkerHint,
+      onTap: () => setState(() => _mode = _Mode.bunker),
     ),
     _Choice(
       icon: Icons.password,
@@ -375,6 +375,11 @@ class _Choice extends StatelessWidget {
     leading: Icon(icon),
     title: Text(title),
     subtitle: Text(subtitle),
+    // the glyph leaves a third of its box empty on the right
+    trailing: Transform.translate(
+      offset: const Offset(8, 0),
+      child: const Icon(Icons.chevron_right),
+    ),
     enabled: onTap != null,
     onTap: onTap,
   );
