@@ -32,24 +32,47 @@ class CopyButton extends StatelessWidget {
   final bool copied;
   final VoidCallback onCopied;
 
+  /// Whether to stand out until [copied], where copying comes first.
+  final bool prominent;
+
   const CopyButton({
     super.key,
     required this.text,
     required this.label,
     required this.copied,
     required this.onCopied,
+    this.prominent = false,
   });
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: copied,
-    child: OutlinedButton.icon(
-      icon: Icon(copied ? Icons.check : Icons.copy, size: 18),
-      label: Text(copied ? context.l10n.copied : label),
-      onPressed: () async {
-        await Clipboard.setData(ClipboardData(text: text));
-        onCopied();
+  Widget build(BuildContext context) {
+    final icon = Icon(copied ? Icons.check : Icons.copy, size: 18);
+    final child = Text(copied ? context.l10n.copied : label);
+    return Semantics(
+      liveRegion: copied,
+      child: switch ((prominent, copied)) {
+        (false, _) => OutlinedButton.icon(
+          icon: icon,
+          label: child,
+          onPressed: _copy,
+        ),
+        (true, false) => FilledButton.icon(
+          icon: icon,
+          label: child,
+          onPressed: _copy,
+        ),
+        // not outlined: another type of button would lose the keyboard focus
+        (true, true) => FilledButton.tonalIcon(
+          icon: icon,
+          label: child,
+          onPressed: _copy,
+        ),
       },
-    ),
-  );
+    );
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: text));
+    onCopied();
+  }
 }

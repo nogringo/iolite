@@ -454,8 +454,8 @@
     }
   },
   "identityRelaysHelper": "Where your profile lives and where others send you messages.",
-  "nsecIsIdentity": "This nsec is your identity: whoever has it can write as you, and nobody can reset it. Save it in your password manager now.",
-  "nsecKeptOnDevice": "iolite keeps it on this device. For more safety you can later move it into a signer app or a bunker, and log in through that.",
+  "nsecIsIdentity": "This key (nsec) is your identity: whoever has it can write as you, and nobody can reset it. Save it in your password manager now.",
+  "nsecKeptOnDevice": "iolite keeps it on this device, and you can copy it again from \"Keys and relays\". For more safety you can later move it into a signer app or a bunker, and log in through that.",
 
   "identity": "Identity",
   "identityRole": "Signs the messages you send, opens the ones you receive, and publishes your relay and key lists.",

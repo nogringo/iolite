@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/create_identity_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/secret_box.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _OpenTransport implements NostrTransport {
@@ -68,8 +70,17 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: CreateIdentityScreen(services: services),
+        home: const Scaffold(),
       ),
+    );
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => CreateIdentityScreen(services: services),
+            ),
+          ),
     );
     await tester.pumpAndSettle();
   }
@@ -86,10 +97,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Save your key'), findsOneWidget);
 
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.text('I saved it'));
     await tester.pumpAndSettle();
     expect(services.created.single.name, 'Alice');
     expect(services.created.single.relays, fallbackRelays);
+  });
+
+  testWidgets('going back from the key leads to the form, and keeps the key', (
+    tester,
+  ) async {
+    await open(tester);
+    String nsec() => tester.widget<SecretBox>(find.byType(SecretBox)).text;
+
+    await tester.enterText(nameField, 'Alice');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    final shown = nsec();
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(SecretBox), findsNothing);
+    expect(find.widgetWithText(TextField, 'Alice'), findsOneWidget);
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(nsec(), shown);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(CreateIdentityScreen), findsNothing);
+  });
+
+  testWidgets('copying the key moves the emphasis to what comes next', (
+    tester,
+  ) async {
+    await open(tester);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    Color? fillOf(String label) => tester
+        .widget<Material>(
+          find
+              .ancestor(of: find.text(label), matching: find.byType(Material))
+              .first,
+        )
+        .color;
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    final colors = Theme.of(tester.element(find.byType(SecretBox))).colorScheme;
+    expect(fillOf('Copy nsec'), colors.primary);
+    expect(fillOf('I saved it'), colors.secondaryContainer);
+
+    Focus.of(tester.element(find.text('Copy nsec'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(copied, startsWith('nsec1'));
+    expect(fillOf('Copied'), colors.secondaryContainer);
+    expect(fillOf('I saved it'), colors.primary);
+    expect(Focus.of(tester.element(find.text('Copied'))).hasFocus, isTrue);
   });
 
   testWidgets('the relays are added and removed one by one', (tester) async {
@@ -113,7 +189,7 @@ void main() {
 
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.text('I saved it'));
     await tester.pumpAndSettle();
     expect(services.created.single.relays, [kept, 'wss://relay.example.com']);
     unawaited(services.relayManager.dispose());

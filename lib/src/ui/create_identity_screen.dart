@@ -45,6 +45,11 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
     _showKey = true;
   });
 
+  void _backToForm() => setState(() {
+    _showKey = false;
+    _error = null;
+  });
+
   void _editRelays() {
     final l10n = context.l10n;
     showRelaysDialog(
@@ -84,45 +89,51 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    return Scaffold(
-      appBar: AppBar(),
-      body: SafeArea(
-        child: CenteredScroll(
-          maxWidth: 440,
-          alignment: const Alignment(0, -0.2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const KeyMark(KeyAxis.identity),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        _showKey ? l10n.saveYourKey : l10n.createIdentity,
-                        style: theme.textTheme.headlineMedium,
+    return PopScope(
+      canPop: !_showKey,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy) _backToForm();
+      },
+      child: Scaffold(
+        appBar: AppBar(),
+        body: SafeArea(
+          child: CenteredScroll(
+            maxWidth: 440,
+            alignment: const Alignment(0, -0.2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const KeyMark(KeyAxis.identity),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          _showKey ? l10n.saveYourKey : l10n.createIdentity,
+                          style: theme.textTheme.headlineMedium,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                _showKey ? l10n.nsecIsIdentity : l10n.identityIntro,
-                style: theme.textTheme.bodyLarge,
-              ),
-              ..._showKey ? _keyStep(l10n) : _formStep(l10n),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                ErrorText(_error!),
-              ],
-              if (_busy) ...[
+                  ],
+                ),
                 const SizedBox(height: 16),
-                LinearProgressIndicator(semanticsLabel: l10n.working),
+                Text(
+                  _showKey ? l10n.nsecIsIdentity : l10n.identityIntro,
+                  style: theme.textTheme.bodyLarge,
+                ),
+                ..._showKey ? _keyStep(l10n) : _formStep(l10n),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  ErrorText(_error!),
+                ],
+                if (_busy) ...[
+                  const SizedBox(height: 16),
+                  LinearProgressIndicator(semanticsLabel: l10n.working),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -171,6 +182,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
 
   List<Widget> _keyStep(AppLocalizations l10n) {
     final nsec = Nsec(_key!.privateKey).encode();
+    final create = _busy ? null : _create;
     return [
       const SizedBox(height: 16),
       SecretBox(text: nsec),
@@ -179,26 +191,17 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
       const SizedBox(height: 16),
       SplitActions(
         start: [
-          TextButton(
-            onPressed: _busy
-                ? null
-                : () => setState(() {
-                    _showKey = false;
-                    _error = null;
-                  }),
-            child: Text(l10n.back),
-          ),
           CopyButton(
             text: nsec,
             label: l10n.copyNsec,
             copied: _copied,
             onCopied: () => setState(() => _copied = true),
+            prominent: true,
           ),
         ],
-        end: FilledButton(
-          onPressed: _busy ? null : _create,
-          child: Text(l10n.savedIt),
-        ),
+        end: _copied
+            ? FilledButton(onPressed: create, child: Text(l10n.savedIt))
+            : FilledButton.tonal(onPressed: create, child: Text(l10n.savedIt)),
       ),
     ];
   }

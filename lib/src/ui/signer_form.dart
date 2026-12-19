@@ -280,6 +280,12 @@ class _SignerFormState extends State<SignerForm> {
 
   List<Widget> _backup(ThemeData theme, AppLocalizations l10n) {
     final nsec = Nsec(_created!.privateKey).encode();
+    final use = _busy
+        ? null
+        : () => _run(
+            () async =>
+                (signer: _factory.create(_created!.privateKey), bunker: null),
+          );
     return [
       Text(l10n.saveKeyBeforeContinue, style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),
@@ -295,19 +301,12 @@ class _SignerFormState extends State<SignerForm> {
             label: l10n.copyNsec,
             copied: _copied,
             onCopied: () => setState(() => _copied = true),
+            prominent: true,
           ),
         ],
-        end: FilledButton(
-          onPressed: _busy
-              ? null
-              : () => _run(
-                  () async => (
-                    signer: _factory.create(_created!.privateKey),
-                    bunker: null,
-                  ),
-                ),
-          child: Text(l10n.savedIt),
-        ),
+        end: _copied
+            ? FilledButton(onPressed: use, child: Text(l10n.savedIt))
+            : FilledButton.tonal(onPressed: use, child: Text(l10n.savedIt)),
       ),
     ];
   }

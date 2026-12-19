@@ -156,8 +156,8 @@
   "relays": "Relais",
   "relaysSummary": "Relais : {relays}",
   "identityRelaysHelper": "Là où vit votre profil et où les autres vous envoient leurs messages.",
-  "nsecIsIdentity": "Ce nsec est votre identité : quiconque le détient peut écrire en votre nom, et personne ne peut le réinitialiser. Sauvegardez-le maintenant dans votre gestionnaire de mots de passe.",
-  "nsecKeptOnDevice": "iolite le garde sur cet appareil. Pour plus de sécurité, vous pourrez le déplacer plus tard dans une application de signature ou un bunker, et vous connecter par ce biais.",
+  "nsecIsIdentity": "Cette clé (nsec) est votre identité : quiconque la détient peut écrire en votre nom, et personne ne peut la réinitialiser. Sauvegardez-la maintenant dans votre gestionnaire de mots de passe.",
+  "nsecKeptOnDevice": "iolite la garde sur cet appareil, et vous pourrez la copier à nouveau depuis \"Clés et relais\". Pour plus de sécurité, vous pourrez la déplacer plus tard dans une application de signature ou un bunker, et vous connecter par ce biais.",
 
   "identity": "Identité",
   "identityRole": "Signe les messages que vous envoyez, ouvre ceux que vous recevez, et publie vos listes de relais et de clés.",
