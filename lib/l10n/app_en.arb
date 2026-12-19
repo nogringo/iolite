@@ -63,6 +63,16 @@
   "addAccount": "Add an account",
   "logOut": "Log out",
 
+  "language": "Language",
+  "systemLanguage": "System language",
+  "@systemLanguage": {
+    "description": "Choice that makes iolite follow the language of the device"
+  },
+  "languageName": "English",
+  "@languageName": {
+    "description": "The name of the language of this file, in that language"
+  },
+
   "editProfile": "Edit profile",
   "profileIsPublic": "Your name and your picture are public. Your identity signs the profile, and the upload of a new picture.",
   "choosePicture": "Choose a picture",

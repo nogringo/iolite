@@ -40,3 +40,4 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.
 - [lib/src/ui/](lib/src/ui/): the screens.
 - [lib/l10n/](lib/l10n/): the texts of the screens, in English ([app_en.arb](lib/l10n/app_en.arb), the template) and French. `flutter pub get` generates the Dart classes from them.
+- [lib/src/language.dart](lib/src/language.dart): the language picked on this device, from the account menu or the login screen. Without one, iolite follows the system. A new `.arb` file is enough to add a language to the choice.

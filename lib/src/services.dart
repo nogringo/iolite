@@ -17,6 +17,7 @@ import 'data_keys/data_key_list.dart';
 import 'data_keys/data_signers.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
+import 'language.dart';
 import 'message_relay_checks.dart';
 import 'platform.dart';
 import 'private_relays.dart';
@@ -49,6 +50,7 @@ class Services {
   final FlutterSecureStorage secureStorage;
   final PublishQueue queue;
   final GiftWrap giftWrap;
+  final Language language;
 
   final _bunkerAuthUrls = StreamController<String>.broadcast();
 
@@ -75,6 +77,7 @@ class Services {
     required this.secureStorage,
     required this.queue,
     required this.giftWrap,
+    required this.language,
   });
 
   /// The https urls where a bunker asks the user to approve a request.
@@ -122,6 +125,10 @@ class Services {
       ),
     );
 
+    final language = await Language.load(
+      await openLocalStore('iolite_settings'),
+    );
+
     late final Services services;
     final queue = PublishQueue.withDostr(
       relayManager,
@@ -161,6 +168,7 @@ class Services {
         eventVerifier: verifier,
         signerFactory: signerFactory,
       ),
+      language: language,
     );
     await services._restore();
     return services;

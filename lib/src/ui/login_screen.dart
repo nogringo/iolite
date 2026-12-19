@@ -5,6 +5,7 @@ import '../services.dart';
 import 'centered_scroll.dart';
 import 'create_identity_screen.dart';
 import 'l10n.dart';
+import 'language_dialog.dart';
 import 'signer_form.dart';
 import 'theme.dart';
 
@@ -35,6 +36,13 @@ class LoginScreen extends StatelessWidget {
                   Semantics(
                     header: true,
                     child: Text(appName, style: theme.textTheme.headlineMedium),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: l10n.language,
+                    icon: const Icon(Icons.language),
+                    onPressed: () =>
+                        showLanguageDialog(context, services.language),
                   ),
                 ],
               ),

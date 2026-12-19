@@ -27,6 +27,10 @@
   "addAccount": "Ajouter un compte",
   "logOut": "Se déconnecter",
 
+  "language": "Langue",
+  "systemLanguage": "Langue du système",
+  "languageName": "Français",
+
   "editProfile": "Modifier le profil",
   "profileIsPublic": "Votre nom et votre image sont publics. Votre identité signe le profil, et l'envoi d'une nouvelle image.",
   "choosePicture": "Choisir une image",

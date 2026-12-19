@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
 import 'l10n.dart';
+import 'language_dialog.dart';
 import 'login_screen.dart';
 import 'profile_widgets.dart';
 
 /// The avatar of the logged identity. It opens the identities this device
-/// keeps, the way to add one, the [actions] of the screen, and log out.
+/// keeps, the way to add one, the [actions] of the screen, the language, and
+/// log out.
 class IdentityMenu extends StatelessWidget {
   final Session session;
   final List<PopupMenuEntry<VoidCallback>> actions;
@@ -55,6 +57,10 @@ class IdentityMenu extends StatelessWidget {
         ),
         const PopupMenuDivider(),
         ...actions,
+        PopupMenuItem(
+          value: () => showLanguageDialog(context, services.language),
+          child: Text(context.l10n.language),
+        ),
         PopupMenuItem(value: services.logout, child: Text(context.l10n.logOut)),
       ],
       child: SizedBox.square(

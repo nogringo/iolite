@@ -28,20 +28,24 @@ class IoliteApp extends StatelessWidget {
   const IoliteApp({super.key, required this.services});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: appName,
-    debugShowCheckedModeBanner: false,
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    theme: IoliteTheme.light,
-    darkTheme: IoliteTheme.dark,
-    builder: (context, child) => Stack(
-      children: [
-        child ?? const SizedBox.shrink(),
-        PendingRequests(services: services),
-      ],
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: services.language,
+    builder: (context, locale, _) => MaterialApp(
+      title: appName,
+      debugShowCheckedModeBanner: false,
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: IoliteTheme.light,
+      darkTheme: IoliteTheme.dark,
+      builder: (context, child) => Stack(
+        children: [
+          child ?? const SizedBox.shrink(),
+          PendingRequests(services: services),
+        ],
+      ),
+      home: _Root(services: services),
     ),
-    home: _Root(services: services),
   );
 }
 
