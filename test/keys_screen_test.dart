@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:dostr_nip55/dostr_nip55.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
 import 'package:iolite/src/services.dart';
@@ -25,6 +30,11 @@ class _Services implements Services {
 
   _Services(this.profiles, this.relayManager);
 
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _NoDataSigners implements DataSigners {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -182,5 +192,73 @@ void main() {
     await tester.runAsync(other.stop);
     // a refused connection waits before its next attempt, and gives up then
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  group('the nsec of the identity', () {
+    final copyNsec = find.text('Copy nsec to back it up');
+
+    Future<void> open(WidgetTester tester, NostrSigner account) async {
+      final relayManager = RelayManager(
+        nostrTransportFactory: webSocketTransportFactory(),
+      );
+      addTearDown(relayManager.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: KeysScreen(
+            session: Session(
+              _Services(Profiles(NoProfile()), relayManager),
+              account,
+            )..dataSigners = _NoDataSigners(),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('is copied when iolite holds the key', (tester) async {
+      final copied = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text']);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final account =
+          const Bip340SignerFactory().createWithNewKeyPair() as Bip340Signer;
+      await open(tester, account);
+
+      await tester.tap(copyNsec);
+      await tester.pump();
+      expect(copied, [Nsec(account.privateKey!).encode()]);
+      expect(find.text('Copied'), findsOneWidget);
+    });
+
+    testWidgets('is not offered when a signer app holds the key', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        Nip55Signer(
+          publicKey: const Bip340SignerFactory()
+              .createWithNewKeyPair()
+              .publicKey,
+          signerApp: const Nip55SignerApp(package: 'com.example.signer'),
+        ),
+      );
+
+      expect(find.text('Identity'), findsOneWidget);
+      expect(copyNsec, findsNothing);
+    });
   });
 }

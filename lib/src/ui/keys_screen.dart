@@ -20,6 +20,13 @@ import 'secret_box.dart';
 import 'signer_form.dart';
 import 'theme.dart';
 
+/// Null for a signer that keeps its key elsewhere.
+String? _nsecOf(NostrSigner? signer) =>
+    switch (SignerCodec.privateKeyOf(signer)) {
+      final String privateKey => Nsec(privateKey).encode(),
+      null => null,
+    };
+
 /// Who signs what, and where the data lives.
 class KeysScreen extends StatelessWidget {
   final Session session;
@@ -137,6 +144,14 @@ class KeysScreen extends StatelessWidget {
                 body: l10n.identityRole,
               ),
               _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
+              if (_nsecOf(session.account) case final nsec?)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _CopyTextButton(
+                    text: nsec,
+                    label: l10n.copyNsecBackup,
+                  ),
+                ),
               if (chat != null) ...[
                 const SizedBox(height: 12),
                 _RelaysSection(
@@ -168,12 +183,7 @@ class KeysScreen extends StatelessWidget {
                   npub: Npub(key.pubkey).encode(),
                   dataKey: key,
                   kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
-                  nsec: switch (SignerCodec.privateKeyOf(
-                    signers.signerOf(key.pubkey),
-                  )) {
-                    final String privateKey => Nsec(privateKey).encode(),
-                    null => null,
-                  },
+                  nsec: _nsecOf(signers.signerOf(key.pubkey)),
                   onReach: () => _addKey(
                     context,
                     title: l10n.addKeyToDeviceTitle,
