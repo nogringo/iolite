@@ -343,7 +343,7 @@ The identity and the data keys are plain `NostrSigner`s, saved to secure storage
 
 Incoming messages cost the identity two decryptions each, once per device: the store keeps the opened rumors and the ids of the wraps they came in. A `CachedNostrSigner` with a persistent `DecryptionCache` does the same for the lists. Messages and state do not go through it, since the cache would keep the text of what was deleted or expired.
 
-The store is not encrypted. On Android it is left out of the backups and of the copy to a new phone.
+The store is not encrypted. On Android it is left out of the backups and of the copy to a new phone, and on iOS out of the backups, in iCloud or on a computer. The keys are not in it: iOS keeps them in its keychain, which its backups encrypt.
 
 ## Open points
 
