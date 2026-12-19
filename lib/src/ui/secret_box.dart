@@ -17,7 +17,11 @@ class SecretBox extends StatelessWidget {
       color: Theme.of(context).colorScheme.surfaceContainer,
       borderRadius: BorderRadius.circular(12),
     ),
-    child: SelectableText(text, maxLines: maxLines),
+    child: SelectableText(
+      text,
+      maxLines: maxLines,
+      style: const TextStyle(fontFamily: 'Roboto Mono'),
+    ),
   );
 }
 

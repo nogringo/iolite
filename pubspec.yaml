@@ -50,3 +50,12 @@ dev_dependencies:
 flutter:
   generate: true
   uses-material-design: true
+  # Variable fonts: without them the web only gets the regular weight of Roboto,
+  # from Google's servers, and no monospace at all.
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto.ttf
+    - family: Roboto Mono
+      fonts:
+        - asset: assets/fonts/RobotoMono.ttf
