@@ -456,6 +456,8 @@ class ChatService extends ChangeNotifier {
         filter: Filter(
           kinds: [kDataRecordKind, kDataStateKind],
           authors: [pubkey],
+          // without one, some relays serve the last 100 events only
+          limit: 5000,
         ),
         auth: AuthPolicy.allow(signer),
         open: (event) => _openForDataKey(event, signer),

@@ -82,13 +82,15 @@ A `retiring` key is still read but no longer written. It leaves the list once it
 
 The data keys write and read on the private relays of the identity: the kind 10013 of NIP-37, a replaceable event whose content is a list of `["relay", "<url>"]` tags that the identity encrypts to itself. It is published to the NIP-65 write relays of the identity. There is no relay list per data key, and no fallback to another list. The relays are the same for every data key and every scope, and the other apps of the user that follow NIP-37 use them too.
 
-Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises against it. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
+A relay that keeps this data has to take events from a key nobody follows, and to keep a kind 78 for good. Many public relays do not: `relay.primal.net` drops a kind 78 within three weeks, and others serve a long history only to the accounts they trust. The two that iolite recommends still served kinds 78 and 30078 of more than 200 days on 2026-12-19. They also support NIP-40, which erases the copies that disappear, and NIP-62, which a rotation relies on.
+
+Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises other relays when the user has some. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
 
 iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the three cases below rely on.
 
 ### No list yet
 
-When the relays answer that the identity has no kind 10013, or an empty one, iolite asks the user to choose relays before it opens. It proposes none. The choice costs the identity one encryption and one signature.
+When the relays answer that the identity has no kind 10013, or an empty one, iolite asks the user to choose relays before it opens. It recommends two, `relay.ditto.pub` and `relay.dreamith.to`, that the user takes at once or replaces by others. The choice costs the identity one encryption and one signature.
 
 When no relay answers, or the identity does not decrypt the list, iolite opens anyway and says so. What the data keys sign waits on the device and goes out once the list is read. iolite does not rewrite a list it could not read.
 
@@ -309,5 +311,5 @@ Incoming messages cost the identity two decryptions each. A `CachedNostrSigner` 
 - **Deletion and edit, past the first version.** Only a message the user sent can be deleted. There is no way yet to remove a received message for oneself, and a file is deleted but not edited. The wrap a recipient holds stays on their relays: only the recipient can delete it there (NIP-59), which would cost the identity one signature, and iolite does not do it when it follows a deletion. A client that does not read the wrapped kind 5 keeps the message.
 - **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. An upload that fails is not retried, there is no queue for it. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A photo goes out with its metadata, the place it was taken included.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
-- **Paging.** Each launch asks the relays for every event again, and skips the ones it already opened. There is no `since` and no paging for a long history.
+- **Paging.** Each launch asks the relays for every event again, and skips the ones it already opened. There is no `since` and no paging for a long history: a new device reads of it what a relay serves at once, 500 or 1000 events on most.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

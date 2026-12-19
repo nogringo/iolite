@@ -9,6 +9,8 @@ import 'l10n.dart';
 /// [onSave] took the new list. What it throws is shown, and the dialog stays
 /// open.
 ///
+/// The relays of [recommended] that the list lacks are offered under it.
+///
 /// A relay the list gains is put to [answers] at once: one that does not
 /// answer says so on its row, and is saved only once the user saw that.
 Future<void> showRelaysDialog(
@@ -16,6 +18,7 @@ Future<void> showRelaysDialog(
   required String title,
   required String helper,
   required List<String> initial,
+  List<String> recommended = const [],
   required Future<bool> Function(RelayUrl relay) answers,
   required Future<void> Function(List<RelayUrl> relays) onSave,
 }) => showDialog<void>(
@@ -24,6 +27,7 @@ Future<void> showRelaysDialog(
     title: title,
     helper: helper,
     initial: initial,
+    recommended: recommended,
     answers: answers,
     onSave: onSave,
   ),
@@ -33,6 +37,7 @@ class _RelaysDialog extends StatefulWidget {
   final String title;
   final String helper;
   final List<String> initial;
+  final List<String> recommended;
   final Future<bool> Function(RelayUrl relay) answers;
   final Future<void> Function(List<RelayUrl> relays) onSave;
 
@@ -40,6 +45,7 @@ class _RelaysDialog extends StatefulWidget {
     required this.title,
     required this.helper,
     required this.initial,
+    required this.recommended,
     required this.answers,
     required this.onSave,
   });
@@ -57,6 +63,10 @@ class _RelaysDialogState extends State<_RelaysDialog> {
       .toSet()
       .toList();
   late final _relays = [..._initial];
+  late final _recommended = widget.recommended
+      .map(RelayUrl.tryParse)
+      .nonNulls
+      .toList();
   final _typed = TextEditingController();
 
   /// What was typed that is not a relay address. It stays in the field.
@@ -83,6 +93,12 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     });
   }
 
+  void _add(RelayUrl relay) {
+    if (_relays.contains(relay)) return;
+    _relays.add(relay);
+    if (!_initial.contains(relay)) _asked[relay] ??= _ask(relay);
+  }
+
   /// Moves the addresses in the field to the list, and says whether the field
   /// held nothing else.
   bool _addTyped() {
@@ -95,11 +111,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     }
     final rest = notRelays.join(' ');
     setState(() {
-      for (final relay in added) {
-        if (_relays.contains(relay)) continue;
-        _relays.add(relay);
-        if (!_initial.contains(relay)) _asked[relay] ??= _ask(relay);
-      }
+      added.forEach(_add);
       _notRelays = notRelays;
       _typed.value = TextEditingValue(
         text: rest,
@@ -156,6 +168,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     final theme = Theme.of(context);
     final typed = _typed.text.trim().isNotEmpty;
     final changed = typed || !listEquals(_relays, _initial);
+    final offered = _recommended.where((relay) => !_relays.contains(relay));
     return AlertDialog(
       title: Text(widget.title),
       scrollable: true,
@@ -206,6 +219,23 @@ class _RelaysDialogState extends State<_RelaysDialog> {
                   ),
                 ],
               ),
+            if (offered.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(l10n.recommendedRelays, style: theme.textTheme.labelLarge),
+              for (final relay in offered)
+                Row(
+                  children: [
+                    Expanded(child: Text(relay)),
+                    IconButton(
+                      tooltip: l10n.addThisRelay(relay),
+                      icon: const Icon(Icons.add),
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _add(relay)),
+                    ),
+                  ],
+                ),
+            ],
             const SizedBox(height: 12),
             TextField(
               controller: _typed,

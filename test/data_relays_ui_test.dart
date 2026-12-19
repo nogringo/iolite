@@ -6,6 +6,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/config.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/data_relays_screen.dart';
@@ -32,11 +33,15 @@ class _Services implements Services {
 
 class _Session extends Session {
   final List<List<RelayUrl>> saved = [];
+  Exception? failure;
 
   _Session(super.services, super.account);
 
   @override
-  Future<void> setDataRelays(List<RelayUrl> relays) async => saved.add(relays);
+  Future<void> setDataRelays(List<RelayUrl> relays) async {
+    if (failure case final failure?) throw failure;
+    saved.add(relays);
+  }
 }
 
 void main() {
@@ -91,16 +96,53 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   }
 
-  testWidgets('without private relays the user is asked for them, and none '
-      'is proposed', (tester) async {
+  testWidgets('without private relays the user takes the recommended ones '
+      'at once', (tester) async {
     await show(tester, () => DataRelaysScreen(session: session));
-    expect(find.text('Choose your data relays'), findsOneWidget);
+    for (final relay in recommendedDataRelays) {
+      expect(find.text(relay), findsOneWidget);
+    }
+    final use = find.widgetWithText(FilledButton, 'Use these relays');
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Choose relays'));
+    session.failure = Exception('the signer said no');
+    await tester.tap(use);
     await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('the signer said no'), findsOneWidget);
+    expect(session.saved, isEmpty);
+
+    session.failure = null;
+    await tester.tap(use);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('the signer said no'), findsNothing);
+    expect(session.saved, [recommendedDataRelays]);
+    await close(tester);
+  });
+
+  testWidgets('or picks others, with the recommended ones at hand', (
+    tester,
+  ) async {
+    await show(tester, () => DataRelaysScreen(session: session));
+    await tester.tap(find.text('Choose others'));
+    await tester.pump();
+    // nothing is in the list before the user puts it there
     expect(find.byTooltip(RegExp('^Remove ')), findsNothing);
+
+    final [first, second] = recommendedDataRelays;
     await tester.enterText(find.byType(TextField), relay.url);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.tap(find.byTooltip('Add $first'));
     await tester.pump();
+    expect(find.byTooltip('Add $first'), findsNothing);
+    expect(find.byTooltip('Remove $first'), findsOneWidget);
+    expect(find.byTooltip('Add $second'), findsOneWidget);
+
+    // taken off the list, it is offered again
+    await tester.tap(find.byTooltip('Remove $first'));
+    await tester.pump();
+    expect(find.byTooltip('Add $first'), findsOneWidget);
+
     await tester.tap(find.widgetWithText(FilledButton, 'Save relays'));
     await until(tester, () => session.saved.isNotEmpty);
     expect(session.saved, [

@@ -469,8 +469,11 @@
   "dataRelaysRefuseHelp": "Allow the npub of your data key on this relay and try again, or take the relay off the list.",
   "chooseDataRelays": "Choose your data relays",
   "chooseDataRelaysBody": "They store what you write for yourself, encrypted: the copy of what you sent, your drafts, what you have read.",
-  "chooseDataRelaysAdvice": "A relay of your own is best, or one that gives your data to nobody else. Avoid your message relays: they would see both your identity and your data key.",
-  "chooseRelays": "Choose relays",
+  "chooseDataRelaysAdvice": "A relay of your own is best, or one that gives your data to nobody else. Prefer relays other than your message relays, which would see both your identity and your data key.",
+  "recommendedRelays": "Recommended",
+  "recommendedDataRelaysBody": "iolite recommends these public relays. They see encrypted data and the key that signs it, not whose it is.",
+  "useTheseRelays": "Use these relays",
+  "chooseOtherRelays": "Choose others",
   "identityPublishesDataRelays": "Your identity publishes them, encrypted, as its private relays (NIP-37). Other apps that know this list use them too.",
   "showQrCode": "Show QR code",
   "yourNpub": "Your npub",
@@ -496,6 +499,13 @@
   "replace": "Replace",
   "keepOneRelay": "Keep at least one relay.",
   "addRelay": "Add a relay",
+  "addThisRelay": "Add {relay}",
+  "@addThisRelay": {
+    "description": "Tooltip of the button next to a recommended relay",
+    "placeholders": {
+      "relay": {"type": "String"}
+    }
+  },
   "removeRelay": "Remove {relay}",
   "@removeRelay": {
     "description": "Tooltip of the button next to a relay of a list being edited",

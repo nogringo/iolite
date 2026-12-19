@@ -4,6 +4,7 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../profiles.dart';
 import '../relay_list_editor.dart';
@@ -95,6 +96,7 @@ class KeysScreen extends StatelessWidget {
               title: l10n.dataRelays,
               helper: l10n.dataRelaysHelper,
               initial: relays,
+              recommended: recommendedDataRelays,
               answers: _answers,
               onSave: session.setDataRelays,
             ),
