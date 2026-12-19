@@ -18,6 +18,7 @@ import '../data_keys/data_key_list.dart';
 import '../data_keys/data_outbox.dart';
 import '../data_keys/data_signers.dart';
 import 'chat_store.dart';
+import 'deliveries.dart';
 import 'file_cipher.dart';
 import 'models.dart';
 
@@ -50,6 +51,7 @@ class ChatFileException implements Exception {
 
 /// A rumor wrapped for each of its recipients, and copied under each data key.
 typedef _Wrapped = ({
+  Nip01Event rumor,
   List<(String recipient, Nip01Event wrap)> wraps,
   List<Nip01Event> copies,
 });
@@ -80,6 +82,36 @@ class ChatService extends ChangeNotifier {
     onChanged: _changed,
     onTaken: _subscribe,
   );
+
+  late final deliveries = Deliveries(
+    store: store.store,
+    queue: queue,
+    account: me,
+    onChanged: _changed,
+  );
+
+  /// Asks the relays each time, and shares what it finds with
+  /// [dmRelaysFetcher].
+  late final _newestDmRelays = DmRelaysFetcher(
+    reqs: reqs,
+    nip65Fetcher: switch (dmRelaysFetcher.nip65Fetcher) {
+      final nip65? => Nip65Fetcher(
+        reqs: reqs,
+        relays: nip65.relays,
+        cache: nip65.cache,
+        checks: nip65.checks,
+        maxAge: Duration.zero,
+      ),
+      null => null,
+    },
+    relays: dmRelaysFetcher.relays,
+    cache: dmRelaysFetcher.cache,
+    checks: dmRelaysFetcher.checks,
+    maxAge: Duration.zero,
+  );
+
+  /// Those who do not say where they receive messages, as relays answered.
+  final _unreachable = <String>{};
 
   DataKeyList list;
   var _started = false;
@@ -297,6 +329,37 @@ class ChatService extends ChangeNotifier {
   bool isGroup(Conversation conversation) =>
       conversation.othersThan(me).length > 1;
 
+  /// Those of [conversation] who have no kind 10050. NIP-17: they are not
+  /// ready to receive messages, and nothing is sent to them. Unknown until
+  /// [findMessageRelays] ran, and while no relay answers.
+  Set<String> unreachableIn(Conversation conversation) =>
+      conversation.othersThan(me).intersection(_unreachable);
+
+  /// False when nobody would get a message sent to [conversation].
+  bool canReach(Conversation conversation) =>
+      !_unreachable.containsAll(conversation.othersThan(me));
+
+  /// Finds out who of [pubkeys] says where they receive messages. With
+  /// [refresh], the relays are asked again even if they just answered.
+  Future<void> findMessageRelays(
+    Set<String> pubkeys, {
+    bool refresh = false,
+  }) async {
+    final lookups = await (refresh ? _newestDmRelays : dmRelaysFetcher)
+        .lookupAll(pubkeys.difference({me}));
+    for (final MapEntry(key: pubkey, value: lookup) in lookups.entries) {
+      switch (lookup) {
+        case EventFound(:final event) when dmRelaysOf(event).isNotEmpty:
+          _unreachable.remove(pubkey);
+        case EventFound() || EventNotFound():
+          _unreachable.add(pubkey);
+        case EventUnavailable():
+          break;
+      }
+    }
+    _changed();
+  }
+
   /// NIP-17: the newest `subject` names the conversation. Only a group has a
   /// name: between two people, the other could pass for someone else.
   String? subjectOf(Conversation conversation) {
@@ -353,6 +416,7 @@ class ChatService extends ChangeNotifier {
       await store.deleteReactions(reactions);
       unawaited(_deleteFiles(gone));
     }
+    await deliveries.open(isKept: _messages.containsKey);
     _scheduleExpiry();
     _started = true;
     unawaited(_fillDataRelays());
@@ -755,6 +819,7 @@ class ChatService extends ChangeNotifier {
     _changed();
     await store.deleteMessages(messages.map((message) => message.id));
     await store.deleteReactions(reactions);
+    await deliveries.forget(messages.map((message) => message.id));
     await _deleteFiles(messages);
   }
 
@@ -1222,6 +1287,7 @@ class ChatService extends ChangeNotifier {
       throw StateError('No data key of the dm scope is reachable here');
     }
     return (
+      rumor: rumor,
       wraps: [
         for (final recipient in others.difference({me}))
           (recipient, await _wrap(rumor, recipient, expiresAt)),
@@ -1232,11 +1298,49 @@ class ChatService extends ChangeNotifier {
 
   Future<void> _publishWrapped(_Wrapped wrapped) async {
     for (final (recipient, wrap) in wrapped.wraps) {
-      await _markKnown(wrap);
-      await queue.publish(wrap, relaySet: UrlSet.dm(recipient), account: me);
+      await _publishWrap(wrap, recipient);
+    }
+    if (_isMessage(wrapped.rumor)) {
+      await deliveries.follow(wrapped.rumor.id, {
+        for (final (recipient, wrap) in wrapped.wraps) recipient: wrap.id,
+      });
     }
     for (final copy in wrapped.copies) {
       await _publishData(copy);
+    }
+  }
+
+  static bool _isMessage(Nip01Event rumor) =>
+      rumor.kind == kChatMessageKind || rumor.kind == kFileMessageKind;
+
+  Future<void> _publishWrap(Nip01Event wrap, String recipient) async {
+    await _markKnown(wrap);
+    await queue.publish(wrap, relaySet: UrlSet.dm(recipient), account: me);
+  }
+
+  /// Sends [message] again to those it did not reach, where they receive
+  /// messages by now. One identity signature for each wrap the queue no
+  /// longer has.
+  Future<void> sendAgain(ChatMessage message) async {
+    final missed = deliveries.of(message.id);
+    await findMessageRelays(missed.keys.toSet(), refresh: true);
+    for (final MapEntry(key: recipient, value: state) in missed.entries) {
+      if (_disposed || _isPast(message.expiresAt)) return;
+      // it would fail the same way
+      if (state == DeliveryState.failed && _unreachable.contains(recipient)) {
+        continue;
+      }
+      final wrapId = deliveries.wrapOf(message.id, recipient);
+      // it arrived, or the message was taken back
+      if (wrapId == null) continue;
+      // the queue never asks again a relay that refused
+      final removed = await queue.remove(wrapId, account: me);
+      final wrap =
+          removed?.event ??
+          await _wrap(message.rumor, recipient, message.expiresAt);
+      if (!_messages.containsKey(message.id)) return;
+      await _publishWrap(wrap, recipient);
+      await deliveries.follow(message.id, {recipient: wrap.id});
     }
   }
 
@@ -1542,6 +1646,7 @@ class ChatService extends ChangeNotifier {
     await _flushDeletions();
     _disposed = true;
     await outbox.close();
+    deliveries.close();
     _notifyTimer?.cancel();
     for (final subscription in _subscriptions) {
       await subscription.cancel();

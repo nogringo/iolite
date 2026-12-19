@@ -8,6 +8,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 
 - One encryption and one signature per recipient of a message, as much again to take it back, and twice as much to edit it.
 - One encryption and one signature per recipient of a reaction, and as much again to take it back.
+- Nothing to send again a message that did not reach someone. Only when the publish queue gave up on it more than 30 days ago is it wrapped again, for one encryption and one signature.
 - Two decryptions per incoming message, once per device.
 - One encryption and one signature when the data key list or the private relay list (NIP-37, kind 10013) changes, and one decryption per device to read the new version.
 - One signature when the DM relay list (kind 10050) changes.

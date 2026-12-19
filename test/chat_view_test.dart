@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -458,6 +460,180 @@ void main() {
     await tester.pumpAndSettle();
     expect(shown(conversation.messages.last), findsOneWidget);
     expect(shown(messages[1]), findsNothing);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('nothing is sent to someone without message relays, until they '
+      'have some', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    final conversation = chat.conversationWith({bob.publicKey});
+    await tester.runAsync(() => chat.send({bob.publicKey}, 'hello'));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    final unreachable = find.textContaining('has not said where they receive');
+    await until(() => unreachable.evaluate().isNotEmpty);
+    await until(() => find.text('Not sent').evaluate().isNotEmpty);
+    expect(find.text('Try again'), findsNWidgets(2));
+
+    bool sendEnabled() =>
+        tester.widget<IconButton>(find.byType(IconButton).last).onPressed !=
+        null;
+    await tester.enterText(find.byType(TextField), 'are you there?');
+    await tester.pump();
+    expect(sendEnabled(), isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(conversation.messages, hasLength(1));
+    expect(find.text('are you there?'), findsOneWidget);
+
+    // a message that was not sent can still be deleted
+    await tester.tap(find.byTooltip('Message actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
+    expect(find.byTooltip('React with 👍'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
+    final list = (await tester.runAsync(
+      () => bob.sign(
+        Nip01Event(
+          pubkey: bob.publicKey,
+          kind: 10050,
+          tags: [
+            ['relay', relay.url],
+          ],
+          content: '',
+        ),
+      ),
+    ))!;
+    relay.publish(list);
+    await tester.tap(find.text('Try again').last);
+    await until(() => unreachable.evaluate().isEmpty);
+    expect(sendEnabled(), isTrue);
+    expect(find.text('Not sent'), findsOneWidget);
+
+    await tester.tap(find.text('Try again'));
+    await until(() => chat.deliveries.of(conversation.last!.id).isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Not sent'), findsNothing);
+    expect(find.text('Try again'), findsNothing);
+    expect(
+      relay.matchingEvents(Filter(kinds: const [1059], pTags: [bob.publicKey])),
+      hasLength(1),
+    );
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('a group names who gets no message, and sends to the others', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    final carol = const Bip340SignerFactory().createWithNewKeyPair().publicKey;
+    relay.publish(
+      (await tester.runAsync(
+        () => bob.sign(
+          Nip01Event(
+            pubkey: bob.publicKey,
+            kind: 10050,
+            tags: [
+              ['relay', relay.url],
+            ],
+            content: '',
+          ),
+        ),
+      ))!,
+    );
+    final conversation = chat.conversationWith({bob.publicKey, carol});
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    final unreachable = find.text(
+      'Your messages will not reach ${shortNpub(carol)}: no message relays '
+      'announced.',
+    );
+    await until(() => unreachable.evaluate().isNotEmpty);
+
+    await tester.enterText(find.byType(TextField), 'hello both');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    final notSent = find.text('Not sent to ${shortNpub(carol)}');
+    await until(() => notSent.evaluate().isNotEmpty);
+    await until(
+      () => relay
+          .matchingEvents(Filter(kinds: const [1059], pTags: [bob.publicKey]))
+          .isNotEmpty,
+    );
+    expect(find.text('hello both'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     var closed = false;
     unawaited(close().whenComplete(() => closed = true));

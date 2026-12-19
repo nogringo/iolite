@@ -254,6 +254,37 @@
       "error": {"type": "String"}
     }
   },
+  "messageNotSent": "Not sent",
+  "@messageNotSent": {
+    "description": "Under a message that reached nobody"
+  },
+  "messageNotSentTo": "Not sent to {names}",
+  "@messageNotSentTo": {
+    "description": "Under a message of a group that did not reach some of its members",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "messageWaiting": "Waiting to be sent",
+  "@messageWaiting": {
+    "description": "Under a message that no relay took yet"
+  },
+  "messageWaitingFor": "Waiting to be sent to {names}",
+  "@messageWaitingFor": {
+    "description": "Under a message of a group that did not reach some of its members yet",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "personUnreachable": "This person has not said where they receive messages. Nothing can be sent to them for now.",
+  "groupUnreachable": "Nobody in this group has said where they receive messages. Nothing can be sent for now.",
+  "membersUnreachable": "Your messages will not reach {names}: no message relays announced.",
+  "@membersUnreachable": {
+    "description": "Above the message field of a group, when some of its members have no kind 10050",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
   "noMessages": "No messages yet.",
   "messageActions": "Message actions",
   "@messageActions": {

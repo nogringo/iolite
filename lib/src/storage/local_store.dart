@@ -19,6 +19,7 @@ abstract final class Tables {
   static const messages = 'messages';
   static const expirations = 'expirations';
   static const copies = 'copies';
+  static const deliveries = 'deliveries';
   static const deletions = 'deletions';
   static const reactions = 'reactions';
   static const wraps = 'wraps';
@@ -33,6 +34,7 @@ abstract final class Tables {
     messages,
     expirations,
     copies,
+    deliveries,
     deletions,
     reactions,
     wraps,

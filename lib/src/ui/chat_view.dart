@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
+import '../chat/deliveries.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
 import 'file_widgets.dart';
@@ -392,6 +394,7 @@ class _ChatViewState extends State<ChatView> {
     _newestAtOpen = _chat.messagesOf(_conversation).lastOrNull?.id;
     _chat.addListener(_onChat);
     _chat.markRead(_conversation);
+    unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
     _stopPastedFiles = listenForPastedFiles(
       accepts: () => _focus.hasFocus && _chat.canWrite && !_sendingFile,
       onFile: (name, bytes) => _attach(() => attachmentOf(name, bytes)),
@@ -512,7 +515,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   Future<void> _send() async {
-    if (_sendingFile) return;
+    if (_sendingFile || !_chat.canReach(_conversation)) return;
     if (_attachment == null && _input.text.trim().isEmpty) return;
     final l10n = context.l10n;
     setState(() => _error = null);
@@ -540,6 +543,16 @@ class _ChatViewState extends State<ChatView> {
         _replyTo ??= replyTo;
         _error = l10n.notSent('$e');
       });
+    }
+  }
+
+  Future<void> _sendAgain(ChatMessage message) async {
+    final l10n = context.l10n;
+    setState(() => _error = null);
+    try {
+      await _chat.sendAgain(message);
+    } on Exception catch (e) {
+      if (mounted) setState(() => _error = l10n.notSent('$e'));
     }
   }
 
@@ -593,6 +606,7 @@ class _ChatViewState extends State<ChatView> {
     final answered = messages.any((message) => message.sender == _chat.me);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     final blocked = _chat.everyoneBlocked(_conversation);
+    final canSend = _chat.canWrite && _chat.canReach(_conversation);
     final timer = _chat.disappearAfter(_conversation.id);
     void pickTimer() => _pickDisappearAfter(context, _chat, _conversation.id);
     int indexOfKey(Key key) {
@@ -640,14 +654,9 @@ class _ChatViewState extends State<ChatView> {
               loadsImage: mine || answered,
               reactions: _chat.reactionsOf(message),
               answered: _chat.repliedTo(message),
-              onReact: _chat.canWrite
-                  ? (emoji) => _react(message, emoji)
-                  : null,
+              onReact: canSend ? (emoji) => _react(message, emoji) : null,
               onReply: () => _replyingTo(message),
-              onEdit:
-                  mine &&
-                      _chat.canWrite &&
-                      message.rumor.kind == kChatMessageKind
+              onEdit: mine && canSend && message.rumor.kind == kChatMessageKind
                   ? () => showDialog<void>(
                       context: context,
                       builder: (_) =>
@@ -657,6 +666,13 @@ class _ChatViewState extends State<ChatView> {
               onDelete: mine && _chat.canWrite ? () => _delete(message) : null,
               chat: _chat,
               profiles: widget.profiles,
+            ),
+          if (mine)
+            _DeliveryNote(
+              message: message,
+              chat: _chat,
+              profiles: widget.profiles,
+              onTryAgain: () => _sendAgain(message),
             ),
         ],
       );
@@ -785,13 +801,37 @@ class _ChatViewState extends State<ChatView> {
             child: ErrorText(_error!),
           ),
         if (blocked)
-          _BlockedBar(
-            text: isGroup ? l10n.everyMemberBlocked : l10n.accountBlocked,
-            onUnblock: isGroup || !_chat.canWrite
+          _ComposerBar(
+            text: Text(isGroup ? l10n.everyMemberBlocked : l10n.accountBlocked),
+            action: isGroup || !_chat.canWrite
                 ? null
-                : () => _chat.setBlocked(others.first, false),
+                : TextButton(
+                    onPressed: () => _chat.setBlocked(others.first, false),
+                    child: Text(l10n.unblock),
+                  ),
           )
         else ...[
+          if (_chat.unreachableIn(_conversation) case final unreachable
+              when unreachable.isNotEmpty)
+            _ComposerBar(
+              text: Semantics(
+                liveRegion: true,
+                child: !isGroup
+                    ? Text(l10n.personUnreachable)
+                    : unreachable.length == others.length
+                    ? Text(l10n.groupUnreachable)
+                    : _Names(
+                        profiles: widget.profiles,
+                        pubkeys: unreachable,
+                        builder: (names) =>
+                            Text(l10n.membersUnreachable(names)),
+                      ),
+              ),
+              action: _TryAgainButton(
+                onPressed: () =>
+                    _chat.findMessageRelays(unreachable, refresh: true),
+              ),
+            ),
           if (_attachment case final attachment?)
             AttachmentBar(
               attachment: attachment,
@@ -902,6 +942,7 @@ class _ChatViewState extends State<ChatView> {
             icon: const Icon(Icons.arrow_upward),
             onPressed:
                 _chat.canWrite &&
+                    _chat.canReach(_conversation) &&
                     !_sendingFile &&
                     (_attachment != null || _input.text.trim().isNotEmpty)
                 ? _send
@@ -973,11 +1014,12 @@ class _Renamed extends StatelessWidget {
   );
 }
 
-class _BlockedBar extends StatelessWidget {
-  final String text;
-  final VoidCallback? onUnblock;
+/// What the user should know before they write, where they would.
+class _ComposerBar extends StatelessWidget {
+  final Widget text;
+  final Widget? action;
 
-  const _BlockedBar({required this.text, required this.onUnblock});
+  const _ComposerBar({required this.text, required this.action});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -985,12 +1027,151 @@ class _BlockedBar extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
     child: Row(
       children: [
-        Expanded(child: Text(text)),
-        if (onUnblock != null)
-          TextButton(onPressed: onUnblock, child: Text(context.l10n.unblock)),
+        Expanded(child: text),
+        ?action,
       ],
     ),
   );
+}
+
+/// Disabled until what it started ends.
+class _TryAgainButton extends StatefulWidget {
+  final Future<void> Function() onPressed;
+
+  const _TryAgainButton({required this.onPressed});
+
+  @override
+  State<_TryAgainButton> createState() => _TryAgainButtonState();
+}
+
+class _TryAgainButtonState extends State<_TryAgainButton> {
+  bool _busy = false;
+
+  Future<void> _press() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onPressed();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: _busy ? null : _press,
+    child: Text(context.l10n.tryAgain),
+  );
+}
+
+/// The names of [pubkeys] in a sentence, once they are read.
+class _Names extends StatelessWidget {
+  final Profiles profiles;
+  final Iterable<String> pubkeys;
+  final Widget Function(String names) builder;
+
+  const _Names({
+    required this.profiles,
+    required this.pubkeys,
+    required this.builder,
+  });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: Future.wait(pubkeys.map(profiles.of)),
+    builder: (context, _) => builder(
+      [
+        for (final pubkey in pubkeys)
+          profiles.known(pubkey)?.name ?? shortNpub(pubkey),
+      ].join(', '),
+    ),
+  );
+}
+
+/// Under a message the user sent, who it did not reach.
+class _DeliveryNote extends StatelessWidget {
+  final ChatMessage message;
+  final ChatService chat;
+  final Profiles profiles;
+  final Future<void> Function() onTryAgain;
+
+  const _DeliveryNote({
+    required this.message,
+    required this.chat,
+    required this.profiles,
+    required this.onTryAgain,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final states = chat.deliveries.of(message.id);
+    final recipients = message.participants.length - 1;
+
+    Widget? note(
+      DeliveryState state, {
+      required String toAll,
+      required String Function(String names) toSome,
+      required IconData icon,
+      required Color color,
+    }) {
+      final missed = [
+        for (final MapEntry(key: recipient, :value) in states.entries)
+          if (value == state) recipient,
+      ];
+      if (missed.isEmpty) return null;
+      Widget line(String text) => Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
+      );
+      return Semantics(
+        liveRegion: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: missed.length == recipients
+                  ? line(toAll)
+                  : _Names(
+                      profiles: profiles,
+                      pubkeys: missed,
+                      builder: (names) => line(toSome(names)),
+                    ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final notes = [
+      ?note(
+        DeliveryState.failed,
+        toAll: l10n.messageNotSent,
+        toSome: l10n.messageNotSentTo,
+        icon: Icons.error_outline,
+        color: scheme.error,
+      ),
+      ?note(
+        DeliveryState.waiting,
+        toAll: l10n.messageWaiting,
+        toSome: l10n.messageWaitingFor,
+        icon: Icons.schedule,
+        color: scheme.onSurfaceVariant,
+      ),
+    ];
+    if (notes.isEmpty) return const SizedBox();
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        ...notes,
+        _TryAgainButton(onPressed: onTryAgain),
+      ],
+    );
+  }
 }
 
 /// The message the next one answers, above the field where it is typed.
@@ -1141,7 +1322,7 @@ class _Bubble extends StatelessWidget {
   /// does not hold it.
   final ChatMessage? answered;
 
-  /// Gives a reaction or takes it back. Null where the user cannot write.
+  /// Gives a reaction or takes it back. Null where the user cannot send one.
   final void Function(String emoji)? onReact;
 
   /// Makes this message the one the next answers.
@@ -1170,17 +1351,15 @@ class _Bubble extends StatelessWidget {
     required this.profiles,
   });
 
-  List<PopupMenuEntry<VoidCallback>> _actions(
-    BuildContext context,
-    void Function(String emoji) onReact,
-  ) => [
-    _QuickReactions(
-      given: {
-        for (final MapEntry(key: emoji, value: senders) in reactions.entries)
-          if (senders.contains(chat.me)) emoji,
-      },
-      onReact: onReact,
-    ),
+  List<PopupMenuEntry<VoidCallback>> _actions(BuildContext context) => [
+    if (onReact case final onReact?)
+      _QuickReactions(
+        given: {
+          for (final MapEntry(key: emoji, value: senders) in reactions.entries)
+            if (senders.contains(chat.me)) emoji,
+        },
+        onReact: onReact,
+      ),
     PopupMenuItem(value: onReply, child: Text(context.l10n.reply)),
     if (onEdit != null)
       PopupMenuItem(value: onEdit, child: Text(context.l10n.edit)),
@@ -1190,12 +1369,8 @@ class _Bubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onReact = this.onReact;
-    if (onReact == null) return _row(context, null);
-    return _MenuOnHover(
-      items: (context) => _actions(context, onReact),
-      builder: _row,
-    );
+    if (!chat.canWrite) return _row(context, null);
+    return _MenuOnHover(items: _actions, builder: _row);
   }
 
   Widget _row(BuildContext context, Widget? menu) {

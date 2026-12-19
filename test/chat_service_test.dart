@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dostr_bip340/dostr_bip340.dart';
@@ -11,16 +10,19 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
+import 'package:iolite/src/chat/deliveries.dart';
 import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/search.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
@@ -61,11 +63,20 @@ Future<_Device> _device(
     relayManager: relayManager,
     eventVerifier: Bip340EventVerifier(),
   );
-  final nip65 = Nip65Fetcher(reqs: reqs, relays: [relay.url]);
+  final cache = MemoryEventCache();
+  final checks = MemoryLookupCheckStore();
+  final nip65 = Nip65Fetcher(
+    reqs: reqs,
+    relays: [relay.url],
+    cache: cache,
+    checks: checks,
+  );
   final dmRelays = DmRelaysFetcher(
     reqs: reqs,
     nip65Fetcher: nip65,
     relays: [relay.url],
+    cache: cache,
+    checks: checks,
   );
   final signers = DataSigners(
     storage: const FlutterSecureStorage(),
@@ -1686,6 +1697,175 @@ void main() {
         ]),
         isNull,
       );
+    });
+  });
+
+  group('deliveries', () {
+    late NostrSigner carol;
+    late MockRelay hers;
+
+    setUp(() {
+      carol = _factory.createWithNewKeyPair();
+      hers = MockRelay();
+    });
+
+    tearDown(() => hers.stop());
+
+    Future<void> carolListsHerRelay() async {
+      for (final list in await _relayLists(hers, carol)) {
+        relay.publish(list);
+      }
+    }
+
+    test('a message to someone without message relays is not sent, until they '
+        'have some', () async {
+      await hers.start();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final conversation = a.chat.conversationWith({carol.publicKey});
+      expect(a.chat.canReach(conversation), isTrue);
+
+      await a.chat.findMessageRelays({carol.publicKey});
+      expect(a.chat.unreachableIn(conversation), {carol.publicKey});
+      expect(a.chat.canReach(conversation), isFalse);
+
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = conversation.last!;
+      Map<String, DeliveryState> missed() => a.chat.deliveries.of(sent.id);
+      await _until(() => missed()[carol.publicKey] == DeliveryState.failed);
+      await a.chat.sendAgain(sent);
+      expect(missed(), {carol.publicKey: DeliveryState.failed});
+      expect(_wrapsFor(relay, carol.publicKey), isEmpty);
+
+      // the answer that she has none is younger than the fetchers trust
+      await carolListsHerRelay();
+      await a.chat.sendAgain(sent);
+      await _until(() => missed().isEmpty);
+      expect(_wrapsFor(hers, carol.publicKey), hasLength(1));
+      expect(a.chat.canReach(conversation), isTrue);
+    });
+
+    test('a group tells who a message did not reach', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final others = {bob.publicKey, carol.publicKey};
+      final conversation = a.chat.conversationWith(others);
+      await a.chat.findMessageRelays(others);
+      expect(a.chat.unreachableIn(conversation), {carol.publicKey});
+      expect(a.chat.canReach(conversation), isTrue);
+
+      await a.chat.send(others, 'hello both');
+      final sent = conversation.last!;
+      await _until(() => _wrapsFor(relay, bob.publicKey).isNotEmpty);
+      await _until(
+        () => mapEquals(a.chat.deliveries.of(sent.id), {
+          carol.publicKey: DeliveryState.failed,
+        }),
+      );
+    });
+
+    test('a message a relay refused is sent again as it was', () async {
+      await hers.start();
+      hers.rejectEventsWith = 'blocked: not today';
+      await carolListsHerRelay();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = a.chat.conversations.single.last!;
+      Map<String, DeliveryState> missed() => a.chat.deliveries.of(sent.id);
+      await _until(() => missed()[carol.publicKey] == DeliveryState.failed);
+      final wrapId = a.chat.deliveries.wrapOf(sent.id, carol.publicKey);
+
+      hers.rejectEventsWith = null;
+      await a.chat.sendAgain(sent);
+      await _until(() => missed().isEmpty);
+      expect(_wrapsFor(hers, carol.publicKey).single.id, wrapId);
+    });
+
+    test('a message waits for a relay that does not answer', () async {
+      await carolListsHerRelay();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = a.chat.conversations.single.last!;
+      Map<String, DeliveryState> missed() => a.chat.deliveries.of(sent.id);
+      expect(missed(), {carol.publicKey: DeliveryState.sending});
+      await _until(() => missed()[carol.publicKey] == DeliveryState.waiting);
+
+      await hers.start();
+      await a.chat.sendAgain(sent);
+      await _until(() => missed().isEmpty);
+      expect(_wrapsFor(hers, carol.publicKey), hasLength(1));
+    });
+
+    test('someone stays reachable while no relay tells', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      relay.answerRequests = false;
+      await a.chat.findMessageRelays({carol.publicKey});
+      expect(
+        a.chat.canReach(a.chat.conversationWith({carol.publicKey})),
+        isTrue,
+      );
+    });
+
+    test('a message that was not sent says so at the next launch, and is '
+        'wrapped again once the queue dropped it', () async {
+      await hers.start();
+      final store = SqliteLocalStore.inMemory();
+      final first = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await first.chat.send({carol.publicKey}, 'hello');
+      await first.chat.send({bob.publicKey}, 'hello bob');
+      await _until(() => _wrapsFor(relay, bob.publicKey).isNotEmpty);
+      await _until(
+        () async => (await store.readAll(Tables.deliveries)).length == 1,
+      );
+      devices.remove(first);
+      await first.close();
+
+      // its queue is a new one, empty
+      final second = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      final sent = second.chat
+          .conversationWith({carol.publicKey})
+          .messages
+          .single;
+      Map<String, DeliveryState> missed() => second.chat.deliveries.of(sent.id);
+      await _until(() => missed()[carol.publicKey] == DeliveryState.failed);
+
+      await carolListsHerRelay();
+      await second.chat.sendAgain(sent);
+      await _until(() => missed().isEmpty);
+      expect(_wrapsFor(hers, carol.publicKey), hasLength(1));
+      expect(await store.readAll(Tables.deliveries), isEmpty);
+
+      final c = await open(
+        identity: carol,
+        dataKeys: [_factory.createWithNewKeyPair()],
+      );
+      await _until(() => c.chat.conversations.isNotEmpty);
+      expect(c.chat.conversations.single.last!.id, sent.id);
+    });
+
+    test('a deleted message is not followed any more', () async {
+      final store = SqliteLocalStore.inMemory();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = a.chat.conversations.single.last!;
+      await _until(
+        () =>
+            a.chat.deliveries.of(sent.id)[carol.publicKey] ==
+            DeliveryState.failed,
+      );
+      await a.chat.deleteMessage(sent);
+      expect(a.chat.deliveries.of(sent.id), isEmpty);
+      expect(await store.readAll(Tables.deliveries), isEmpty);
     });
   });
 

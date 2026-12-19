@@ -10,6 +10,7 @@ import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
@@ -57,8 +58,21 @@ Future<(ChatService, Future<void> Function())> openChat(MockRelay relay) async {
     relayManager: relayManager,
     eventVerifier: Bip340EventVerifier(),
   );
-  final nip65 = Nip65Fetcher(reqs: reqs);
-  final dmRelays = DmRelaysFetcher(reqs: reqs, nip65Fetcher: nip65);
+  final cache = MemoryEventCache();
+  final checks = MemoryLookupCheckStore();
+  final nip65 = Nip65Fetcher(
+    reqs: reqs,
+    relays: [relay.url],
+    cache: cache,
+    checks: checks,
+  );
+  final dmRelays = DmRelaysFetcher(
+    reqs: reqs,
+    nip65Fetcher: nip65,
+    relays: [relay.url],
+    cache: cache,
+    checks: checks,
+  );
   final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
   final signers = DataSigners(
     storage: const FlutterSecureStorage(),
