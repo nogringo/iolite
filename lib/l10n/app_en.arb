@@ -442,10 +442,17 @@
     }
   },
   "saveYourKey": "Save your key",
-  "identityIntro": "An identity is a key. Its public half is your address on Nostr, and no server holds the account.",
+  "identityIntro": "On Nostr you have a key instead of an account. You will save it in the next step, because nobody can reset it for you.",
   "name": "Name",
   "nameHelper": "What others see. You can leave it empty.",
   "relays": "Relays",
+  "relaysSummary": "Relays: {relays}",
+  "@relaysSummary": {
+    "description": "The relays a new identity starts with, separated by commas",
+    "placeholders": {
+      "relays": {"type": "String"}
+    }
+  },
   "identityRelaysHelper": "Where your profile lives and where others send you messages. One per line.",
   "nsecIsIdentity": "This nsec is your identity: whoever has it can write as you, and nobody can reset it. Save it in your password manager now.",
   "nsecKeptOnDevice": "iolite keeps it on this device. For more safety you can later move it into a signer app or a bunker, and log in through that.",

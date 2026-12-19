@@ -25,16 +25,20 @@ class CreateIdentityScreen extends StatefulWidget {
 class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
   final _name = TextEditingController();
   final _relays = TextEditingController(text: fallbackRelays.join('\n'));
+  final _relaysFocus = FocusNode();
   KeyPair? _key;
   var _busy = false;
   var _copied = false;
   var _showKey = false;
+  var _editRelays = false;
+  String? _relaysError;
   String? _error;
 
   @override
   void dispose() {
     _name.dispose();
     _relays.dispose();
+    _relaysFocus.dispose();
     super.dispose();
   }
 
@@ -50,14 +54,14 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
         .firstOrNull;
     if (relays.isEmpty || invalid != null) {
       setState(
-        () => _error = invalid == null
+        () => _relaysError = invalid == null
             ? context.l10n.giveOneRelay
             : context.l10n.notARelayAddress(invalid),
       );
+      _relaysFocus.requestFocus();
       return;
     }
     setState(() {
-      _error = null;
       // kept when the user comes back to change a relay
       _key ??= widget.services.signerFactory.generateKeyPair();
       _showKey = true;
@@ -95,6 +99,7 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
       body: SafeArea(
         child: CenteredScroll(
           maxWidth: 440,
+          alignment: const Alignment(0, -0.2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -102,16 +107,22 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
                 children: [
                   const KeyMark(KeyAxis.identity),
                   const SizedBox(width: 12),
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      _showKey ? l10n.saveYourKey : l10n.createIdentity,
-                      style: theme.textTheme.headlineMedium,
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        _showKey ? l10n.saveYourKey : l10n.createIdentity,
+                        style: theme.textTheme.headlineMedium,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
+              Text(
+                _showKey ? l10n.nsecIsIdentity : l10n.identityIntro,
+                style: theme.textTheme.bodyLarge,
+              ),
               ..._showKey ? _keyStep(l10n) : _formStep(l10n),
               if (_error != null) ...[
                 const SizedBox(height: 12),
@@ -129,28 +140,59 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
   }
 
   List<Widget> _formStep(AppLocalizations l10n) => [
-    Text(l10n.identityIntro),
     const SizedBox(height: 20),
     TextField(
       controller: _name,
       autofocus: true,
       textCapitalization: TextCapitalization.words,
+      onSubmitted: (_) => _next(),
       decoration: InputDecoration(
         labelText: l10n.name,
         helperText: l10n.nameHelper,
       ),
     ),
     const SizedBox(height: 16),
-    TextField(
-      controller: _relays,
-      minLines: 2,
-      maxLines: 5,
-      decoration: InputDecoration(
-        labelText: l10n.relays,
-        helperText: l10n.identityRelaysHelper,
-        helperMaxLines: 2,
+    if (_editRelays)
+      TextField(
+        controller: _relays,
+        focusNode: _relaysFocus,
+        minLines: 2,
+        maxLines: 5,
+        onChanged: (_) {
+          if (_relaysError != null) setState(() => _relaysError = null);
+        },
+        decoration: InputDecoration(
+          labelText: l10n.relays,
+          helperText: l10n.identityRelaysHelper,
+          helperMaxLines: 2,
+          errorText: _relaysError,
+          errorMaxLines: 3,
+        ),
+      )
+    else
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              l10n.relaysSummary(
+                _relayList
+                    .map((relay) => relay.replaceFirst('wss://', ''))
+                    .join(', '),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              setState(() => _editRelays = true);
+              _relaysFocus.requestFocus();
+            },
+            child: Text(
+              l10n.edit,
+              semanticsLabel: '${l10n.edit}, ${l10n.relays}',
+            ),
+          ),
+        ],
       ),
-    ),
     const SizedBox(height: 20),
     Align(
       alignment: Alignment.centerRight,
@@ -161,7 +203,6 @@ class _CreateIdentityScreenState extends State<CreateIdentityScreen> {
   List<Widget> _keyStep(AppLocalizations l10n) {
     final nsec = Nsec(_key!.privateKey).encode();
     return [
-      Text(l10n.nsecIsIdentity),
       const SizedBox(height: 16),
       SecretBox(text: nsec),
       const SizedBox(height: 12),
