@@ -204,7 +204,7 @@ class _SignerFormState extends State<SignerForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_mode == _Mode.choose) ..._choices(l10n),
+        if (_mode == _Mode.choose) ..._choices(theme, l10n),
         Padding(
           padding: SignerForm.inset,
           child: Column(
@@ -233,16 +233,37 @@ class _SignerFormState extends State<SignerForm> {
     );
   }
 
-  List<Widget> _choices(AppLocalizations l10n) => [
+  List<Widget> _choices(ThemeData theme, AppLocalizations l10n) => [
     if (widget.allowCreate)
-      _Choice(
-        icon: Icons.add_circle_outline,
-        title: l10n.createKeyOnDevice,
-        subtitle: l10n.createKeyOnDeviceHint,
-        onTap: () => setState(() {
-          _created = _factory.generateKeyPair();
-          _mode = _Mode.backup;
-        }),
+      Padding(
+        padding: SignerForm.inset,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton.icon(
+              icon: const Icon(Icons.add),
+              label: Text(l10n.createKeyOnDevice),
+              onPressed: () => setState(() {
+                _created = _factory.generateKeyPair();
+                _mode = _Mode.backup;
+              }),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              l10n.createKeyOnDeviceHint,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+            Semantics(
+              header: true,
+              child: Text(
+                l10n.orUseExistingKey,
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+        ),
       ),
     if (Nip55SignerApp.isSupported)
       _Choice(
@@ -261,13 +282,17 @@ class _SignerFormState extends State<SignerForm> {
     _Choice(
       icon: Icons.qr_code,
       title: l10n.showSignerQrCode,
-      subtitle: l10n.showSignerQrCodeHint,
+      subtitle: _isData
+          ? l10n.showSignerQrCodeDataHint
+          : l10n.showSignerQrCodeIdentityHint,
       onTap: _busy ? null : _showNostrConnect,
     ),
     _Choice(
       icon: Icons.link,
       title: l10n.pasteBunker,
-      subtitle: l10n.pasteBunkerHint,
+      subtitle: _isData
+          ? l10n.pasteBunkerDataHint
+          : l10n.pasteBunkerIdentityHint,
       onTap: () => setState(() => _mode = _Mode.bunker),
     ),
     _Choice(
@@ -336,6 +361,10 @@ class _SignerFormState extends State<SignerForm> {
   ];
 
   List<Widget> _bunkerFields(AppLocalizations l10n) => [
+    if (_isData) ...[
+      Text(l10n.dataAccountInSigner),
+      const SizedBox(height: 16),
+    ],
     TextField(
       controller: _bunkerUrl,
       autofocus: true,
@@ -354,6 +383,10 @@ class _SignerFormState extends State<SignerForm> {
     return [
       Text(l10n.scanWithSigner, style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),
+      if (_isData) ...[
+        Text(l10n.dataAccountInSigner),
+        const SizedBox(height: 8),
+      ],
       Text(l10n.waitsForSigner),
       const SizedBox(height: 16),
       Center(child: QrCodeView(data: url)),

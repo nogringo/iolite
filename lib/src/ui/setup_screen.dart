@@ -5,6 +5,7 @@ import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'identity_menu.dart';
 import 'l10n.dart';
+import 'profile_widgets.dart';
 import 'signer_form.dart';
 import 'theme.dart';
 
@@ -42,11 +43,14 @@ class SetupScreen extends StatelessWidget {
                         style: theme.textTheme.headlineMedium,
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    Text(l10n.whyDataKey, style: theme.textTheme.bodyLarge),
                     const SizedBox(height: 20),
                     _Role(
                       axis: KeyAxis.identity,
                       title: l10n.yourIdentity,
                       body: l10n.yourIdentityRole,
+                      account: _Account(session),
                     ),
                     const SizedBox(height: 12),
                     _Role(
@@ -54,7 +58,9 @@ class SetupScreen extends StatelessWidget {
                       title: l10n.yourDataKey,
                       body: l10n.yourDataKeyRole,
                     ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 20),
+                    Text(l10n.identitySignsKeyList),
+                    const SizedBox(height: 20),
                   ],
                 ),
               ),
@@ -65,14 +71,6 @@ class SetupScreen extends StatelessWidget {
                 identityPubkey: session.pubkey,
                 onSigner: (picked) =>
                     session.addDataKey(picked.signer, bunker: picked.bunker),
-              ),
-              const SizedBox(height: 16),
-              Padding(
-                padding: SignerForm.inset,
-                child: Text(
-                  l10n.identityAskedOnce,
-                  style: theme.textTheme.bodySmall,
-                ),
               ),
             ],
           ),
@@ -86,8 +84,14 @@ class _Role extends StatelessWidget {
   final KeyAxis axis;
   final String title;
   final String body;
+  final Widget? account;
 
-  const _Role({required this.axis, required this.title, required this.body});
+  const _Role({
+    required this.axis,
+    required this.title,
+    required this.body,
+    this.account,
+  });
 
   @override
   Widget build(BuildContext context) => KeyRole(
@@ -95,9 +99,38 @@ class _Role extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Wrap(
+          spacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            ?account,
+          ],
+        ),
         Text(body),
       ],
     ),
   );
+}
+
+/// Which identity is logged in, for a user who has several.
+class _Account extends StatelessWidget {
+  final Session session;
+
+  const _Account(this.session);
+
+  @override
+  Widget build(BuildContext context) {
+    final profiles = session.services.profiles;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Avatar(profiles: profiles, pubkey: session.pubkey, radius: 10),
+        const SizedBox(width: 6),
+        Flexible(
+          child: ProfileName(profiles: profiles, pubkey: session.pubkey),
+        ),
+      ],
+    );
+  }
 }
