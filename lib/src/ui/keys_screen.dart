@@ -50,14 +50,20 @@ class KeysScreen extends StatelessWidget {
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text(title),
+      contentPadding: const EdgeInsets.fromLTRB(
+        24 - SignerForm.gutter,
+        16,
+        24 - SignerForm.gutter,
+        24,
+      ),
       content: SizedBox(
-        width: 440,
+        width: 440 + 2 * SignerForm.gutter,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(body),
+              Padding(padding: SignerForm.inset, child: Text(body)),
               const SizedBox(height: 12),
               SignerForm(
                 services: session.services,

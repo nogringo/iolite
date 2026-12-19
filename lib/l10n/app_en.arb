@@ -94,8 +94,9 @@
 
   "loginIntro": "Private messages on Nostr.",
   "loginIdentityRole": "Your identity signs what others read.",
-  "loginDataRole": "A separate key keeps what only you read.",
+  "loginDataRole": "A separate key keeps your drafts and sent messages.",
   "logIn": "Log in",
+  "whatASignerIs": "A signer is the app that holds your Nostr key.",
   "newToNostr": "New to Nostr?",
   "createIdentity": "Create an identity",
 
@@ -628,8 +629,8 @@
   "useExtension": "Use the browser extension",
   "extensionDataHint": "Switch the extension to your data account first.",
   "extensionIdentityHint": "Your key stays in the extension.",
-  "scanQrCode": "Scan a QR code",
-  "scanQrCodeHint": "Scan it with your signer, or give it the address.",
+  "showSignerQrCode": "Show a QR code",
+  "showSignerQrCodeHint": "Scan it with your signer, or copy the address.",
   "pasteBunker": "Paste a bunker address",
   "pasteBunkerHint": "The bunker:// address your signer gives you.",
   "pasteNsec": "Paste an nsec",

@@ -25,6 +25,11 @@ enum _Mode { choose, backup, import, bunker, nostrConnect }
 /// Lets the user point at the signer of a key: their identity to log in, or
 /// a data key.
 class SignerForm extends StatefulWidget {
+  /// How far the highlight of a choice reaches past the content on each side.
+  /// What sits above or below the form is inset by as much to line up with it.
+  static const gutter = 12.0;
+  static const inset = EdgeInsets.symmetric(horizontal: gutter);
+
   final Services services;
   final KeyAxis axis;
 
@@ -199,18 +204,31 @@ class _SignerFormState extends State<SignerForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ...switch (_mode) {
-          _Mode.choose => _choices(l10n),
-          _Mode.backup => _backup(theme, l10n),
-          _Mode.import => _importFields(l10n),
-          _Mode.bunker => _bunkerFields(l10n),
-          _Mode.nostrConnect => _nostrConnectFields(theme, l10n),
-        },
-        if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
-        if (_busy) ...[
-          const SizedBox(height: 16),
-          LinearProgressIndicator(semanticsLabel: l10n.working),
-        ],
+        if (_mode == _Mode.choose) ..._choices(l10n),
+        Padding(
+          padding: SignerForm.inset,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ...switch (_mode) {
+                _Mode.choose => const [],
+                _Mode.backup => _backup(theme, l10n),
+                _Mode.import => _importFields(l10n),
+                _Mode.bunker => _bunkerFields(l10n),
+                _Mode.nostrConnect => _nostrConnectFields(theme, l10n),
+              },
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                ErrorText(_error!),
+              ],
+              if (_busy) ...[
+                const SizedBox(height: 16),
+                LinearProgressIndicator(semanticsLabel: l10n.working),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -242,8 +260,8 @@ class _SignerFormState extends State<SignerForm> {
       ),
     _Choice(
       icon: Icons.qr_code,
-      title: l10n.scanQrCode,
-      subtitle: l10n.scanQrCodeHint,
+      title: l10n.showSignerQrCode,
+      subtitle: l10n.showSignerQrCodeHint,
       onTap: _busy ? null : _showNostrConnect,
     ),
     _Choice(
@@ -371,8 +389,14 @@ class _Choice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: Icon(icon),
+    contentPadding: SignerForm.inset,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    // a compact density would narrow the gap that KeyRole lines up with
+    visualDensity: VisualDensity(
+      vertical: Theme.of(context).visualDensity.vertical,
+    ),
+    horizontalTitleGap: KeyRole.gap,
+    leading: Icon(icon, size: KeyRole.markWidth),
     title: Text(title),
     subtitle: Text(subtitle),
     // the glyph leaves a third of its box empty on the right

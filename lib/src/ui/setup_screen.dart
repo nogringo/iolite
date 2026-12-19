@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
 import 'centered_scroll.dart';
+import 'form_widgets.dart';
 import 'identity_menu.dart';
 import 'l10n.dart';
 import 'signer_form.dart';
@@ -21,30 +22,42 @@ class SetupScreen extends StatelessWidget {
       appBar: AppBar(actions: [IdentityMenu(session: session)]),
       body: SafeArea(
         child: CenteredScroll(
-          maxWidth: 480,
+          maxWidth: 480 + 2 * SignerForm.gutter,
+          padding: const EdgeInsets.symmetric(
+            horizontal: 24 - SignerForm.gutter,
+            vertical: 24,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  l10n.addDataKey,
-                  style: theme.textTheme.headlineMedium,
+              Padding(
+                padding: SignerForm.inset,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        l10n.addDataKey,
+                        style: theme.textTheme.headlineMedium,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _Role(
+                      axis: KeyAxis.identity,
+                      title: l10n.yourIdentity,
+                      body: l10n.yourIdentityRole,
+                    ),
+                    const SizedBox(height: 12),
+                    _Role(
+                      axis: KeyAxis.data,
+                      title: l10n.yourDataKey,
+                      body: l10n.yourDataKeyRole,
+                    ),
+                    const SizedBox(height: 28),
+                  ],
                 ),
               ),
-              const SizedBox(height: 20),
-              _Role(
-                axis: KeyAxis.identity,
-                title: l10n.yourIdentity,
-                body: l10n.yourIdentityRole,
-              ),
-              const SizedBox(height: 12),
-              _Role(
-                axis: KeyAxis.data,
-                title: l10n.yourDataKey,
-                body: l10n.yourDataKeyRole,
-              ),
-              const SizedBox(height: 28),
               SignerForm(
                 services: session.services,
                 axis: KeyAxis.data,
@@ -54,7 +67,13 @@ class SetupScreen extends StatelessWidget {
                     session.addDataKey(picked.signer, bunker: picked.bunker),
               ),
               const SizedBox(height: 16),
-              Text(l10n.identityAskedOnce, style: theme.textTheme.bodySmall),
+              Padding(
+                padding: SignerForm.inset,
+                child: Text(
+                  l10n.identityAskedOnce,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
             ],
           ),
         ),
@@ -71,22 +90,14 @@ class _Role extends StatelessWidget {
   const _Role({required this.axis, required this.title, required this.body});
 
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 6, right: 14, left: 2),
-        child: KeyMark(axis),
-      ),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            Text(body),
-          ],
-        ),
-      ),
-    ],
+  Widget build(BuildContext context) => KeyRole(
+    axis: axis,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Text(body),
+      ],
+    ),
   );
 }
