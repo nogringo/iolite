@@ -13,9 +13,10 @@ const appName = 'iolite';
 /// days, nostr.oxtr.dev still gives those of a year ago.
 const fallbackRelays = ['wss://relay.primal.net', 'wss://nostr.oxtr.dev'];
 
-/// Those of iolite-server (docs/services.md), all empty until the one at
-/// inbox.iolite.uid.ovh runs: a list that names the relay or the file server
-/// costs each user a signature to change. To try a server, see the README.
+/// Those of iolite-server (docs/services.md), all empty until a public build
+/// names the one at inbox.iolite.uid.ovh: a list that names the relay or the
+/// file server costs each user a signature to change. To try one, see the
+/// README.
 const inboxRelay = String.fromEnvironment('INBOX_RELAY');
 const pushServer = String.fromEnvironment('PUSH_SERVER');
 const fileServer = String.fromEnvironment('FILE_SERVER');
