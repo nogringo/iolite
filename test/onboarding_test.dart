@@ -23,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
 import 'local_only.dart';
+import 'moody_signer.dart';
 
 const _factory = Bip340SignerFactory();
 
@@ -64,7 +65,8 @@ class _Services implements Services {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Its identity was just made, and its keys are nowhere else.
+/// Its keys are nowhere else: those of the identity when it was just made, or
+/// its data key alone when the identity is in a signer.
 class _NewSession extends Session {
   final ChatService _chat;
 
@@ -74,7 +76,8 @@ class _NewSession extends Session {
   /// How many of three relays accept the request to vanish.
   var accepting = 0;
 
-  _NewSession(Services services, this._chat) : super(services, _chat.identity) {
+  _NewSession(Services services, this._chat, {NostrSigner? account})
+    : super(services, account ?? _chat.identity) {
     chat = _chat;
     dataSigners = _chat.dataSigners;
   }
@@ -189,7 +192,7 @@ void main() {
     late Future<void> Function() closeChat;
     late _NewSession session;
 
-    Future<void> open(WidgetTester tester) async {
+    Future<void> open(WidgetTester tester, {bool inSigner = false}) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -199,7 +202,11 @@ void main() {
       relay = MockRelay();
       await tester.runAsync(relay.start);
       (chat, closeChat) = (await tester.runAsync(() => openChat(relay)))!;
-      session = _NewSession(services, chat);
+      session = _NewSession(
+        services,
+        chat,
+        account: inSigner ? MoodySigner(chat.identity) : null,
+      );
       await tester.pumpWidget(
         _app(
           ListenableBuilder(
@@ -271,6 +278,42 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.textContaining('only on this device'), findsNothing);
       expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('whose identity is in a signer backs up its data key alone, '
+        'and logs out freely', (tester) async {
+      await open(tester, inSigner: true);
+      await tester.runAsync(() async {
+        final shown = Completer<void>();
+        chat.addListener(() {
+          if (chat.conversations.isNotEmpty && !shown.isCompleted) {
+            shown.complete();
+          }
+        });
+        await chat.send({chat.me}, 'hello');
+        await shown.future;
+      });
+      await settle(tester);
+      expect(find.textContaining('data key is only on this device'), findsOne);
+
+      await tester.tap(find.text('Back up'));
+      await settle(tester);
+      expect(find.text('Back up the data key'), findsOneWidget);
+      await tester.tap(find.text('Copy the backup'));
+      await tester.pump();
+      expect(privateKeysIn(copied!), [
+        SignerCodec.privateKeyOf(chat.writableKeys.single),
+      ]);
+      await tester.tap(find.text('Later'));
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Account'));
+      await settle(tester);
+      await tester.tap(find.text('Log out'));
+      await settle(tester);
+      expect(find.text('This account is not backed up'), findsNothing);
+      expect(services.loggedOut, isTrue);
       await close(tester);
     });
 

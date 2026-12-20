@@ -331,6 +331,44 @@ void main() {
     expect(dataOn(relay), isEmpty);
   });
 
+  test('a data key made here takes the recommended relays at once, and is '
+      'to be backed up', () async {
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    final statuses = <SessionStatus>[];
+    session.addListener(() => statuses.add(session.status));
+
+    await session.setUpDataKey(aliceData, backupDue: true);
+    expect(session.status, SessionStatus.ready);
+    expect(statuses, isNot(contains(SessionStatus.needsDataRelays)));
+    expect(session.chat!.dataRelays, recommendedDataRelays);
+    expect(session.backupDue, isTrue);
+    await _until(() => published() != null);
+    expect(await contentOf(published()!), [
+      for (final relay in recommendedDataRelays) ['relay', relay],
+    ]);
+    await closeLast();
+
+    expect((await open()).backupDue, isTrue);
+  });
+
+  test('a data key brought along keeps the private relays already '
+      'there, and has no backup due', () async {
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ]),
+    );
+    final before = published()!.id;
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.setUpDataKey(aliceData);
+    expect(session.status, SessionStatus.ready);
+    expect(session.chat!.dataRelays, [data.url]);
+    expect(session.backupDue, isFalse);
+    expect(published()!.id, before);
+  });
+
   test('the private relays another client published are used', () async {
     relay.publish(
       await privateRelays([

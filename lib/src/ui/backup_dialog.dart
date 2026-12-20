@@ -16,17 +16,22 @@ String? nsecOf(NostrSigner? signer) =>
       null => null,
     };
 
+/// Whether iolite holds the key of the identity of [session], and not only
+/// its data keys.
+bool holdsIdentityKey(Session session) => nsecOf(session.account) != null;
+
 /// The keys of [session] in one text, which `privateKeysIn` reads: the
-/// identity's first, then those of the data keys this device holds.
+/// identity's first when iolite holds it, then those of the data keys this
+/// device holds.
 String _backupOf(Session session, AppLocalizations l10n) => [
-  l10n.backupIdentityLine(nsecOf(session.account)!),
+  if (nsecOf(session.account) case final nsec?) l10n.backupIdentityLine(nsec),
   for (final key in session.list.keysOf(kDmScope))
     if (nsecOf(session.dataSigners?.signerOf(key.pubkey)) case final nsec?)
       l10n.backupDataKeyLine(nsec),
 ].join('\n');
 
-/// Gives the user one text to keep, with every key of their account. For an
-/// identity whose key iolite holds.
+/// Gives the user one text to keep, with every key of their account that
+/// iolite holds.
 Future<void> showBackupDialog(BuildContext context, Session session) =>
     showDialog<void>(
       context: context,
@@ -57,8 +62,9 @@ class _BackupDialogState extends State<_BackupDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final whole = holdsIdentityKey(widget.session);
     return AlertDialog(
-      title: Text(l10n.backUpAccount),
+      title: Text(whole ? l10n.backUpAccount : l10n.backUpDataKey),
       content: SizedBox(
         width: 400,
         child: SingleChildScrollView(
@@ -66,9 +72,13 @@ class _BackupDialogState extends State<_BackupDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(kIsWeb ? l10n.backupWhyInBrowser : l10n.backupWhy),
+              Text(switch (whole) {
+                false => l10n.dataKeyBackupBody,
+                true when kIsWeb => l10n.backupWhyInBrowser,
+                true => l10n.backupWhy,
+              }),
               const SizedBox(height: 12),
-              Text(l10n.backupHow),
+              Text(whole ? l10n.backupHow : l10n.dataKeyBackupHow),
               const SizedBox(height: 20),
               CopyButton(
                 text: widget.text,
@@ -96,8 +106,9 @@ class _BackupDialogState extends State<_BackupDialog> {
 }
 
 /// Whether to log [session] out, asked when its keys would be lost with it.
+/// Its data keys stay on this device for its next login.
 Future<bool> confirmLogOut(BuildContext context, Session session) async {
-  if (!session.backupDue) return true;
+  if (!session.backupDue || !holdsIdentityKey(session)) return true;
   final l10n = context.l10n;
   final logsOut = await showDialog<bool>(
     context: context,

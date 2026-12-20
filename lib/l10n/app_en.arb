@@ -125,7 +125,7 @@
   "yourIdentityRole": "Signs what others read, and opens the messages you receive.",
   "yourDataKey": "Your data key",
   "yourDataKeyRole": "Keeps the copy of what you sent, your drafts and what you have read. It cannot speak for you.",
-  "identitySignsKeyList": "Once you have chosen, your identity encrypts and signs the list that names this key.",
+  "identitySignsKeyList": "Once you have chosen, your identity encrypts and signs the list that names this key. If it has no private relays yet, it names those iolite recommends the same way, and you can change them later.",
 
   "messages": "Messages",
   "newConversation": "New conversation",
@@ -529,7 +529,9 @@
 
   "backUp": "Back up",
   "backUpAccount": "Back up the account",
+  "backUpDataKey": "Back up the data key",
   "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
+  "dataKeyBackupNotice": "Your data key is only on this device. Back it up so you don't lose the copy of your messages.",
   "backupWhy": "iolite keeps the keys of this account on this device only. If you lose it without a backup, nobody can give you the account back.",
   "backupWhyInBrowser": "iolite keeps the keys of this account in this browser only. If you clear its data without a backup, nobody can give you the account back.",
   "@backupWhyInBrowser": {
@@ -539,6 +541,7 @@
   "@backupHow": {
     "description": "Quotes haveKey"
   },
+  "dataKeyBackupHow": "Whoever has it can read your messages, but cannot write as you. On another device, paste it when iolite asks for your data key.",
   "copyBackup": "Copy the backup",
   "backupIdentityLine": "iolite, identity: {nsec}",
   "@backupIdentityLine": {
@@ -565,6 +568,7 @@
   "deleteFromNostrBody": "Relays are also asked to erase all that this account published in every Nostr app: profile, posts, messages. People keep the messages they received from it, and so do your other devices until you delete the account there.",
   "deletionUnderstood": "I understand that nobody can undo this",
   "deleteNotBackedUp": "This account is not backed up. Without its keys, nobody can open it again.",
+  "deleteDataKeyNotBackedUp": "Your data key is not backed up. Without it, the copy of your messages is lost.",
   "noRelayDeleted": "No relay accepted the request, so the account is still here. Check your connection and try again.",
   "accountDeleted": "Account deleted",
   "relaysAcceptedDeletion": "{accepted, plural, =1{1 relay accepted the request} other{{accepted} relays accepted the request}}, out of the {asked} that were asked.",
@@ -788,6 +792,7 @@
   "wrongPassword": "Wrong password, or a damaged ncryptsec.",
   "createKeyOnDevice": "Create a key on this device",
   "createKeyOnDeviceHint": "Fastest. You save its nsec in your password manager.",
+  "createKeyBackUpLaterHint": "Fastest. You back it up later.",
   "orUseExistingKey": "Or use a key you already have",
   "dataAccountInSigner": "Use the account you keep for data, not your identity. It cannot speak for you, so your signer can approve everything.",
   "useSignerApp": "Use a signer app",
@@ -807,7 +812,7 @@
   "pasteNsecDataHint": "For a data key you already saved. Also takes an ncryptsec.",
   "pasteNsecIdentityHint": "iolite then holds your key. A signer app is safer.",
   "saveKeyBeforeContinue": "Save this key before you continue",
-  "dataKeyBackupBody": "It opens the copies of the messages you send, your drafts and your read markers. iolite never publishes it, so your password manager is the only way to get it back on another device.",
+  "dataKeyBackupBody": "It opens the copy of your messages, your drafts and your read markers. iolite never publishes it, so your password manager is the only way to get it back on another device.",
   "nsecOrNcryptsec": "nsec or ncryptsec",
   "nsecNcryptsecOrBackup": "nsec, ncryptsec or backup",
   "password": "Password",

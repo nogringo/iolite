@@ -68,9 +68,13 @@ class SetupScreen extends StatelessWidget {
                 services: session.services,
                 axis: KeyAxis.data,
                 allowCreate: true,
+                backUpLater: true,
                 identityPubkey: session.pubkey,
-                onSigner: (picked) =>
-                    session.addDataKey(picked.signer, bunker: picked.bunker),
+                onSigner: (picked) => session.setUpDataKey(
+                  picked.signer,
+                  bunker: picked.bunker,
+                  backupDue: picked.backupDue,
+                ),
               ),
             ],
           ),

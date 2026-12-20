@@ -563,8 +563,9 @@ class Session extends ChangeNotifier {
   PrivateRelays? _privateRelays;
   bool _closed = false;
 
-  /// Whether iolite made the identity, and the user did not say yet that they
-  /// saved its keys: this device may be the only place that has them.
+  /// Whether iolite made the identity or a data key, and the user did not say
+  /// yet that they saved its keys: this device may be the only place that has
+  /// them.
   bool get backupDue => _backupDue;
   var _backupDue = false;
 
@@ -838,6 +839,31 @@ class Session extends ChangeNotifier {
       onChat?.call(this, started);
     }
     _set(_statusWithKeys);
+  }
+
+  /// Names [signer] as the first data key of the identity. When the identity
+  /// has no private relays, its data goes to the recommended ones: one more
+  /// identity encryption and signature. With [backupDue], the user is asked
+  /// later to save the key.
+  Future<void> setUpDataKey(
+    NostrSigner signer, {
+    BunkerPointer? bunker,
+    bool backupDue = false,
+  }) async {
+    await refreshDataRelays();
+    // first, or the key alone would show the screen that asks for relays
+    if (_privateRelays case final current? when current.relays.isEmpty) {
+      final next = current.withRelays(
+        recommendedDataRelays.map(RelayUrl.parse).toList(),
+      );
+      await _privateRelaysList!.publish(next);
+      _privateRelays = next;
+    }
+    await addDataKey(signer, bunker: bunker);
+    if (!backupDue) return;
+    await _store!.write(Tables.dataKeyList, {_backupDueKey: ''});
+    _backupDue = true;
+    notifyListeners();
   }
 
   /// Announces a new active `dm` key in the list and keeps its signer here.

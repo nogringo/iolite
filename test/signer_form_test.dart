@@ -73,5 +73,35 @@ void main() {
       picked!.signer.publicKey,
       services.signerFactory.create(key).publicKey,
     );
+    expect(picked!.backupDue, isFalse);
+  });
+
+  testWidgets('a data key to back up later is used at the first tap', (
+    tester,
+  ) async {
+    PickedSigner? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SignerForm(
+              services: _Services(),
+              axis: KeyAxis.data,
+              allowCreate: true,
+              backUpLater: true,
+              onSigner: (signer) async => picked = signer,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Fastest. You back it up later.'), findsOneWidget);
+
+    await tester.tap(find.text('Create a key on this device'));
+    await tester.pumpAndSettle();
+    expect(picked!.backupDue, isTrue);
+    expect(find.text('Copy nsec'), findsNothing);
   });
 }

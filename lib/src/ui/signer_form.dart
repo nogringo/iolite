@@ -18,16 +18,22 @@ import 'qr_code.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
-/// A signer the user picked, where its bunker is when it has one, and the data
-/// keys that came with an identity in its backup.
+/// A signer the user picked, where its bunker is when it has one, the data
+/// keys that came with an identity in its backup, and whether iolite just made
+/// its key without the user saving it.
 typedef PickedSigner = ({
   NostrSigner signer,
   BunkerPointer? bunker,
   List<NostrSigner> dataKeys,
+  bool backupDue,
 });
 
-PickedSigner _picked(NostrSigner signer, {BunkerPointer? bunker}) =>
-    (signer: signer, bunker: bunker, dataKeys: const []);
+PickedSigner _picked(
+  NostrSigner signer, {
+  BunkerPointer? bunker,
+  bool backupDue = false,
+}) =>
+    (signer: signer, bunker: bunker, dataKeys: const [], backupDue: backupDue);
 
 enum _Mode { choose, backup, import, bunker, nostrConnect }
 
@@ -46,6 +52,9 @@ class SignerForm extends StatefulWidget {
   /// is made elsewhere, with its profile.
   final bool allowCreate;
 
+  /// The key created is used at once, and its backup is asked later.
+  final bool backUpLater;
+
   /// The identity, which a data key must not be.
   final String? identityPubkey;
 
@@ -61,6 +70,7 @@ class SignerForm extends StatefulWidget {
     required this.axis,
     required this.onSigner,
     this.allowCreate = false,
+    this.backUpLater = false,
     this.identityPubkey,
     this.expectedPubkey,
     this.bunkerUrl,
@@ -74,6 +84,10 @@ class _SignerFormState extends State<SignerForm> {
   var _mode = _Mode.choose;
   var _busy = false;
   var _copied = false;
+
+  /// The last action made a key at once: its progress and its error show
+  /// under its button.
+  var _creating = false;
   String? _error;
   KeyPair? _created;
   NostrConnect? _nostrConnect;
@@ -109,11 +123,15 @@ class _SignerFormState extends State<SignerForm> {
     });
   }
 
-  Future<void> _run(Future<PickedSigner> Function() pick) async {
+  Future<void> _run(
+    Future<PickedSigner> Function() pick, {
+    bool creating = false,
+  }) async {
     final l10n = context.l10n;
     setState(() {
       _busy = true;
       _error = null;
+      _creating = creating;
     });
     try {
       final picked = await pick();
@@ -155,6 +173,7 @@ class _SignerFormState extends State<SignerForm> {
         signer: signers.first,
         bunker: null,
         dataKeys: signers.sublist(1),
+        backupDue: false,
       );
     }
     // a whole backup may be pasted where one of its data keys is expected
@@ -244,20 +263,21 @@ class _SignerFormState extends State<SignerForm> {
                 _Mode.bunker => _bunkerFields(l10n),
                 _Mode.nostrConnect => _nostrConnectFields(theme, l10n),
               },
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                ErrorText(_error!),
-              ],
-              if (_busy) ...[
-                const SizedBox(height: 16),
-                LinearProgressIndicator(semanticsLabel: l10n.working),
-              ],
+              if (!_creating) ..._status(l10n),
             ],
           ),
         ),
       ],
     );
   }
+
+  List<Widget> _status(AppLocalizations l10n) => [
+    if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
+    if (_busy) ...[
+      const SizedBox(height: 16),
+      LinearProgressIndicator(semanticsLabel: l10n.working),
+    ],
+  ];
 
   List<Widget> _choices(ThemeData theme, AppLocalizations l10n) => [
     if (widget.allowCreate)
@@ -269,16 +289,29 @@ class _SignerFormState extends State<SignerForm> {
             FilledButton.icon(
               icon: const Icon(Icons.add),
               label: Text(l10n.createKeyOnDevice),
-              onPressed: () => setState(() {
-                _created = _factory.generateKeyPair();
-                _mode = _Mode.backup;
-              }),
+              onPressed: _busy
+                  ? null
+                  : widget.backUpLater
+                  ? () => _run(
+                      () async => _picked(
+                        _factory.createWithNewKeyPair(),
+                        backupDue: true,
+                      ),
+                      creating: true,
+                    )
+                  : () => setState(() {
+                      _created = _factory.generateKeyPair();
+                      _mode = _Mode.backup;
+                    }),
             ),
             const SizedBox(height: 8),
             Text(
-              l10n.createKeyOnDeviceHint,
+              widget.backUpLater
+                  ? l10n.createKeyBackUpLaterHint
+                  : l10n.createKeyOnDeviceHint,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             ),
+            if (_creating) ..._status(l10n),
             const SizedBox(height: 24),
             Semantics(
               header: true,
