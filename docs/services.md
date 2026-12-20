@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the first two steps of the [order](#order) are written: the inbox relay and the push server in one program, then what iolite changes for both, with push on Android. iolite shows none of it until it is built with the addresses of a server, which wait for the [domain](#open-points). The scheduler exists in a repository of its own. The file server is not written.
+Status: the server is written, with its four services and its web admin. So is what iolite changes for the relay and for push on Android. iolite shows none of it until it is built with the addresses of a server, which wait for the [domain](#open-points). What iolite changes for the scheduler, the files and the history is not written: steps 3 to 6 of the [order](#order).
 
 ## Principles
 
@@ -13,7 +13,7 @@ Status: the first two steps of the [order](#order) are written: the inbox relay 
 3. **Replaceable.** Each service can be turned off, and has its own address in the settings of iolite. Nothing in iolite assumes that two of them are the same server.
 4. **Easy to host.** One container next to a reverse proxy, one domain to set, and the keys made at the first start.
 5. **Nothing of the data keys.** The server never gets an event signed by a data key, nor an upload signed by one. The operator sees the identity on the relay, and must not see a data key next to it.
-6. **No record of addresses.** IP addresses serve the limits below, in memory, and are never written to a log, the one of the reverse proxy included.
+6. **No record of addresses.** IP addresses serve the limits below, in memory, and are never written to a log, the one of the reverse proxy included. The only ones on the disk are those the operator blocks.
 
 ## Overview
 
@@ -39,7 +39,7 @@ Status: the first two steps of the [order](#order) are written: the inbox relay 
 | Service | Where it comes from | Work |
 |---|---|---|
 | Push server | [nostr-push-server](https://github.com/nogringo/nostr-push-server), as a library | split its start from its port |
-| Scheduler | [scheduler-dvm](https://github.com/nogringo/scheduler-dvm), as a library | the same, its settings from the configuration, its admin left out |
+| Scheduler | [scheduler-dvm](https://github.com/nogringo/scheduler-dvm), as a library | the same, its settings from the configuration, its admin replaced by the one of the server |
 | Inbox relay | the relay that scheduler-dvm embeds: `LocalRelay` of nostr-sdk, with LMDB | the rules of an inbox, the retention, NIP-9a |
 | File server | new | all of it, for the small part of Blossom iolite needs |
 
@@ -51,7 +51,7 @@ Status: the first two steps of the [order](#order) are written: the inbox relay 
 | `wss://<host>/scheduler` and its NIP-11 document | scheduler |
 | `https://<host>/push` | push server: `/push/v1/info`, `/push/v1/subscriptions`, `/push/n/<token>` |
 | `https://<host>/upload`, `https://<host>/<sha256>` | file server. BUD-01 wants it at the root of the domain |
-| `https://<host>/healthz`, `/metrics` | the operator |
+| `https://<host>/healthz`, `/metrics`, `/admin` | the operator |
 
 The scheduler keeps a relay of its own, on its own path. iolite authenticates as the identity on the inbox relay, and signs each request to the scheduler with a key made for it. On one address, a client would send both over one connection and tie the two together.
 
@@ -102,6 +102,8 @@ Everything else is refused with `blocked:` and a reason. The sender of a wrap do
 | `invalid: dated in the future` | the wrap would stay longer than the others |
 | `blocked: the recipient deleted everything up to that date` | a request to vanish is newer than the wrap |
 | `rate-limited: slow down` | the limits below. iolite and others try again later |
+| `error: this relay is full, try again later` | the messages take all the room they may |
+| `blocked: not welcome here` | the operator blocked the address, or the author of a list |
 
 ### Who reads what
 
@@ -150,7 +152,11 @@ NIP-9a, with the rules and the figures of nostr-relay:
 | Events per address, or IPv6 /64 network | 10 per second, with bursts of 300: a message to a group is one wrap per member |
 | Push subscriptions per pubkey | 20, one per device |
 | Challenges in flight | 100, and 4 per address |
-| All events together | 32 GB, the size of the LMDB store |
+| Messages from an address, or IPv6 /64 network | 500 MB a day |
+| Messages to a recipient | 200 MB a day |
+| All messages together | 24 GB. The LMDB store can grow to 32 GB, and the rest is what it needs to delete |
+
+The bytes are counted as the store takes them, in whole pages of 4 KB. What someone has left comes back little by little, and the count is in memory: a restart forgets it.
 
 ### Done when
 
@@ -189,7 +195,8 @@ It holds the messages to send later and sends them, as scheduler-dvm does today:
 What changes when it runs inside this server:
 
 - **It is unlisted by default.** It does not announce itself on public relays, nor listen to them for requests. iolite knows its address, and so does anyone its operator gives it to. `announce = true` does both.
-- **Its settings come from the configuration file**, with the defaults of scheduler-dvm. Its web admin is not part of the first version.
+- **Its settings come from the configuration file**, with the defaults of scheduler-dvm. Its web admin is off: the one of this server shows its jobs.
+- **An address has a limit in bytes**, 100 MB a day, next to the one of events. Each request is signed by a key made for it, so the limits of scheduler-dvm per requester count nothing here.
 - **It can still publish through a SOCKS proxy** such as Tor, so that other relays do not see where scheduled messages come from.
 
 The scheduler of today, `wss://scheduler.nmail.li`, keeps running until its last message has gone: a request is tied to the key and the address it was sent to, and can be up to a year away. New requests go to the new one once iolite names it.
@@ -201,7 +208,7 @@ The scheduler of today, `wss://scheduler.nmail.li`, keeps running until its last
 
 ## 4. File server
 
-It keeps encrypted files for four weeks after their upload. It speaks Blossom: `PUT` and `HEAD /upload` (BUD-02, BUD-06), `GET` and `HEAD /<sha256>` with range requests (BUD-01), `DELETE /<sha256>` (BUD-02). `/mirror`, `/media`, `/list`, `/pin` and `/report` are off.
+It keeps encrypted files for four weeks after their upload. It speaks Blossom: `PUT` and `HEAD /upload` (BUD-02, BUD-06), `GET` and `HEAD /<sha256>` with range requests (BUD-01), `DELETE /<sha256>` (BUD-12). `/mirror`, `/media`, `/list`, `/pin` and `/report` are off.
 
 ### Two ways to read a file
 
@@ -214,7 +221,7 @@ The upload decides who can read it.
 | `DELETE` | the key that uploaded | each pubkey removes the file for itself. It goes when nobody is left |
 | For | every app: they download a NIP-17 file from its address alone, without a token | a recipient whose app knows inbox servers |
 
-Both share one storage. A file uploaded in both ways is open to all.
+Both share one storage. A file uploaded in both ways is open to all. An upload gets the same answer whether the file was there or not: the server would otherwise tell anyone who has a file that someone else sent it.
 
 By link, whoever has the address already has the message, and the file is useless without the key the message carries. For its recipients, nobody else can fetch it, and the sender cannot tell whether it was read or deleted. The price: the server learns who the file is for.
 
@@ -224,18 +231,18 @@ By link, whoever has the address already has the message, and the file is useles
 |---|---|
 | Type | `application/octet-stream` alone, which is what iolite already sends |
 | Size | 25 MB, the limit of iolite, plus the 16 bytes of the encryption tag |
-| Content | refused when it starts as a known format: an encrypted file looks like noise |
-| Authorization | a kind 24242 (BUD-11), from any key |
+| Content | refused when it starts as a known format, or when its first 512 bytes are all text: an encrypted file looks like noise |
+| Authorization | a kind 24242 (BUD-11), from any key, with the hash of the file in an `x` tag and 50 recipients at most |
 | Quota per address, or IPv6 /64 network | 1 GB a day, then `429`, which iolite takes as "later" |
 | All files together | `max_storage` in the configuration, then `507`, which iolite takes as "later" too |
 
-The check of the content only looks at signatures of 3 bytes or more. With 2 bytes, such as those of BMP, one encrypted file in 65 536 would be refused by chance for each format. This stops the server from being an image host, not someone who encrypts first: the quota and the four weeks are what makes it useless to them.
+The check of the content only looks at signatures of 3 bytes or more. With 2 bytes, such as those of BMP, one encrypted file in 65 536 would be refused by chance for each format. A text is only seen as one from 24 bytes, for the same reason. This stops the server from being an image host, not someone who encrypts first: the quota and the four weeks are what makes it useless to them.
 
 Files share their domain with the other services, so a file must never run as a page. Every one is served as `application/octet-stream`, with `nosniff`, as an attachment, and under a `sandbox` content security policy.
 
 ### Retention
 
-28 days from the upload, whatever happens next. A download does not extend it.
+28 days from the upload, whatever happens next. A download does not extend it. When a file is uploaded again, it is kept 28 days more for those this upload was for, and goes at its time for the others.
 
 ### Done when
 
@@ -340,10 +347,13 @@ listen = "127.0.0.1:8080"
 trust_proxy_headers = false
 # Turn it off to try the server on your own machine, without a certificate.
 https = true
+# Who may open the web admin. Without any, it is not served.
+admins = ["npub1..."]
 
 [relay]
 enabled = true
 retention_days = 30
+max_storage = "24 GB"
 
 [push]
 enabled = true
@@ -370,11 +380,12 @@ The limits of this document have their keys too, with these values as defaults. 
   relay/         events, in LMDB
   files/         the files, and an SQLite database with their dates and their readers
   scheduler/     state and requests
+  blocks.json    the pubkeys and the addresses the operator blocked
 ```
 
 The first start makes `keys.toml`, with mode 600, and says so in the log with the address of each service. When the data folder holds something and the keys are missing, the server stops instead of making new ones: they would cut every callback and every scheduled message.
 
-`iolite-server backup` writes what is worth keeping to its standard output, while the server runs: the keys, the kinds 10050, 30390 and 62, and the data of the scheduler once it is there. Not the messages nor the files: a backup would keep them past the four weeks. `iolite-server restore` reads it into an empty data folder. A single stream spares the owners and the modes of files, which get in the way between a container that is not root and its host.
+`iolite-server backup` writes what is worth keeping to its standard output, while the server runs: the keys, the kinds 10050, 30390 and 62, the messages to send later, and who is blocked. Not the messages that arrived nor the files: a backup would keep them past the four weeks. `iolite-server restore` reads it into an empty data folder. A single stream spares the owners and the modes of files, which get in the way between a container that is not root and its host.
 
 ### Deployment
 
@@ -382,7 +393,7 @@ The repository publishes an image to `ghcr.io/nogringo/iolite-server`, for amd64
 
 `GET /healthz` answers `200` when every service that is turned on works. `GET /metrics` gives counts for the whole server to a client that sends the bearer token of the configuration, never anything about a pubkey.
 
-A web admin comes last: what the server stores, the push services that fail, the jobs of the scheduler, and the pubkeys or addresses to block.
+The web admin, at `/admin`, shows what the server stores, the push services that fail and the jobs of the scheduler, which it can cancel or send again. It blocks a pubkey, an address or a network. It never shows who a message is for, nor what it says. The operator logs in with a signature (NIP-98) of one of the `admins`, through a browser extension (NIP-07). Nothing blocks the admin itself, so that nobody shuts themselves out.
 
 ## Order
 
@@ -400,7 +411,7 @@ Each step is useful without the next.
 
 1. **The domain.** One name for everything, under `nmail.li` as the scheduler, or a domain of iolite. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them.
 2. **The limits.** The figures of this document are first guesses, to set again with real use.
-3. **The size of the inbox relay.** Anyone can write to anyone who has an inbox, and one address can send about 75 GB a day within its limits. The store stops at 32 GB, and once it is full LMDB may not even have the room to delete. It needs a limit in bytes per address and per recipient, under that of the store.
+3. **The size of the scheduler.** One address can schedule 100 MB a day, up to a year ahead, and nothing limits all of them together. The store of scheduler-dvm needs a limit in bytes, as the relay and the files have.
 4. **Scheduled files.** With the scheduler and the files in one place, a file could be kept until four weeks after its message goes out. The server would have to learn which file goes with which request.
 5. **A device that was off for long.** A push service drops what it kept, 12 hours on ntfy, and iolite then shows nothing until it is opened. A check every few hours by Android's WorkManager would cover it.
 6. **Where no distributor is installed.** The permanent connection, as Peridot does, is the candidate. It asks nothing of this server.
