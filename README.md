@@ -11,6 +11,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - As much for a message to send at a later date as for one sent now, when it is scheduled. Nothing when it goes out, nor to cancel it, nor to pick another scheduler.
 - Nothing to send again a message that did not reach someone. Only when the publish queue gave up on it more than 30 days ago is it wrapped again, for one encryption and one signature.
 - Two decryptions per incoming message, once per device.
+- One signature per connection to each relay that asks the identity to authenticate (NIP-42) before it gives its messages: its message relays, and those of its relay list (kind 10002), where other clients may have left them.
 - One encryption and one signature when the data key list or the private relay list (NIP-37, kind 10013) changes, and one decryption per device to read the new version.
 - One signature to remove for oneself a message someone sent, a whole conversation or all the requests of strangers, for each 400 messages received.
 - One signature when the DM relay list (kind 10050) changes.

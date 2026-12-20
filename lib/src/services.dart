@@ -705,6 +705,7 @@ class Session extends ChangeNotifier {
         lists.fetcher,
         privateRelays.fetcher,
       ],
+      onSaved: (list) async => chat?.useRelayList(list),
     );
     inboxServers = InboxServersEditor(
       identity: identity,

@@ -966,6 +966,115 @@ void main() {
     );
   });
 
+  group('relays of the relay list', () {
+    late MockRelay listed;
+
+    setUp(() async {
+      listed = MockRelay();
+      await listed.start();
+    });
+
+    tearDown(() => listed.stop());
+
+    Future<Nip01Event> messageTo(NostrSigner recipient, String content) {
+      final giftWrap = GiftWrap(
+        signer: () => bob,
+        eventVerifier: Bip340EventVerifier(),
+        signerFactory: _factory,
+      );
+      return giftWrap.toGiftWrap(
+        rumor: giftWrap.createRumor(
+          content: content,
+          kind: kChatMessageKind,
+          tags: [
+            ['p', recipient.publicKey],
+          ],
+        ),
+        recipientPubkey: recipient.publicKey,
+      );
+    }
+
+    Future<Nip01Event> relayListOf(
+      NostrSigner user,
+      List<MockRelay> relays,
+    ) async {
+      final current = relay.matchingEvents(
+        Filter(kinds: [10002], authors: [user.publicKey]),
+      );
+      return user.sign(
+        Nip01Event(
+          pubkey: user.publicKey,
+          kind: 10002,
+          tags: [
+            for (final relay in relays) ['r', relay.url],
+          ],
+          content: '',
+          createdAt: current.isEmpty ? null : current.single.createdAt + 1,
+        ),
+      );
+    }
+
+    test('without a kind 10050, the messages left there are read, and a '
+        'removal deletes them there', () async {
+      final carol = _factory.createWithNewKeyPair();
+      relay.publish(await relayListOf(carol, [listed]));
+      final wrap = await messageTo(carol, 'sent by another client');
+      listed.publish(wrap);
+
+      final c = await open(
+        identity: carol,
+        dataKeys: [_factory.createWithNewKeyPair()],
+      );
+      await _until(() => contentsOf(c).isNotEmpty);
+      expect(contentsOf(c), ['sent by another client']);
+      expect(c.chat.hasDmRelays, isFalse);
+      expect(c.chat.identityRelays, isEmpty);
+
+      await c.chat.removeConversation(c.chat.conversations.single);
+      await _until(() => _wrapsFor(listed, carol.publicKey).isEmpty);
+      final deletion = listed
+          .matchingEvents(
+            Filter(kinds: [kDeletionKind], authors: [carol.publicKey]),
+          )
+          .single;
+      expect(deletion.getFirstTag('e'), wrap.id);
+    });
+
+    test('one that refuses the identity says nothing', () async {
+      listed.closeRequestsWith = 'restricted: members only';
+      var asked = false;
+      listed.onMessage = (_, message) {
+        if (message.first == 'REQ') asked = true;
+        return false;
+      };
+      relay.publish(await relayListOf(alice, [relay, listed]));
+      relay.publish(await messageTo(alice, 'on the message relay'));
+
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await _until(() => contentsOf(a).isNotEmpty);
+      await _until(() => asked);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(a.chat.identityRelays, [relay.url]);
+      expect(a.chat.messageRelayRefusals, isEmpty);
+      expect(a.chat.servesIdentity(listed.url), isFalse);
+    });
+
+    test('a relay list published here is read at once', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      listed.publish(await messageTo(alice, 'elsewhere'));
+      await _until(() => a.chat.servesIdentity(relay.url));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(contentsOf(a), isEmpty);
+
+      await a.chat.useRelayList(await relayListOf(alice, [relay, listed]));
+      await _until(() => contentsOf(a).isNotEmpty);
+      expect(contentsOf(a), ['elsewhere']);
+      expect(a.chat.identityRelays, [relay.url]);
+      // it is only looked at
+      expect(a.chat.servesIdentity(listed.url), isFalse);
+    });
+  });
+
   test('a rotation copies everything under the new key', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final conversation = a.chat.conversationWith({bob.publicKey});

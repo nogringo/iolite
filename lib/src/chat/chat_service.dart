@@ -209,6 +209,18 @@ class ChatService extends ChangeNotifier {
   Nip01Event? _messageRelayList;
   int get _dmRelaysAt => _messageRelayList?.createdAt ?? 0;
 
+  /// Those of the relay list of the identity (kind 10002). Other clients sent
+  /// messages there, without a kind 10050 to go by, so they are read too.
+  /// Nothing announces them, and what they refuse is not shown.
+  List<RelayUrl> _listedRelays = [];
+
+  /// The kind 10002 [_listedRelays] comes from.
+  Nip01Event? _relayList;
+
+  /// Where the gift wraps of the identity are read and deleted.
+  List<RelayUrl> get _wrapRelays =>
+      {..._identityRelays, ..._listedRelays}.toList();
+
   /// The last one its relays were asked for, see [_register].
   String? _registered;
   Future<void> _announcing = Future.value();
@@ -628,7 +640,7 @@ class ChatService extends ChangeNotifier {
     _started = true;
     scheduled.start();
     unawaited(_fillDataRelays());
-    if (_identityRelays.isNotEmpty) _subscribe();
+    if (_wrapRelays.isNotEmpty) _subscribe();
     unawaited(_register());
     _changed();
     unawaited(_openLeftovers());
@@ -684,6 +696,8 @@ class ChatService extends ChangeNotifier {
     await deliveries.open(isKept: _headers.containsKey);
     final relays = await store.messageRelays();
     if (relays != null) _useMessageRelays(relays);
+    final relayList = await store.relayList();
+    if (relayList != null) _useRelayList(relayList);
   }
 
   static const _pageSize = 50;
@@ -880,14 +894,49 @@ class ChatService extends ChangeNotifier {
     hasDmRelays = _identityRelays.isNotEmpty;
   }
 
-  /// Asks where the identity receives its messages, and who it follows, until
-  /// a relay answers.
+  void _useRelayList(Nip01Event event) {
+    _listedRelays = allRelaysOf(event);
+    _relayList = event;
+  }
+
+  /// Keeps [event], the kind 10002 of the identity, when it is newer.
+  Future<void> _keepRelayList(Nip01Event event) async {
+    if (event.createdAt <= (_relayList?.createdAt ?? 0)) return;
+    _useRelayList(event);
+    await _writing(store.putRelayList(event));
+  }
+
+  /// Reads the gift wraps on the relays of [event], a kind 10002 of the
+  /// identity that was just published.
+  Future<void> useRelayList(Nip01Event event) async {
+    final before = _wrapRelays;
+    await _keepRelayList(event);
+    if (!_started || _closing || listEquals(before, _wrapRelays)) return;
+    _subscribe();
+    _changed();
+  }
+
+  Future<EventLookup> _lookUpRelayList() async {
+    final fetcher = dmRelaysFetcher.nip65Fetcher;
+    if (fetcher == null) return const EventNotFound();
+    try {
+      return await fetcher.lookup(me);
+    } on StateError catch (e) {
+      return EventUnavailable('$e');
+    }
+  }
+
+  /// Asks where the identity receives its messages, which relays it lists,
+  /// and who it follows, until a relay answers.
   Future<void> _lookUp() async {
     _lookupTimer?.cancel();
     _lookupTimer = null;
     if (_lookingUp || _closing) return;
     _lookingUp = true;
+    // the lookup of the kind 10050 needs this one anyway
+    final relayListLookup = _lookUpRelayList();
     final EventLookup lookup;
+    final EventLookup relayList;
     try {
       lookup = await dmRelaysFetcher.lookup(me);
     } on StateError {
@@ -895,10 +944,15 @@ class ChatService extends ChangeNotifier {
       if (_closing) return;
       rethrow;
     } finally {
+      relayList = await relayListLookup;
       _lookingUp = false;
     }
     if (_closing) return;
-    final before = _identityRelays;
+    final before = _wrapRelays;
+    if (relayList case EventFound(:final event)) {
+      await _keepRelayList(event);
+      if (_closing) return;
+    }
     switch (lookup) {
       case EventFound(:final event) when event.createdAt > _dmRelaysAt:
         _useMessageRelays(event);
@@ -907,15 +961,16 @@ class ChatService extends ChangeNotifier {
       case EventFound(:final event) when event.createdAt < _dmRelaysAt:
         // the app closed before the last list went further than its relays
         unawaited(_announce(_messageRelayList!));
-      case EventFound():
+      case EventFound() || EventUnavailable():
         break;
       case EventNotFound():
         hasDmRelays = false;
-      case EventUnavailable():
-        final wait = Duration(seconds: 2 << min(_lookupFailures++, 5));
-        _lookupTimer = Timer(wait, _lookUp);
     }
-    if (_histories.isEmpty || !listEquals(before, _identityRelays)) {
+    if (lookup is EventUnavailable || relayList is EventUnavailable) {
+      final wait = Duration(seconds: 2 << min(_lookupFailures++, 5));
+      _lookupTimer = Timer(wait, _lookUp);
+    }
+    if (_histories.isEmpty || !listEquals(before, _wrapRelays)) {
       _subscribe();
     }
     unawaited(_register());
@@ -1099,10 +1154,11 @@ class ChatService extends ChangeNotifier {
     _dataRead = false;
     if (_closing) return;
 
-    if (_identityRelays.isNotEmpty) {
+    final wrapRelays = _wrapRelays;
+    if (wrapRelays.isNotEmpty) {
       _listen(
         lane: me,
-        relays: _identityRelays,
+        relays: wrapRelays,
         filter: Filter(kinds: [GiftWrap.kGiftWrapEventKind], pTags: [me]),
         auth: AuthPolicy.allow(identity),
         onOutcomes: _onMessageOutcomes,
@@ -1173,6 +1229,7 @@ class ChatService extends ChangeNotifier {
 
   void _onMessageOutcomes(Map<RelayUrl, RelayRequestOutcome> outcomes) {
     for (final MapEntry(key: relay, value: outcome) in outcomes.entries) {
+      if (!_identityRelays.contains(relay)) continue;
       switch (outcome.status) {
         case RelayRequestStatus.eose:
           if (_serving.add(relay)) _changed();
@@ -1702,10 +1759,11 @@ class ChatService extends ChangeNotifier {
   /// takes.
   static const _maxDeleted = 400;
 
-  /// Takes the messages [ids] away for the user alone, from each of their devices and
-  /// from their message relays. NIP-59: the gift wraps are deleted by the one
-  /// they are for. One identity signature for every [_maxDeleted] of them, and
-  /// the data keys tell the other devices.
+  /// Takes the messages [ids] away for the user alone, from each of their
+  /// devices and from the relays where their gift wraps are read. NIP-59: the
+  /// gift wraps are deleted by the one they are for. One identity signature
+  /// for every [_maxDeleted] of them, and the data keys tell the other
+  /// devices.
   Future<void> removeMessages(List<String> ids) async {
     final keys = writableKeys;
     if (keys.isEmpty) {
@@ -1717,8 +1775,9 @@ class ChatService extends ChangeNotifier {
         for (final reaction in _reactionsTo[id] ?? const <Reaction>[])
           reaction.id,
     };
+    final wrapRelays = _wrapRelays;
     final wraps = [
-      if (_identityRelays.isNotEmpty)
+      if (wrapRelays.isNotEmpty)
         for (final MapEntry(key: wrapId, value: rumorId) in _rumorIn.entries)
           if (rumors.contains(rumorId)) wrapId,
     ];
@@ -1746,7 +1805,7 @@ class ChatService extends ChangeNotifier {
     for (final deletion in deletions) {
       await queue.publish(
         deletion,
-        relaySet: UrlSet.explicit(_identityRelays),
+        relaySet: UrlSet.explicit(wrapRelays),
         account: me,
       );
     }

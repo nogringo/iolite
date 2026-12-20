@@ -61,12 +61,16 @@ class RelayListEditor {
   /// Where clients look for a relay list.
   final List<RelayUrl> indexers;
 
+  /// Hears of each list [save] publishes.
+  final Future<void> Function(Nip01Event list)? onSaved;
+
   RelayListEditor({
     required this.identity,
     required this.fetcher,
     required this.queue,
     this.hosted = const [],
     List<RelayUrl>? indexers,
+    this.onSaved,
   }) : indexers = indexers ?? defaultIndexerRelays;
 
   String get me => identity.publicKey;
@@ -132,6 +136,7 @@ class RelayListEditor {
         account: me,
       );
     }
+    await onSaved?.call(list);
     return list;
   }
 }

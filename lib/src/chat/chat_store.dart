@@ -210,6 +210,18 @@ class ChatStore {
 
   static const _messageRelaysKey = 'message relays';
 
+  /// The kind 10002 of the identity, as the relays last gave it.
+  Future<Nip01Event?> relayList() async =>
+      switch (await store.read(Tables.readRelays, _relayListKey)) {
+        final event? => Nip01Event.tryFromJson(jsonDecode(event)),
+        null => null,
+      };
+
+  Future<void> putRelayList(Nip01Event event) =>
+      store.write(Tables.readRelays, {_relayListKey: event.toJsonString()});
+
+  static const _relayListKey = 'relay list';
+
   /// What the identity signed to read the files sent to it on [origin].
   Future<String?> readToken(String origin) =>
       store.read(Tables.readRelays, 'read token $origin');

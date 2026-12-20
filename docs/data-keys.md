@@ -32,6 +32,7 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Deletion of the user's own data (kind 5) | data | It signed the events it deletes |
 | Upload and deletion of a file (Blossom authorization, kind 24242) | one key per file, or data for the servers the identity lists | The server does not learn the identity, nor that two files come from the same person |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
+| NIP-42 auth to read the gift wraps of the identity | identity | Relays serve them to their recipient alone |
 
 The identity is asked for eight things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, private relays, DM relays, inbox servers), signing a report, rewriting its profile, having its message relays wake a device, and reading the files sent to its inbox servers.
 
@@ -184,7 +185,7 @@ NIP-17 has no event for an edit: the message is deleted and another one takes it
 
 The user removes a message someone else sent, or a whole conversation. Nobody is asked for anything and nobody learns it: the others keep what they have.
 
-- The gift wraps are deleted from the message relays of the identity. NIP-59 gives that right to the one a wrap is for, so the identity signs a kind 5 that names the ids of the wraps in its `e` tags, with a `k` tag of `1059`. The reactions to the message go with it.
+- The gift wraps are deleted from the relays where iolite reads them, those of the kind 10050 and of the kind 10002 of the identity (see [Reading the relays](#reading-the-relays)). NIP-59 gives that right to the one a wrap is for, so the identity signs a kind 5 that names the ids of the wraps in its `e` tags, with a `k` tag of `1059`. The reactions to the message go with it.
 - The other devices of the user learn it from the data keys: a kind 5 rumor with the identity as `pubkey` and an `e` tag per message, under a kind 78. It has no `p` tag, which tells it from the deletion of [a message the user takes back](#deleting-and-editing-a-message): it was sent to nobody, and it holds for messages of anyone.
 
 The device keeps the ids it removed, so a relay that still serves a wrap does not bring its message back. A removed message loses its copies under the data keys. The file of a message the user sent stays on its servers, since the others still open it.
@@ -371,7 +372,9 @@ Both decrypted lists are cached locally. The identity is asked again only when a
 
 ### Reading the relays
 
-The same way for the message relays, with the gift wraps of the identity, and for the private relays, with the events of each data key. For each relay:
+The gift wraps of the identity are read on its message relays (kind 10050) and on every relay of its relay list (kind 10002), read and write alike. NIP-17 has senders write to the first, but other clients also sent there, or to their own relays when the recipient had no kind 10050, and kept the copy of the sender on the relays of its relay list. A user who comes from such a client finds their history there, with a kind 10050 or without one. The relays of the relay list are only read: nothing announces them, what they refuse is not shown, and they do not wake a device. A wrap another client left only on relays of the sender that the user does not list stays out of reach.
+
+Those relays are read the same way, and the private relays too, with the events of each data key. For each relay:
 
 1. A subscription gives what is new. It has no `since`: a wrap is dated up to two days before it is sent, and the copy of a device that was offline may be older.
 2. What was already there is read back in time, 500 events at once, each page with the date of the oldest event of the one before as its `until`.
@@ -380,7 +383,7 @@ The same way for the message relays, with the gift wraps of the identity, and fo
 
 A page a relay does not give is asked again later, and the date is not kept until then. What a signer did not open is kept on the device and tried at the next launch.
 
-A subscription that ends because the relay is out of reach opens again, after 2 seconds, then twice as long each time, up to 64. It opens at once when the app comes back in front, where the system may have cut its sockets. The last kind 10050 of the identity is kept on the device, so a launch without a network knows which relays to listen to. Its lookup goes on until a relay answers.
+A subscription that ends because the relay is out of reach opens again, after 2 seconds, then twice as long each time, up to 64. It opens at once when the app comes back in front, where the system may have cut its sockets. The last kind 10050 and kind 10002 of the identity are kept on the device, so a launch without a network knows which relays to listen to. Their lookup goes on until a relay answers.
 
 ### Rotation
 
