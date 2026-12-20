@@ -681,6 +681,7 @@ class _ConversationTile extends StatelessWidget {
             chat: chat,
             profiles: profiles,
             pubkey: others.first,
+            onRemoved: onRemoved,
           ),
         PopupMenuItem(
           enabled: chat.canWrite,

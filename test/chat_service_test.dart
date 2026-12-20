@@ -28,6 +28,7 @@ import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 import 'fake_blossom.dart';
+import 'moody_signer.dart';
 
 const _factory = Bip340SignerFactory();
 const _serverOne = 'https://one.blossom.test';
@@ -45,49 +46,6 @@ class _Device {
     await queue.dispose();
     await relayManager.dispose();
   }
-}
-
-/// A signer that may refuse everything, as a person does on their phone.
-class _Moody implements NostrSigner {
-  final NostrSigner signer;
-  var refuses = false;
-
-  _Moody(this.signer);
-
-  Future<T> _ask<T>(Future<T> Function() request) async =>
-      refuses ? throw SignerRequestRejectedException() : await request();
-
-  @override
-  String get publicKey => signer.publicKey;
-
-  @override
-  bool get canSign => true;
-
-  @override
-  Future<Nip01Event> sign(Nip01Event event) => _ask(() => signer.sign(event));
-
-  @override
-  Future<String> encryptNip44({
-    required String plaintext,
-    required String recipientPubkey,
-  }) => _ask(
-    () => signer.encryptNip44(
-      plaintext: plaintext,
-      recipientPubkey: recipientPubkey,
-    ),
-  );
-
-  @override
-  Future<String> decryptNip44({
-    required String ciphertext,
-    required String senderPubkey,
-  }) => _ask(
-    () =>
-        signer.decryptNip44(ciphertext: ciphertext, senderPubkey: senderPubkey),
-  );
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _SpyCache extends MemoryDecryptionCache {
@@ -2526,7 +2484,7 @@ void main() {
     );
 
     test('an identity that refuses leaves the message where it is', () async {
-      final identity = _Moody(bob);
+      final identity = MoodySigner(bob);
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: identity, dataKeys: [bobData]);
       await a.chat.send({bob.publicKey}, 'hello');
@@ -2545,7 +2503,7 @@ void main() {
     'a message the signer did not open is opened at the next launch',
     () async {
       final store = newStore();
-      final identity = _Moody(bob)..refuses = true;
+      final identity = MoodySigner(bob)..refuses = true;
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(
         identity: identity,

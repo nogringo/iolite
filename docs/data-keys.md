@@ -254,6 +254,8 @@ When a message that disappears carried a file, the data keys ask its servers to 
 
 Blocking is local and private. The blocked pubkeys are state under the data keys, not a NIP-51 mute list (kind 10000): nobody learns who the user blocked, and the identity signs nothing. A blocked account's messages are still received and kept, since the sender is only known once the wrap is opened. They are hidden: a conversation where everyone else is blocked leaves the list, and a group keeps the messages of its other members. Unblocking shows them again.
 
+Whoever blocks or reports an account can also delete the conversation with it, which is not done unless asked. It is the deletion of a conversation and nothing more: the identity signs a kind 5 that names the gift wraps. Only the conversation between the two is deleted, since a group also holds the messages of its other members, and what the account sends later is received and hidden as above.
+
 Reporting is public. A report is a NIP-56 kind 1984 signed by the identity, with a `p` tag that carries the account and the report type, published to the identity's NIP-65 write relays. It names the account only: the rumor of a message is never published, so a relay has no event to match an `e` tag against.
 
 ### Profile

@@ -336,6 +336,16 @@ class ChatService extends ChangeNotifier {
 
   Conversation? conversationById(String? id) => _conversations[id];
 
+  /// The conversation with [pubkey] and nobody else, when there is something
+  /// in it, hidden or not.
+  Conversation? heldWith(String pubkey) {
+    final conversation = _conversations[conversationIdOf({me, pubkey})];
+    if (conversation == null) return null;
+    final isEmpty =
+        conversation.headers.isEmpty && pendingFilesOf(conversation).isEmpty;
+    return isEmpty ? null : conversation;
+  }
+
   int readAt(String conversationId) =>
       int.tryParse(_state[readMarkerOf(conversationId)]?.content ?? '') ?? 0;
 

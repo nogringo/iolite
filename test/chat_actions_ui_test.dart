@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +18,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_blossom.dart';
 import 'local_chat.dart';
+import 'local_only.dart';
+import 'moody_signer.dart';
 
 const _server = 'https://one.blossom.test';
 
@@ -56,18 +61,34 @@ class _Scene {
     tester.view.physicalSize = const Size(400, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    // the relay is on this machine: a widget test refuses every connection
-    HttpOverrides.global = null;
+    // a widget test refuses every connection, and the relay is on this machine
+    HttpOverrides.global = LocalOnly();
     final scene = _Scene(tester);
     await tester.runAsync(scene.relay.start);
     return scene;
   }
 
   /// Someone who can be written to.
-  Future<ChatService> someone() async {
+  Future<ChatService> someone({NostrSigner? identity}) async {
     final chat = await run(() async {
-      final (chat, close) = await openChat(relay, blossom: blossom);
+      final (chat, close) = await openChat(
+        relay,
+        blossom: blossom,
+        identity: identity,
+      );
       _closes.add(close);
+      relay.publish(
+        await chat.identity.sign(
+          Nip01Event(
+            pubkey: chat.me,
+            kind: 10002,
+            tags: [
+              ['r', relay.url],
+            ],
+            content: '',
+          ),
+        ),
+      );
       await chat.start();
       await chat.publishDmRelays([relay.url]);
       return chat;
@@ -89,6 +110,10 @@ class _Scene {
     }
     expect(done(), isTrue);
   }
+
+  List<Nip01Event> wrapsFor(ChatService chat) => relay.matchingEvents(
+    Filter(kinds: [GiftWrap.kGiftWrapEventKind], pTags: [chat.me]),
+  );
 
   Future<void> show(
     ChatService chat,
@@ -315,6 +340,129 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
     await scene.until(() => find.text('Accept').evaluate().isEmpty);
     expect(me.isRequest(conversation), isFalse);
+    await scene.close();
+  });
+
+  testWidgets('an account is blocked, with or without its conversation', (
+    tester,
+  ) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => bob.send({me.me}, 'buy this'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    final conversation = me.conversations.single;
+    var removed = false;
+    await scene.show(me, conversation, onRemoved: () => removed = true);
+    expect(scene.wrapsFor(me), hasLength(1));
+
+    await tester.tap(find.widgetWithText(TextButton, 'Block'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(me.isBlocked(bob.me), isFalse);
+
+    // the box is not ticked: nothing is deleted unless asked
+    await tester.tap(find.widgetWithText(TextButton, 'Block'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Block'));
+    final unblock = find.widgetWithText(TextButton, 'Unblock');
+    await scene.until(() => unblock.evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(me.isBlocked(bob.me), isTrue);
+    expect(removed, isFalse);
+    expect(conversation.messages, hasLength(1));
+    expect(scene.wrapsFor(me), hasLength(1));
+
+    await tester.tap(unblock);
+    await scene.until(() => unblock.evaluate().isEmpty);
+    expect(me.conversations, hasLength(1));
+
+    await scene.openMenu('Conversation actions');
+    await scene.pick('Block');
+    await tester.tap(find.text('Also delete the conversation'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Block'));
+    await scene.until(() => removed);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(me.isBlocked(bob.me), isTrue);
+    expect(conversation.headers, isEmpty);
+    await scene.until(() => scene.wrapsFor(me).isEmpty);
+
+    // with nothing left to delete, nothing is asked
+    me.setBlocked(bob.me, false);
+    await tester.pump();
+    await scene.openMenu('Conversation actions');
+    await scene.pick('Block');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(me.isBlocked(bob.me), isTrue);
+    await scene.close();
+  });
+
+  testWidgets('a report deletes the conversation when asked', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => bob.send({me.me}, 'buy this'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    final conversation = me.conversations.single;
+    var removed = false;
+    await scene.show(me, conversation, onRemoved: () => removed = true);
+
+    await scene.openMenu('Conversation actions');
+    await scene.pick('Report');
+    await scene.pick('Spam');
+    final delete = find.text('Also delete the conversation');
+    await tester.ensureVisible(delete);
+    await tester.tap(delete);
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await scene.until(() => removed);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Account reported'), findsOneWidget);
+    expect(me.isBlocked(bob.me), isTrue);
+    expect(conversation.headers, isEmpty);
+    await scene.until(() => scene.wrapsFor(me).isEmpty);
+    await scene.until(
+      () => scene.relay
+          .matchingEvents(Filter(kinds: [kReportKind], authors: [me.me]))
+          .isNotEmpty,
+    );
+    await scene.close();
+  });
+
+  testWidgets('a refused deletion neither blocks nor reports', (tester) async {
+    final identity = MoodySigner(
+      const Bip340SignerFactory().createWithNewKeyPair(),
+    );
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone(identity: identity);
+    final bob = await scene.someone();
+    await scene.run(() => bob.send({me.me}, 'buy this'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    final conversation = me.conversations.single;
+    await scene.show(me, conversation, onRemoved: () => fail('still there'));
+    identity.refuses = true;
+    final delete = find.text('Also delete the conversation');
+
+    for (final action in ['Block', 'Report']) {
+      await scene.openMenu('Conversation actions');
+      await scene.pick(action);
+      if (action == 'Report') await scene.pick('Spam');
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, action));
+      await scene.until(
+        () => find.textContaining('Not deleted').evaluate().isNotEmpty,
+      );
+      expect(me.isBlocked(bob.me), isFalse);
+      expect(conversation.messages, hasLength(1));
+      await scene.pick('Cancel');
+    }
+    expect(scene.relay.matchingEvents(Filter(kinds: [kReportKind])), isEmpty);
     await scene.close();
   });
 

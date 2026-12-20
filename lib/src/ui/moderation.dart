@@ -14,37 +14,71 @@ Future<void> _report(
   ChatService chat,
   Profiles profiles,
   String pubkey,
+  VoidCallback? onRemoved,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
   final l10n = context.l10n;
+  var removed = false;
   final reported = await showDialog<bool>(
     context: context,
-    builder: (_) =>
-        _ReportDialog(chat: chat, profiles: profiles, pubkey: pubkey),
+    builder: (_) => _ReportDialog(
+      chat: chat,
+      profiles: profiles,
+      pubkey: pubkey,
+      onRemoved: () => removed = true,
+    ),
   );
   if (reported ?? false) {
     messenger.showSnackBar(SnackBar(content: Text(l10n.accountReported)));
   }
+  if (removed) onRemoved?.call();
+}
+
+/// Blocks [pubkey]. When there is a conversation with them, the user first
+/// says whether it is deleted, and [onRemoved] is called if it was.
+Future<void> blockAccount(
+  BuildContext context, {
+  required ChatService chat,
+  required String pubkey,
+  VoidCallback? onRemoved,
+}) async {
+  final conversation = chat.heldWith(pubkey);
+  if (conversation == null) return chat.setBlocked(pubkey, true);
+  final removed = await showDialog<bool>(
+    context: context,
+    builder: (_) =>
+        _BlockDialog(chat: chat, pubkey: pubkey, conversation: conversation),
+  );
+  if (removed ?? false) onRemoved?.call();
 }
 
 /// Report and block for [pubkey], as the entries of a menu whose value is
-/// called once picked.
+/// called once picked. [onRemoved] is called when the conversation with them
+/// was deleted on the way.
 List<PopupMenuEntry<VoidCallback>> accountActions(
   BuildContext context, {
   required ChatService chat,
   required Profiles profiles,
   required String pubkey,
+  VoidCallback? onRemoved,
 }) {
   final blocked = chat.isBlocked(pubkey);
   final l10n = context.l10n;
   return [
     PopupMenuItem(
-      value: () => _report(context, chat, profiles, pubkey),
+      value: () => _report(context, chat, profiles, pubkey, onRemoved),
       child: Text(l10n.report),
     ),
     PopupMenuItem(
       enabled: chat.canWrite,
-      value: () => chat.setBlocked(pubkey, !blocked),
+      value: () => blocked
+          ? chat.setBlocked(pubkey, false)
+          : blockAccount(
+              context,
+              chat: chat,
+              pubkey: pubkey,
+              onRemoved: onRemoved,
+            ),
       child: Text(blocked ? l10n.unblock : l10n.block),
     ),
   ];
@@ -124,15 +158,167 @@ class MembersDialog extends StatelessWidget {
   );
 }
 
+/// A box to tick in a dialog, in line with its text.
+class _CheckRow extends StatelessWidget {
+  final String label;
+  final String? helper;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _CheckRow({
+    required this.label,
+    this.helper,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    void toggle() => onChanged(!value);
+    // CheckboxListTile would indent the box by its splash
+    return MergeSemantics(
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        visualDensity: VisualDensity.standard,
+        minLeadingWidth: Checkbox.width,
+        horizontalTitleGap: 8,
+        titleAlignment: helper == null ? null : ListTileTitleAlignment.top,
+        leading: Padding(
+          // the middle of the first line
+          padding: EdgeInsets.only(top: helper == null ? 0 : 3),
+          child: SizedBox.square(
+            dimension: Checkbox.width,
+            child: OverflowBox(
+              maxWidth: double.infinity,
+              maxHeight: double.infinity,
+              child: ExcludeFocus(
+                child: Checkbox(value: value, onChanged: (_) => toggle()),
+              ),
+            ),
+          ),
+        ),
+        title: Text(label),
+        subtitle: helper == null ? null : Text(helper!),
+        onTap: toggle,
+      ),
+    );
+  }
+}
+
+class _DeleteConversationRow extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _DeleteConversationRow({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => _CheckRow(
+    label: context.l10n.alsoDeleteConversation,
+    helper: context.l10n.alsoDeleteConversationHelper,
+    value: value,
+    onChanged: onChanged,
+  );
+}
+
+/// Gives true once [conversation] is deleted, and null or false when it stays.
+class _BlockDialog extends StatefulWidget {
+  final ChatService chat;
+  final String pubkey;
+  final Conversation conversation;
+
+  const _BlockDialog({
+    required this.chat,
+    required this.pubkey,
+    required this.conversation,
+  });
+
+  @override
+  State<_BlockDialog> createState() => _BlockDialogState();
+}
+
+class _BlockDialogState extends State<_BlockDialog> {
+  bool _delete = false;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _submit() async {
+    final chat = widget.chat;
+    final l10n = context.l10n;
+    final delete = _delete;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    if (delete) {
+      try {
+        await chat.removeConversation(widget.conversation);
+      } on Exception catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = l10n.notDeleted('$e');
+        });
+        return;
+      }
+      if (!mounted) return;
+    }
+    if (chat.canWrite) chat.setBlocked(widget.pubkey, true);
+    Navigator.of(context).pop(delete);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.blockTitle),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.blockBody),
+              const SizedBox(height: 8),
+              _DeleteConversationRow(
+                value: _delete,
+                onChanged: (value) => setState(() => _delete = value),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                ErrorText(_error!),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: Text(l10n.block),
+        ),
+      ],
+    );
+  }
+}
+
 class _ReportDialog extends StatefulWidget {
   final ChatService chat;
   final Profiles profiles;
   final String pubkey;
 
+  /// The conversation is deleted, whatever comes of the report.
+  final VoidCallback onRemoved;
+
   const _ReportDialog({
     required this.chat,
     required this.profiles,
     required this.pubkey,
+    required this.onRemoved,
   });
 
   @override
@@ -144,6 +330,12 @@ class _ReportDialogState extends State<_ReportDialog> {
   late final _canBlock =
       widget.chat.canWrite && !widget.chat.isBlocked(widget.pubkey);
   late bool _block = _canBlock;
+
+  /// Null when there is none, or when the user cannot delete it.
+  late Conversation? _conversation = widget.chat.canWrite
+      ? widget.chat.heldWith(widget.pubkey)
+      : null;
+  bool _delete = false;
   ReportType? _type;
   bool _sending = false;
   String? _error;
@@ -165,8 +357,6 @@ class _ReportDialogState extends State<_ReportDialog> {
         ReportType.other => l10n.reportOther,
       };
 
-  void _toggleBlock() => setState(() => _block = !_block);
-
   Future<void> _submit() async {
     final chat = widget.chat;
     final l10n = context.l10n;
@@ -174,6 +364,23 @@ class _ReportDialogState extends State<_ReportDialog> {
       _sending = true;
       _error = null;
     });
+    // first: a report cannot be taken back, so a refusal here must not leave
+    // one to publish twice
+    if (_conversation case final conversation? when _delete) {
+      try {
+        await chat.removeConversation(conversation);
+      } on Exception catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _sending = false;
+          _error = l10n.notDeleted('$e');
+        });
+        return;
+      }
+      if (!mounted) return;
+      widget.onRemoved();
+      setState(() => _conversation = null);
+    }
     try {
       await chat.report(widget.pubkey, _type!, details: _details.text.trim());
     } on Exception catch (e) {
@@ -255,29 +462,15 @@ class _ReportDialogState extends State<_ReportDialog> {
                 ),
               ),
               if (_canBlock)
-                // CheckboxListTile would indent the box by its splash
-                MergeSemantics(
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    visualDensity: VisualDensity.standard,
-                    minLeadingWidth: Checkbox.width,
-                    horizontalTitleGap: 8,
-                    leading: SizedBox.square(
-                      dimension: Checkbox.width,
-                      child: OverflowBox(
-                        maxWidth: double.infinity,
-                        maxHeight: double.infinity,
-                        child: ExcludeFocus(
-                          child: Checkbox(
-                            value: _block,
-                            onChanged: (_) => _toggleBlock(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    title: Text(l10n.alsoBlock),
-                    onTap: _toggleBlock,
-                  ),
+                _CheckRow(
+                  label: l10n.alsoBlock,
+                  value: _block,
+                  onChanged: (value) => setState(() => _block = value),
+                ),
+              if (_conversation != null)
+                _DeleteConversationRow(
+                  value: _delete,
+                  onChanged: (value) => setState(() => _delete = value),
                 ),
               const SizedBox(height: 12),
               Row(

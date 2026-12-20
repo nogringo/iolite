@@ -635,8 +635,11 @@ class _ChatViewState extends State<ChatView> {
       _chat,
       _conversation,
     );
-    if (!mounted) return;
-    if (removed) widget.onRemoved?.call();
+    if (removed) _onRemoved();
+  }
+
+  void _onRemoved() {
+    if (mounted) widget.onRemoved?.call();
   }
 
   Future<void> _openLink(Uri uri) async {
@@ -859,6 +862,7 @@ class _ChatViewState extends State<ChatView> {
                       chat: _chat,
                       profiles: widget.profiles,
                       pubkey: others.first,
+                      onRemoved: _onRemoved,
                     ),
                   if (messages.isNotEmpty || pending.isNotEmpty)
                     PopupMenuItem(
@@ -945,7 +949,12 @@ class _ChatViewState extends State<ChatView> {
             onDelete: _chat.canWrite ? _removeConversation : null,
             onBlock: isGroup || !_chat.canWrite
                 ? null
-                : () => _chat.setBlocked(others.first, true),
+                : () => blockAccount(
+                    context,
+                    chat: _chat,
+                    pubkey: others.first,
+                    onRemoved: _onRemoved,
+                  ),
             onAccept: _chat.canWrite ? () => _chat.accept(_conversation) : null,
           ),
         if (blocked)
