@@ -1,0 +1,404 @@
+# iolite-server
+
+iolite-server is the one server iolite needs. A single program holds an inbox relay, a push server, a scheduler and a file server, behind one domain, with one configuration and one data folder. It carries messages and files from one device to another and forgets them after four weeks. The devices and the data keys keep the history.
+
+This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
+
+Status: the first step of the [order](#order) is written, the inbox relay and the push server in one program. The scheduler exists in a repository of its own. The file server is not written.
+
+## Principles
+
+1. **Open to every app.** A service never asks which app is calling: iolite is open source and a gift wrap is signed by a throwaway key, so nothing could prove it. It checks what an event is and who it is for.
+2. **Standard on the outside.** Other Nostr apps can write to iolite users without knowing this server exists, and iolite works with other relays, push servers, schedulers and file servers.
+3. **Replaceable.** Each service can be turned off, and has its own address in the settings of iolite. Nothing in iolite assumes that two of them are the same server.
+4. **Easy to host.** One container next to a reverse proxy, one domain to set, and the keys made at the first start.
+5. **Nothing of the data keys.** The server never gets an event signed by a data key, nor an upload signed by one. The operator sees the identity on the relay, and must not see a data key next to it.
+6. **No record of addresses.** IP addresses serve the limits below, in memory, and are never written to a log, the one of the reverse proxy included.
+
+## Overview
+
+```
+ any Nostr app                                                phone of the recipient
+      |                                                                 ^
+      | kind 1059                                                       | Web Push, encrypted
+      v                                                                 |
++---------------------------- iolite-server ---------+      +-----------+----------+
+|  inbox relay  ----->  push  -----------------------+----> | push service, then   |
+|       ^                                            |      | distributor (ntfy...)|
+|       |                                            |      +----------------------+
+|  scheduler  ------------------------------------------->  other relays
+|                                                    |
+|  files                                             |
++----------------------------------------------------+
+      ^
+      | REQ as the identity, PUT and GET of files, when iolite is open
+      |
+   iolite
+```
+
+| Service | Where it comes from | Work |
+|---|---|---|
+| Push server | [nostr-push-server](https://github.com/nogringo/nostr-push-server), as a library | split its start from its port |
+| Scheduler | [scheduler-dvm](https://github.com/nogringo/scheduler-dvm), as a library | the same, its settings from the configuration, its admin left out |
+| Inbox relay | the relay that scheduler-dvm embeds: `LocalRelay` of nostr-sdk, with LMDB | the rules of an inbox, the retention, NIP-9a |
+| File server | new | all of it, for the small part of Blossom iolite needs |
+
+### One domain
+
+| Address | Service |
+|---|---|
+| `wss://<host>` and its NIP-11 document | inbox relay |
+| `wss://<host>/scheduler` and its NIP-11 document | scheduler |
+| `https://<host>/push` | push server: `/push/v1/info`, `/push/v1/subscriptions`, `/push/n/<token>` |
+| `https://<host>/upload`, `https://<host>/<sha256>` | file server. BUD-01 wants it at the root of the domain |
+| `https://<host>/healthz`, `/metrics` | the operator |
+
+The scheduler keeps a relay of its own, on its own path. iolite authenticates as the identity on the inbox relay, and signs each request to the scheduler with a key made for it. On one address, a client would send both over one connection and tie the two together.
+
+### One program
+
+The server is written in Rust, since the two services that exist are. A Docker image that bundles the existing servers would hold strfry in C++, blossom-server on Deno and two programs in Rust, each with its configuration and its way to fail.
+
+- The repository depends on `nostr-push-server` and `scheduler-dvm` at a fixed version. Both stay usable alone, and a fix made in one of them reaches the server by a change of version.
+- nostr-sdk is taken from the fork that scheduler-dvm carries, until its changes are released: the rules below need to know who a connection authenticated as.
+- nostr-sdk brings the TLS of `ring`, and the push server the one of `aws-lc-rs`. rustls panics at the first connection when a program has both and chose none, so `main` installs one before anything else.
+
+[nostr-relay](https://github.com/nogringo/nostr-relay) and [blossom-inbox-server](https://github.com/nogringo/blossom-inbox-server) are not part of it. They remain the choice for a relay open to every kind of event, and for files kept for long. What is lost: strfry has been proven on large relays, and `LocalRelay` has not. An inbox relay stores little, refuses most events, and answers queries about one recipient, which is far from what strfry was made for.
+
+### What stays inside
+
+When one service calls another at the address of this server, the call does not leave the program:
+
+- the inbox relay gives an event to the push server directly, when the callback of the subscription starts with `https://<host>/push/`,
+- the scheduler gives a message to the inbox relay directly, when the relay to publish on is `wss://<host>`.
+
+The rules and the answers are the same as from outside, except the limit per address, which would count every scheduled message as one sender. Many home networks cannot reach their own public address, and the server has to work there too.
+
+## 1. Inbox relay
+
+It receives gift wraps for the people who chose it, shows each one to its recipient only, and tells their push server.
+
+### Who has an inbox
+
+A pubkey has an inbox here when the relay holds a kind 10050 it signed, with a `relay` tag that names this relay. That event is the whole registration: there is no account, no list to manage and nothing specific to iolite. A newer kind 10050 that no longer names the relay, a deletion or a request to vanish ends it. The wraps already there stay until they expire.
+
+### What it accepts
+
+| Kind | Condition |
+|---|---|
+| 10050 | names this relay, or replaces one that does |
+| 1059 | exactly one `p` tag, whose pubkey has an inbox here, and a `created_at` of less than 30 days ago and at most 15 minutes ahead |
+| 5 | signed by a pubkey that has an inbox here, or wraps that did not expire yet |
+| 30390 | signed by a pubkey that has an inbox here, names this relay, asks for kind 1059, then the checks of NIP-9a |
+| 62 | names this relay or all of them, as NIP-62 asks. One that has nothing to delete gets `OK` and is not kept |
+
+Everything else is refused with `blocked:` and a reason. The sender of a wrap does not authenticate, and the relay never asks them to: it would learn who writes to whom.
+
+| Refusal | When |
+|---|---|
+| `blocked: the recipient has no inbox here` | no kind 10050 of theirs names this relay |
+| `blocked: this relay only takes private messages` | another kind |
+| `invalid: too old, this relay keeps messages for 30 days` | the wrap would be purged at once |
+| `invalid: dated in the future` | the wrap would stay longer than the others |
+| `blocked: the recipient deleted everything up to that date` | a request to vanish is newer than the wrap |
+| `rate-limited: slow down` | the limits below. iolite and others try again later |
+
+### Who reads what
+
+| Kind | Served to |
+|---|---|
+| 10050 | everyone: senders look for it |
+| 1059 | its `p` tag, after NIP-42 |
+| 5, 30390, 62 | its author, after NIP-42. The callback of a 30390 is a secret |
+
+`LocalRelay` lets a rule narrow a filter, not sort the events it finds. So a filter has to keep apart the kinds the table serves to different readers. One that does not is closed with `restricted:` and the reason. A filter without kinds asks for the messages of the reader, and kinds the relay never has are ignored. Live subscriptions, counts and negentropy (NIP-77) follow the same rule.
+
+### Deletion
+
+The recipient of a wrap deletes it with a kind 5 that names the id of the kind 1059, as NIP-59 gives them the right to. Its sender never can, even with the throwaway key that signed it, and is not told that it happened. For the other kinds, the author deletes, as NIP-09 says.
+
+A request to vanish deletes all that its author signed and all the wraps addressed to them, up to its date. What is newer is accepted: someone who vanished can come back.
+
+The LMDB store of nostr-sdk 0.45 does neither. It refuses the deletion of a wrap by its recipient ([nostr#1442](https://github.com/nostrdevkit/nostr/issues/1442)), refuses for good all that a vanished pubkey signs, and takes again a wrap that a request to vanish deleted. So its own handling of NIP-09 and NIP-62 is turned off, and the server does both in front of the store. A wrap that was deleted does not come back: the server looks for a kind 5 of its recipient that names it, or a request to vanish after its date. The two get different answers:
+
+- After a kind 5, the sender gets `OK` with `duplicate:`, as for a wrap that is still there, and learns nothing.
+- After a request to vanish, the wrap is refused. It may be a new message, since a gift wrap is dated up to two days back, and its sender has to know that it did not arrive. So someone who vanishes and comes back misses some messages for two days, and those who wrote them are told.
+
+### Retention
+
+A kind 1059 and a kind 5 are deleted once their `created_at` is 30 days old: four weeks, plus the two days a gift wrap may be dated back. A NIP-40 `expiration` deletes an event earlier. A scheduled message is dated from the time it goes out, so it gets its four weeks too.
+
+The purge runs every hour. The other kinds stay until they are replaced, deleted or expired. So does a kind 5 with an `a` tag: without it, anyone who kept a list its author deleted could bring it back.
+
+### Push
+
+NIP-9a, with the rules and the figures of nostr-relay:
+
+- The relay sends a challenge to the callback before it accepts a subscription, with 5 seconds to answer.
+- It pushes a wrap only to a subscription of its recipient, so the identity signs the subscription, not a throwaway key.
+- `filter`, `ignore`, `include_event` and `ignore_self` are followed. With `ignore_self`, a wrap that comes over a connection authenticated as its recipient is not pushed.
+- A callback that answers `404` loses its subscription.
+- A request fails when it gets another status than `2xx`, or an answer after 5 seconds. After 3 failures in a row, the subscription is suspended for 1 minute, then twice as long each time, up to 1 hour. After a day of failures it is deleted.
+- A subscription has 4 requests waiting at most, and a host 100.
+- A callback to another server is an `https` address that resolves to public addresses, checked as the push server checks an endpoint, and redirects are not followed.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Size of an event | 96 KB. The largest NIP-44 ciphertext makes a wrap of 88 KB |
+| Events per address, or IPv6 /64 network | 10 per second, with bursts of 300: a message to a group is one wrap per member |
+| Push subscriptions per pubkey | 20, one per device |
+| Challenges in flight | 100, and 4 per address |
+| All events together | 32 GB, the size of the LMDB store |
+
+### Done when
+
+- A wrap from Amethyst to an iolite user is accepted, and one to a pubkey without an inbox is refused.
+- `MessageRelayChecks` of iolite gives the verdict `protects`.
+- A wrap disappears after 30 days, after a kind 5 of its recipient, and after a kind 62, and cannot be sent again after the last two.
+- A kind 5 signed by the key that signed the wrap leaves it in place.
+
+## 2. Push server
+
+It turns an event of a relay into an encrypted Web Push message for one app on one device, which covers UnifiedPush on Android and browsers. It exists: its [README](https://github.com/nogringo/nostr-push-server#readme) describes the API, what the device receives and what a relay is answered. What matters here:
+
+- **No database.** A callback is the push subscription itself, sealed with a key only the server has. A lost key makes every callback answer `404`, and each app subscribes again at its next launch.
+- **The callback comes by push, never in the answer to the subscription.** Only the app that reads the messages of an endpoint gets one, and an app that gets it knows that push works on this device.
+- **The event comes with the push when it fits**, up to about 1250 ASCII characters of text. Otherwise the device gets its id and its relay.
+- **Floods.** A device gets 20 messages at once, then one every 15 seconds. Beyond that it is told, once a minute at most, to read its relays.
+- **What waits is in memory.** A restart loses it, and iolite finds the messages on the relay when it opens.
+
+It serves the relays of others too: an identity that keeps another relay with NIP-9a gives it a callback from here.
+
+### Not in the first version
+
+- **APNs**, for iOS. Apple only delivers what the holder of the app's key sends, so this part will work for iolite alone.
+- **FCM**. A distributor that goes through Google gives a Web Push endpoint like the others.
+
+### Done when
+
+- ntfy and Sunup both get a callback, then a message, with iolite closed.
+- An app that was uninstalled ends with its subscription deleted from the relay, at a push or when it expires.
+- 1000 wraps in a minute wake the phone about 25 times, not 1000.
+
+## 3. Scheduler
+
+It holds the messages to send later and sends them, as scheduler-dvm does today: kinds 5905, 7000 and 5, each request encrypted to the key of the scheduler and readable by its author alone.
+
+What changes when it runs inside this server:
+
+- **It is unlisted by default.** It does not announce itself on public relays, nor listen to them for requests. iolite knows its address, and so does anyone its operator gives it to. `announce = true` does both.
+- **Its settings come from the configuration file**, with the defaults of scheduler-dvm. Its web admin is not part of the first version.
+- **It can still publish through a SOCKS proxy** such as Tor, so that other relays do not see where scheduled messages come from.
+
+The scheduler of today, `wss://scheduler.nmail.li`, keeps running until its last message has gone: a request is tied to the key and the address it was sent to, and can be up to a year away. New requests go to the new one once iolite names it.
+
+### Done when
+
+- A message scheduled through `wss://<host>/scheduler`, for a recipient whose inbox is on the same server, arrives at its time, on a server that cannot reach its own public address.
+- The messages scheduled before the change still go out.
+
+## 4. File server
+
+It keeps encrypted files for four weeks after their upload. It speaks Blossom: `PUT` and `HEAD /upload` (BUD-02, BUD-06), `GET` and `HEAD /<sha256>` with range requests (BUD-01), `DELETE /<sha256>` (BUD-02). `/mirror`, `/media`, `/list`, `/pin` and `/report` are off.
+
+### Two ways to read a file
+
+The upload decides who can read it.
+
+| | By link | For its recipients |
+|---|---|---|
+| Upload | a kind 24242 without a `p` tag | a kind 24242 with the pubkeys that may read it in `p` tags, as in [BUD: Inbox servers](https://openspecs.uid.ovh/spec/npub1kg4sdvz3l4fr99n2jdz2vdxe2mpacva87hkdetv76ywacsfq5leqquw5te/bud-inbox-servers) |
+| `GET` and `HEAD` | open to all | needs a `get` token of one of those pubkeys. Anyone else gets the `404` of a file that is not there |
+| `DELETE` | the key that uploaded | each pubkey removes the file for itself. It goes when nobody is left |
+| For | every app: they download a NIP-17 file from its address alone, without a token | a recipient whose app knows inbox servers |
+
+Both share one storage. A file uploaded in both ways is open to all.
+
+By link, whoever has the address already has the message, and the file is useless without the key the message carries. For its recipients, nobody else can fetch it, and the sender cannot tell whether it was read or deleted. The price: the server learns who the file is for.
+
+### What it accepts
+
+| Rule | Value |
+|---|---|
+| Type | `application/octet-stream` alone, which is what iolite already sends |
+| Size | 25 MB, the limit of iolite, plus the 16 bytes of the encryption tag |
+| Content | refused when it starts as a known format: an encrypted file looks like noise |
+| Authorization | a kind 24242 (BUD-11), from any key |
+| Quota per address, or IPv6 /64 network | 1 GB a day, then `429`, which iolite takes as "later" |
+| All files together | `max_storage` in the configuration, then `507`, which iolite takes as "later" too |
+
+The check of the content only looks at signatures of 3 bytes or more. With 2 bytes, such as those of BMP, one encrypted file in 65 536 would be refused by chance for each format. This stops the server from being an image host, not someone who encrypts first: the quota and the four weeks are what makes it useless to them.
+
+Files share their domain with the other services, so a file must never run as a page. Every one is served as `application/octet-stream`, with `nosniff`, as an attachment, and under a `sandbox` content security policy.
+
+### Retention
+
+28 days from the upload, whatever happens next. A download does not extend it.
+
+### Done when
+
+- iolite sends a file through it, and Amethyst opens it.
+- A file uploaded for its recipients is downloaded by each of them, and looks missing to anyone else, its sender's other keys included.
+- A PNG sent as `application/octet-stream` is refused.
+- A file downloaded every day is gone after 28 days.
+
+## What iolite changes
+
+### For the relay
+
+1. **Two lists for a new identity.** Today the same relays make its kind 10002 and its kind 10050. The inbox relay goes first in the kind 10050 and never in the kind 10002, since it takes no profile and no note.
+2. **The kind 10050 goes to the relays it names, and there first.** Today it goes to the write relays, and to those it names only when there are none. A sender whose app read the new list before the relay did would be refused for good.
+3. **Registration of an existing list.** At launch, iolite sends the kind 10050 it read to the relays it names that do not have it. Someone who added the relay from another app has an inbox once iolite has run.
+4. **The check of a relay.** `MessageRelayChecks` writes to a throwaway recipient, whom this relay refuses, and would tell the user that the relay takes no message. When a relay refuses, the throwaway recipient first publishes a kind 10050 that names it, with an `expiration` of one hour, then the check goes on.
+5. **An existing identity is offered the relay**, next to those it has. It costs one signature, and nothing changes without the user.
+
+### For push
+
+For each identity, iolite registers one UnifiedPush instance under a random name, so that two identities of a phone have nothing in common for the push server. Once it has the callback, the identity signs:
+
+```json
+{
+  "kind": 30390,
+  "tags": [
+    ["d", "<random, one per device and identity>"],
+    ["relay", "wss://<host>"],
+    ["filter", "{\"kinds\":[1059],\"#p\":[\"<identity>\"]}"],
+    ["include_event"],
+    ["ignore_self"],
+    ["callback", "https://<host>/push/n/<token>"],
+    ["expiration", "<in 90 days>"]
+  ],
+  "content": ""
+}
+```
+
+- One signature per device, then one every 60 days when iolite is open, and one when the distributor changes the endpoint. A phone that was lost stops receiving at the expiration.
+- At launch, at most once a day, iolite checks that the callback still answers a challenge and that the relay still has the subscription.
+- Turning notifications off, logging out and deleting the account unregister the UnifiedPush instance. The relay learns it at the next push, so it costs no signature.
+- An event that comes by push takes the same path as one from a relay: it is opened once and stored.
+- A user whose message relays do not support NIP-9a can use a bridge such as [npb](https://github.com/coracle-social/npb), with the same push server. Not in the first version.
+
+### For the scheduler
+
+The default scheduler becomes the one of this server: its address and its key. Messages already scheduled stay where they are, and iolite keeps reading both until the last one has gone.
+
+### For files
+
+1. **The device keeps the files.** An opened file is stored, as the messages are, and leaves with its message. This comes before the file server: today iolite downloads it again after a restart.
+2. **One key per file.** On this server, each upload is signed by a key made for it, kept under the data keys with the copy of the message, to delete the file from any device. A data key would be seen from the same address as the identity on the relay. The servers the user lists themselves (kind 10063) still get the data key, which they may have allowed.
+3. **Where a file goes.** In this order:
+    1. In a conversation between two people, when the recipient has a kind 11708: to the servers it lists, for the recipient and the key made for the file. With that key, the other devices of the sender can read the file too.
+    2. Otherwise by link: to the servers of the user's kind 10063 when there are some, or else to this one, and to the public ones of today when it does not answer.
+4. **A file for a group goes by link.** The token of the upload would list the members of the group to the server. Between two people it names one recipient, as the gift wrap does on the relay.
+5. **A new identity lists this server in its kind 11708**, next to its kind 10050. An existing one is offered it.
+6. **Reading a file sent to the user's inbox server** needs a token signed by the identity. One token without an `x` tag serves every file of a server for a day, and iolite asks for it when the user opens a file, not before. This adds an entry to the list of what the identity signs in [data-keys.md](data-keys.md#who-signs-what).
+7. **Scheduled files go to the public servers of today.** They may leave up to a year later, and this one would have deleted them.
+8. **The profile picture stays where it is**, on servers that keep it.
+
+### For the history
+
+Today a new device reads the messages others sent from the message relays. With four weeks of retention, it would miss the older ones. Two steps:
+
+1. The second relay of the kind 10050 stays, `wss://nostr.oxtr.dev`, which still gives the messages of a year ago. It shows to anyone who receives messages and when, as it does today.
+2. iolite copies each message it opens under the data keys (open point 4 of [data-keys.md](data-keys.md#open-points)). It costs the identity nothing: the copy is signed by the data key, and the inbox empties by itself. The second relay is then no longer needed, and the metadata is no longer public.
+
+Files older than four weeks are not on a new device. That is the price of the retention, and iolite says it in place of the file.
+
+## What the server learns
+
+| | Sees | Does not see |
+|---|---|---|
+| Inbox relay | who receives messages, when, their size, the address of the recipient when they read and of whoever sends | who writes, what is said |
+| Push server | the endpoint of a device, the wraps it carries and so the identity they are for, the address of the app when it subscribes | who writes, what is said |
+| Scheduler | who a scheduled message is for and when it goes out, the address it was sent from | who writes it, what is said |
+| File server | the size of a file, the addresses that upload and download it, and its recipient when it was sent to their inbox | what it is, who sent it |
+| Push service and distributor | when the device gets a push, and its size | the identity, any event |
+
+One program holds all of this, so its operator could match addresses and times: tie an identity to the files it sends, and the sender of a message to its recipient when both use the server. Principles 5 and 6 keep this out of the events and out of the logs. They are a promise of the operator, not a protection. Someone who does not want to rely on it changes the addresses in iolite, or hosts the server: that is what principle 4 is for.
+
+Running the server alone has a price too: what comes from its address is then its owner's. Scheduled messages are the ones to hide, through Tor.
+
+## Running it
+
+### Configuration
+
+One `config.toml`, whose values `IOLITE_SERVER_*` variables override. Only the first two have no default.
+
+```toml
+domain = "iolite.example.com"
+# Push services write there when something is wrong.
+contact = "mailto:you@example.com"
+
+data_dir = "./data"
+listen = "127.0.0.1:8080"
+# Set when a reverse proxy in front of the server adds X-Forwarded-For.
+trust_proxy_headers = false
+# Turn it off to try the server on your own machine, without a certificate.
+https = true
+
+[relay]
+enabled = true
+retention_days = 30
+
+[push]
+enabled = true
+# Also takes push services in http and on private addresses.
+allow_private_endpoints = false
+
+[scheduler]
+enabled = true
+announce = false
+# publish_proxy = "socks5://tor:9050"
+
+[files]
+enabled = true
+max_storage = "50 GB"
+```
+
+The limits of this document have their keys too, with these values as defaults. The image puts its data in `/data` and listens on every address.
+
+### Data
+
+```
+/data
+  keys.toml      key of the scheduler, sealing keys and VAPID key of the push server
+  relay/         events, in LMDB
+  files/         the files, and an SQLite database with their dates and their readers
+  scheduler/     state and requests
+```
+
+The first start makes `keys.toml`, with mode 600, and says so in the log with the address of each service. When the data folder holds something and the keys are missing, the server stops instead of making new ones: they would cut every callback and every scheduled message.
+
+`iolite-server backup` writes what is worth keeping to its standard output, while the server runs: the keys, the kinds 10050, 30390 and 62, and the data of the scheduler once it is there. Not the messages nor the files: a backup would keep them past the four weeks. `iolite-server restore` reads it into an empty data folder. A single stream spares the owners and the modes of files, which get in the way between a container that is not root and its host.
+
+### Deployment
+
+The repository publishes an image to `ghcr.io/nogringo/iolite-server`, for amd64 and arm64, and a Docker Compose file that runs it behind Caddy, which handles TLS. Access logs are off, and Caddy overwrites the header that carries the address of the client. Installing it takes a domain that points to the machine, two values to set, and `docker compose up -d`.
+
+`GET /healthz` answers `200` when every service that is turned on works. `GET /metrics` gives counts for the whole server to a client that sends the bearer token of the configuration, never anything about a pubkey.
+
+A web admin comes last: what the server stores, the push services that fail, the jobs of the scheduler, and the pubkeys or addresses to block.
+
+## Order
+
+1. The repository, with the inbox relay and the push server: enough to try notifications on a phone.
+2. In iolite: the relay changes, then push on Android.
+3. The scheduler, then iolite moves to it.
+4. Files kept on the device, then the file server by link.
+5. Files for their recipients, with the kind 11708.
+6. Copies of the received messages under the data keys, then the end of the second relay.
+7. The web admin.
+
+Each step is useful without the next.
+
+## Open points
+
+1. **The domain.** One name for everything, under `nmail.li` as the scheduler, or a domain of iolite. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them.
+2. **The limits.** The figures of this document are first guesses, to set again with real use.
+3. **The size of the inbox relay.** Anyone can write to anyone who has an inbox, and one address can send about 75 GB a day within its limits. The store stops at 32 GB, and once it is full LMDB may not even have the room to delete. It needs a limit in bytes per address and per recipient, under that of the store.
+4. **Scheduled files.** With the scheduler and the files in one place, a file could be kept until four weeks after its message goes out. The server would have to learn which file goes with which request.
+5. **A device that was off for long.** A push service drops what it kept, 12 hours on ntfy, and iolite then shows nothing until it is opened. A check every few hours by Android's WorkManager would cover it.
+6. **Where no distributor is installed.** The permanent connection, as Peridot does, is the candidate. It asks nothing of this server.
+7. **NIP-9a is a draft** ([nips#2194](https://github.com/nostr-protocol/nips/pull/2194)), and so are inbox servers. Their kinds and their tags may change.
