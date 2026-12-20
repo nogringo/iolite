@@ -576,6 +576,7 @@ class _MessageRelaysState extends State<_MessageRelays> {
         title: l10n.messageRelays,
         helper: l10n.messageRelaysHelper,
         initial: relays,
+        recommended: const [if (inboxRelay != '') inboxRelay],
         check: (relay) async =>
             messageRelayNote(l10n, await widget.checks.check(relay)),
         onSave: _chat.publishDmRelays,

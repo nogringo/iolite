@@ -66,6 +66,9 @@ typedef _Wrapped = ({
   List<Nip01Event> copies,
 });
 
+/// The message a gift wrap holds, and whether this device just got it.
+typedef ReceivedMessage = ({ChatMessage message, bool isNew});
+
 /// NIP-17 messages of one identity, with everything the user writes for
 /// themselves kept under the data keys of the `dm` scope.
 class ChatService extends ChangeNotifier {
@@ -173,7 +176,15 @@ class ChatService extends ChangeNotifier {
 
   /// The relays that gave the identity the messages they have.
   final _serving = <RelayUrl>{};
-  var _dmRelaysAt = 0;
+
+  /// The kind 10050 [_identityRelays] comes from.
+  Nip01Event? _messageRelayList;
+  int get _dmRelaysAt => _messageRelayList?.createdAt ?? 0;
+
+  /// The last one its relays were asked for, see [_register].
+  String? _registered;
+  Future<void> _announcing = Future.value();
+  final _closeAsked = Completer<void>();
   Timer? _lookupTimer;
   var _lookupFailures = 0;
   var _lookingUp = false;
@@ -213,6 +224,9 @@ class ChatService extends ChangeNotifier {
   /// The messages and reactions taken back, each as [deletionOf] names it.
   final _deleted = <String>{};
   final _knownEvents = <String>{};
+
+  /// Those being opened.
+  final _receiving = <String, Future<void>>{};
 
   /// The rumor each opened gift wrap holds, by their ids.
   final _rumorIn = <String, String>{};
@@ -563,11 +577,28 @@ class ChatService extends ChangeNotifier {
     scheduled.start();
     unawaited(_fillDataRelays());
     if (_identityRelays.isNotEmpty) _subscribe();
+    unawaited(_register());
     _changed();
     unawaited(_openLeftovers());
     unawaited(_sendWaitingFiles());
     await _lookUp();
   }
+
+  /// Opens the store alone, for the time of a push: no relay is asked.
+  Future<void> openQuietly() => _opening = _openStore();
+
+  /// Opens [wrap], which a push brought. Null when it holds no message, or was
+  /// not opened, see [isUnopened].
+  Future<ReceivedMessage?> receive(Nip01Event wrap) async {
+    final isNew = !_knownEvents.contains(wrap.id);
+    await _receive(wrap);
+    final message = _messages[_rumorIn[wrap.id]];
+    return message == null ? null : (message: message, isNew: isNew);
+  }
+
+  /// Whether the signer did not open the gift wrap [id], which waits for the
+  /// next launch.
+  bool isUnopened(String id) => _unopened.contains(id);
 
   /// Takes out of the store what the chat keeps there.
   Future<void> _openStore() async {
@@ -791,7 +822,7 @@ class ChatService extends ChangeNotifier {
   /// Where the identity receives its messages, as [event] says it.
   void _useMessageRelays(Nip01Event event) {
     _identityRelays = dmRelaysOf(event);
-    _dmRelaysAt = event.createdAt;
+    _messageRelayList = event;
     hasDmRelays = _identityRelays.isNotEmpty;
   }
 
@@ -819,6 +850,9 @@ class ChatService extends ChangeNotifier {
         _useMessageRelays(event);
         await _writing(store.putMessageRelays(event));
         if (_closing) return;
+      case EventFound(:final event) when event.createdAt < _dmRelaysAt:
+        // the app closed before the last list went further than its relays
+        unawaited(_announce(_messageRelayList!));
       case EventFound():
         break;
       case EventNotFound():
@@ -830,6 +864,7 @@ class ChatService extends ChangeNotifier {
     if (_histories.isEmpty || !listEquals(before, _identityRelays)) {
       _subscribe();
     }
+    unawaited(_register());
     _changed();
     unawaited(_followsFound?.cancel());
     _followsFound = followsFetcher?.watch(me).listen(_keepFollows);
@@ -872,17 +907,76 @@ class ChatService extends ChangeNotifier {
         createdAt: max(now, _dmRelaysAt + 1),
       ),
     );
-    _dmRelaysAt = event.createdAt;
     await store.putMessageRelays(event);
     await dmRelaysFetcher.cache?.save(event);
-    await queue.publish(
-      event,
-      relaySet: UrlSet.fallback([UrlSet.outbox(me), UrlSet.explicit(urls)]),
-      account: me,
-    );
     _useMessageRelays(event);
+    _registered = event.id;
+    await _announce(event);
     _subscribe();
     _changed();
+  }
+
+  /// Sends [list], a kind 10050, to the relays it names, then where senders
+  /// look for it. In the other order, a sender could read it first, and have
+  /// their message refused by a relay that does not know of it yet.
+  Future<void> _announce(Nip01Event list) async {
+    final named = UrlSet.explicit(dmRelaysOf(list));
+    await queue.publish(list, relaySet: named, account: me);
+    _announcing = _announceFurther(list, named);
+  }
+
+  Future<void> _announceFurther(Nip01Event list, UrlSet named) async {
+    await Future.any([
+      queue
+          .watch(list.id, account: me)
+          .firstWhere(
+            (entry) => entry?.status != QueuedPublishStatus.pending,
+            orElse: () => null,
+          ),
+      Future<void>.delayed(const Duration(seconds: 5)),
+      _closeAsked.future,
+    ]);
+    await queue.publish(
+      list,
+      relaySet: UrlSet.union([named, UrlSet.outbox(me)]),
+      account: me,
+    );
+  }
+
+  /// Gives the kind 10050 to the relays it names that do not have it: one may
+  /// take messages only for who has a list there (docs/services.md).
+  Future<void> _register() async {
+    final list = _messageRelayList;
+    if (list == null || list.id == _registered) return;
+    _registered = list.id;
+    await Future.wait([
+      for (final relay in dmRelaysOf(list))
+        _lacks(relay, list).then((lacks) async {
+          if (!lacks || _closing) return;
+          await queue.republish(list.id, relay: relay, account: me) ??
+              await queue.publish(
+                list,
+                relaySet: UrlSet.explicit([relay]),
+                account: me,
+              );
+        }),
+    ]);
+  }
+
+  Future<bool> _lacks(RelayUrl relay, Nip01Event list) async {
+    final req = reqs.req(
+      relays: {
+        relay: [
+          Filter(kinds: [list.kind], authors: [me], limit: 1),
+        ],
+      },
+      auth: AuthPolicy.allow(identity),
+      timeout: const Duration(seconds: 10),
+    );
+    await for (final received in req.events) {
+      if (received.event.createdAt >= list.createdAt) return false;
+    }
+    return (await req.done)[relay]?.status == RelayRequestStatus.eose;
   }
 
   /// Keeps the data on [relays] from now on, and copies there what this
@@ -1030,7 +1124,12 @@ class ChatService extends ChangeNotifier {
 
   /// Opens [event], unless it was already. One its signer does not open is
   /// kept for the next launch, since its relay is not asked for it again.
-  Future<void> _receive(Nip01Event event) async {
+  Future<void> _receive(Nip01Event event) =>
+      _receiving[event.id] ??= _take(event).whenComplete(() {
+        _receiving.remove(event.id);
+      });
+
+  Future<void> _take(Nip01Event event) async {
     if (_disposed) return;
     if (!_knownEvents.add(event.id)) return _linkKnown(event);
     String? rumorId;
@@ -2832,7 +2931,9 @@ class ChatService extends ChangeNotifier {
   /// Sends what still waits for its timer, then stops listening.
   Future<void> close() async {
     _closing = true;
+    if (!_closeAsked.isCompleted) _closeAsked.complete();
     await _opening.catchError((_) {});
+    await _announcing;
     _stateTimer?.cancel();
     _deletionTimer?.cancel();
     _expiryTimer?.cancel();

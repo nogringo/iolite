@@ -39,6 +39,8 @@ abstract final class Tables {
   static const privateRelays = 'private_relays';
   static const decryptions = 'decryptions';
   static const publishQueue = 'publish_queue';
+  static const push = 'push';
+  static const names = 'names';
 
   static const all = [
     messages,
@@ -61,6 +63,8 @@ abstract final class Tables {
     privateRelays,
     decryptions,
     publishQueue,
+    push,
+    names,
   ];
 }
 

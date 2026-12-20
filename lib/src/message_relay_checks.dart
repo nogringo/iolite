@@ -89,7 +89,12 @@ class MessageRelayChecks {
     final outsider = signerFactory.createWithNewKeyPair();
     try {
       final message = await _messageTo(recipient.publicKey);
-      final refusal = await _send(message, relay);
+      var refusal = await _send(message, relay);
+      // it may take messages only for who chose it
+      if (refusal?.verdict == MessageRelayVerdict.refuses &&
+          await _choose(relay, recipient)) {
+        refusal = await _send(message, relay);
+      }
       if (refusal == null) {
         final unread = await _readBack(message, relay, recipient);
         if (unread != null &&
@@ -118,6 +123,37 @@ class MessageRelayChecks {
     }
   }
 
+  /// Has [recipient] say that it receives its messages on [relay], and nowhere
+  /// else than there. Whether [relay] took it.
+  Future<bool> _choose(RelayUrl relay, NostrSigner recipient) async {
+    final list = await recipient.sign(
+      Nip01Event(
+        pubkey: recipient.publicKey,
+        kind: 10050,
+        tags: [
+          ['relay', relay],
+          _soonGone(),
+        ],
+        content: '',
+      ),
+    );
+    final outcomes = await publishes
+        .publish(
+          list,
+          relays: [relay],
+          auth: AuthPolicy.allow(recipient),
+          timeout: timeout,
+        )
+        .done;
+    return outcomes[relay]?.status == RelayPublishStatus.accepted;
+  }
+
+  /// NIP-40: an hour is enough for a check.
+  static List<String> _soonGone() => [
+    'expiration',
+    '${DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600}',
+  ];
+
   /// A gift wrap with no message in it, which whoever opens it drops.
   Future<Nip01Event> _messageTo(String recipient) async {
     final sender = signerFactory.createWithNewKeyPair();
@@ -129,7 +165,7 @@ class MessageRelayChecks {
           kind: GiftWrap.kGiftWrapEventKind,
           tags: [
             ['p', recipient],
-            ['expiration', '${now + const Duration(hours: 1).inSeconds}'],
+            _soonGone(),
           ],
           content: await sender.encryptNip44(
             plaintext: '{}',

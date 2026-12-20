@@ -165,6 +165,54 @@ void main() {
     expect(await verdict(), MessageRelayVerdict.protects);
   });
 
+  group('a relay for those who chose it', () {
+    /// As iolite-server does: a message needs a recipient whose kind 10050
+    /// names the relay.
+    void takesForWhoChose() {
+      guard(asksForItsOwn);
+      final readsAreGuarded = relay.onMessage!;
+      relay.onMessage = (client, message) {
+        if (message.first == 'EVENT') {
+          final event = Nip01Event.fromJson(message[1] as Map);
+          final isTaken =
+              event.kind == 10050 ||
+              relay.events.any(
+                (held) =>
+                    held.kind == 10050 &&
+                    held.pubkey == event.getFirstTag('p') &&
+                    held.getFirstTag('relay') == relay.url,
+              );
+          if (isTaken) return false;
+          client.send(['OK', event.id, false, 'blocked: no inbox here']);
+          return true;
+        }
+        return readsAreGuarded(client, message);
+      };
+    }
+
+    test('protects the messages, and the identity is left alone', () async {
+      takesForWhoChose();
+      expect(await verdict(), MessageRelayVerdict.protects);
+      expect(sentToIdentity, isEmpty);
+
+      final list = relay.events.singleWhere((event) => event.kind == 10050);
+      expect(list.pubkey, isNot(identity));
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      expect(
+        int.parse(list.getFirstTag('expiration')!),
+        inInclusiveRange(now, now + 3600),
+      );
+    });
+
+    test('is found out when it shows them', () async {
+      takesForWhoChose();
+      final guarded = relay.onMessage!;
+      relay.onMessage = (client, message) =>
+          message.first == 'EVENT' && guarded(client, message);
+      expect(await verdict(), MessageRelayVerdict.exposes);
+    });
+  });
+
   group('a relay for its members', () {
     test('that takes the messages of the identity protects them', () async {
       guard(asksForItsOwn);

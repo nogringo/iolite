@@ -49,6 +49,15 @@
             </intent-filter>
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
+        <!-- Takes the place of the one of the UnifiedPush plugin, see PushService.kt. -->
+        <service
+            android:name="org.unifiedpush.flutter.connector.UnifiedPushService"
+            tools:node="remove"/>
+        <service android:name=".PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT"/>
+            </intent-filter>
+        </service>
         <!-- image_picker, which nothing here calls, has Google Play services
              install a photo picker through this. -->
         <service

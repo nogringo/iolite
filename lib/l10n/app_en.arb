@@ -830,6 +830,52 @@
     }
   },
   "deleteRequests": "Delete all",
+  "notifications": "Notifications",
+  "newMessage": "New message",
+  "@newMessage": {
+    "description": "Title of a notification that cannot say who wrote or what"
+  },
+  "notificationsOffer": "iolite can tell you about new messages while it is closed.",
+  "notificationsBroken": "This device is no longer told about new messages.",
+  "turnOn": "Turn on",
+  "turnOff": "Turn off",
+  "notificationsOff": "iolite can tell you about new messages while it is closed. An app you choose receives the notifications for it.",
+  "notificationsPrivacy": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. The app that receives the notifications only knows when one comes.",
+  "@notificationsPrivacy": {
+    "placeholders": {
+      "server": { "type": "String" }
+    }
+  },
+  "notificationsOn": "This device is told about new messages, even while iolite is closed.",
+  "notificationsTurningOn": "Turning the notifications on",
+  "openSettings": "Open the settings",
+  "pushNotAllowed": "Android doesn't let iolite show notifications. Allow them in its settings, then try again.",
+  "pushNoDistributor": "iolite needs another app to receive its notifications, such as ntfy or Sunup. Install one and open it, then try again.",
+  "seeDistributors": "See the apps",
+  "pushDistributorFailed": "The app that receives the notifications didn't answer. Open it, then try again.",
+  "pushServerFailed": "The push server can't be used: {detail}",
+  "@pushServerFailed": {
+    "description": "The detail is in English",
+    "placeholders": {
+      "detail": { "type": "String" }
+    }
+  },
+  "pushNothingCame": "Nothing came through yet. Open the app that receives the notifications, and do what it asks to run in the background. Then come back here.",
+  "pushNoRelay": "None of your message relays can tell a device about new messages.",
+  "pushNoRelayButOne": "None of your message relays can tell a device about new messages. {relay} can: people would also write to you there.",
+  "@pushNoRelayButOne": {
+    "placeholders": {
+      "relay": { "type": "String" }
+    }
+  },
+  "pushRelaysSilent": "Your message relays didn't answer. Try again later.",
+  "pushRelaysRefused": "Your message relays refused: {detail}",
+  "@pushRelaysRefused": {
+    "description": "The detail comes from the relays, in English",
+    "placeholders": {
+      "detail": { "type": "String" }
+    }
+  },
   "deleteRequestsTitle": "{count, plural, =1{Delete this request?} other{Delete these {count} requests?}}",
   "@deleteRequestsTitle": {
     "placeholders": {

@@ -50,6 +50,10 @@ class SavedIdentities {
     await _save(_hold(entry));
   }
 
+  /// The signer of [pubkey], for the caller to end. Null for an identity this
+  /// device does not keep.
+  NostrSigner? signerOf(String pubkey) => codec.decode(_entries[pubkey]);
+
   /// The signer of [pubkey], which becomes the logged identity. Null for an
   /// identity this device does not keep.
   Future<NostrSigner?> select(String pubkey) async {

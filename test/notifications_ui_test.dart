@@ -1,0 +1,256 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/links.dart';
+import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/push/message_notifications.dart';
+import 'package:iolite/src/push/push_device.dart';
+import 'package:iolite/src/push/push_subscriptions.dart';
+import 'package:iolite/src/services.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
+import 'package:iolite/src/ui/chat_view.dart';
+import 'package:iolite/src/ui/home_screen.dart';
+import 'package:iolite/src/ui/l10n.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_push.dart';
+import 'local_chat.dart';
+import 'local_only.dart';
+
+class _Services implements Services {
+  @override
+  final profiles = Profiles(NoProfile());
+
+  @override
+  List<String> get identities => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  late MockRelay relay;
+  late ChatService chat;
+  late Future<void> Function() closeChat;
+  late FakeDevice device;
+  late PushSubscriptions push;
+  late bool isCalling;
+  final toOpen = ValueNotifier<NotificationTarget?>(null);
+
+  Future<void> until(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 200 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(done(), isTrue);
+  }
+
+  Future<void> show(WidgetTester tester, {bool withMessages = true}) async {
+    tester.view.physicalSize = const Size(500, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = LocalOnly();
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.runAsync(relay.start);
+    (chat, closeChat) = (await tester.runAsync(() => openChat(relay)))!;
+    await tester.runAsync(() async {
+      unawaited(chat.start());
+      await chat.opened;
+      await chat.publishDmRelays([relay.url]);
+      if (withMessages) await chat.send({chat.me}, 'a note');
+    });
+    push = PushSubscriptions(
+      store: SqliteLocalStore.inMemory(),
+      device: device,
+      server: FakePushServer(device).server,
+      relayManager: chat.relayManager,
+      reqs: chat.reqs,
+      publishes: chat.publishes,
+      dmRelays: DmRelaysFetcher(
+        reqs: chat.reqs,
+        relays: [relay.url],
+        cache: chat.dmRelaysFetcher.cache,
+      ),
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'supported_nips': [if (isCalling) '9a'],
+          }),
+          200,
+        ),
+      ),
+      signerNow: (_) => null,
+      onPush: (_, _) {},
+      patience: const Duration(milliseconds: 500),
+    );
+    await tester.runAsync(push.open);
+    final session = Session(_Services(), chat.identity)..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(
+          session: session,
+          links: NostrLinks(),
+          push: push,
+          toOpen: toOpen,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(closeChat().whenComplete(() => closed = true));
+    await until(tester, () => closed);
+    await tester.runAsync(relay.stop);
+    await tester.pump(const Duration(seconds: 20));
+  }
+
+  setUp(() {
+    relay = MockRelay();
+    device = FakeDevice();
+    isCalling = true;
+    toOpen.value = null;
+  });
+
+  final offer = find.textContaining('iolite can tell you');
+  final turnOn = find.text('Turn on');
+
+  testWidgets('one tap on the offer turns the notifications on', (
+    tester,
+  ) async {
+    await show(tester);
+    expect(offer, findsOneWidget);
+    await tester.tap(turnOn);
+    await until(tester, () => push.isOn(chat.me));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('is told about new messages'), findsOneWidget);
+    expect(relay.matchingEvents(Filter(kinds: [30390])), hasLength(1));
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(offer, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('nothing is offered before there is a message', (tester) async {
+    await show(tester, withMessages: false);
+    expect(offer, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('an offer dismissed does not come back', (tester) async {
+    await show(tester);
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(offer, findsNothing);
+    expect(push.isDeclined(chat.me), isTrue);
+    await close(tester);
+  });
+
+  testWidgets('the menu turns them on, then off for good', (tester) async {
+    await show(tester);
+    Future<void> openDialog() async {
+      await tester.tap(find.byTooltip('Account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Notifications'));
+      await tester.pumpAndSettle();
+    }
+
+    await openDialog();
+    expect(find.textContaining('iolite.example'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Turn on'));
+    await until(tester, () => push.isOn(chat.me));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Turn off'));
+    await until(tester, () => push.isDeclined(chat.me));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Turn on'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(offer, findsNothing);
+    expect(device.instances, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('it says what is missing, and tries again', (tester) async {
+    device.installed = null;
+    await show(tester);
+    await tester.tap(turnOn);
+    await until(tester, () => find.text('See the apps').evaluate().isNotEmpty);
+    expect(find.textContaining('such as ntfy'), findsOneWidget);
+
+    device.installed = 'ntfy';
+    await tester.tap(find.text('Try again'));
+    await until(tester, () => push.isOn(chat.me));
+    await close(tester);
+  });
+
+  testWidgets('message relays that cannot are said so', (tester) async {
+    isCalling = false;
+    await show(tester);
+    await tester.tap(turnOn);
+    await until(
+      tester,
+      () => find.textContaining('None of your message').evaluate().isNotEmpty,
+    );
+    expect(find.text('Try again'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('notifications that stopped are said so', (tester) async {
+    await show(tester);
+    await tester.runAsync(() => push.turnOn(chat.identity));
+    await tester.pump(const Duration(milliseconds: 200));
+    final stopped = find.textContaining('no longer told');
+    expect(stopped, findsNothing);
+
+    final instance = device.instances.keys.single;
+    device.say(
+      EndpointGiven(instance, FakeDevice.endpointOf(instance, '~changed')),
+    );
+    await until(tester, () => stopped.evaluate().isNotEmpty);
+    await tester.tap(find.text('Try again'));
+    await until(tester, () => push.isOn(chat.me));
+    await tester.pumpAndSettle();
+    expect(stopped, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a tapped notification opens its conversation', (tester) async {
+    await show(tester);
+    toOpen.value = (
+      pubkey: chat.me,
+      conversationId: conversationIdOf([chat.me]),
+    );
+    await until(tester, () => find.byType(ChatView).evaluate().isNotEmpty);
+    expect(toOpen.value, isNull);
+    await close(tester);
+  });
+
+  testWidgets('a tap waits for the identity it is for', (tester) async {
+    await show(tester);
+    final other = const Bip340SignerFactory().createWithNewKeyPair().publicKey;
+    toOpen.value = (pubkey: other, conversationId: conversationIdOf([other]));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatView), findsNothing);
+    expect(toOpen.value, isNotNull);
+    await close(tester);
+  });
+}

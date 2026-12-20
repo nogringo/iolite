@@ -16,6 +16,7 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Incoming messages (kind 1059 p-tagged to the identity) | identity | The sender chose that key |
 | DM relay list (kind 10050) | identity | Senders read it |
 | Deletion of a gift wrap the identity received (kind 5) | identity | NIP-59 gives it to the one the wrap is for |
+| Request to the message relays to wake a device (kind 30390) | identity | They give the messages of the identity to nobody else |
 | Data key list | identity | Only the identity may announce or rotate data keys |
 | Private relay list (kind 10013) | identity | It is the list of the identity, shared with its other apps |
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
@@ -31,7 +32,7 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for six things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, private relays, DM relays), signing a report, and rewriting its profile.
+The identity is asked for seven things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, private relays, DM relays), signing a report, rewriting its profile, and having its message relays wake a device.
 
 ## The data key list
 

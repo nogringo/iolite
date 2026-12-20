@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The two keys of the launcher icon. Android keeps the shape only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="42"
+    android:viewportHeight="42">
+    <group
+        android:translateX="21"
+        android:translateY="21">
+        <group
+            android:rotation="45"
+            android:translateX="-11.5">
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M-4.2,-7h8.4a2.8,2.8 0 0 1 2.8,2.8v8.4a2.8,2.8 0 0 1 -2.8,2.8h-8.4a2.8,2.8 0 0 1 -2.8,-2.8v-8.4a2.8,2.8 0 0 1 2.8,-2.8z" />
+        </group>
+        <group
+            android:rotation="45"
+            android:translateX="11.5">
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M-4.2,-7h8.4a2.8,2.8 0 0 1 2.8,2.8v8.4a2.8,2.8 0 0 1 -2.8,2.8h-8.4a2.8,2.8 0 0 1 -2.8,-2.8v-8.4a2.8,2.8 0 0 1 2.8,-2.8z" />
+        </group>
+    </group>
+</vector>

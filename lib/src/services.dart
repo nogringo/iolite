@@ -9,9 +9,15 @@ import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/widgets.dart'
+    show
+        AppLifecycleListener,
+        AppLifecycleState,
+        WidgetsBinding,
+        basicLocaleListResolution;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../l10n/app_localizations.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'config.dart';
@@ -26,6 +32,11 @@ import 'platform.dart';
 import 'private_relays.dart';
 import 'profile_editor.dart';
 import 'profiles.dart';
+import 'push/message_notifications.dart';
+import 'push/push_delivery.dart';
+import 'push/push_device.dart';
+import 'push/push_server.dart';
+import 'push/push_subscriptions.dart';
 import 'relay_list_editor.dart';
 import 'self_list.dart';
 import 'signers/saved_identities.dart';
@@ -67,7 +78,17 @@ class Services {
   /// The session of the logged identity, null when logged out.
   final session = ValueNotifier<Session?>(null);
 
+  /// What wakes this device for new messages, null where iolite cannot.
+  PushSubscriptions? push;
+  MessageNotifications? _notifications;
+  Future<void>? _pushCheck;
+
+  /// The conversation the user asked for by a notification, until a screen
+  /// opens it.
+  final toOpen = ValueNotifier<NotificationTarget?>(null);
+
   late final _saved = SavedIdentities(storage: secureStorage, codec: codec);
+  NostrSigner? _restored;
   Future<void> _sessionChange = Future.value();
 
   /// The identities this device keeps, in the order they were added.
@@ -151,7 +172,7 @@ class Services {
         blossomServers: blossomServers,
       ),
       authPolicyOf: (event, _) => services._authPolicyOf(event),
-    )..start();
+    );
 
     services = Services._(
       relayManager: relayManager,
@@ -184,10 +205,156 @@ class Services {
       language: language,
       lists: cache,
     );
-    await services._restore();
-    AppLifecycleListener(onResume: services.wake);
-    services.links.listen();
+    services._restored = await services._saved.restore();
+    if (pushServer != '' && UnifiedPushDevice.isSupported) {
+      await services._openPush(verifier);
+    }
     return services;
+  }
+
+  /// Opens what a push needs: it may have started the app, without a screen.
+  Future<void> _openPush(EventVerifier verifier) async {
+    final notifications = _notifications = MessageNotifications(
+      profiles: profiles,
+      l10n: () => lookupAppLocalizations(
+        language.value ??
+            basicLocaleListResolution(
+              WidgetsBinding.instance.platformDispatcher.locales,
+              AppLocalizations.supportedLocales,
+            ),
+      ),
+      hasSeveralIdentities: () => identities.length > 1,
+      onOpened: _openTarget,
+    );
+    await notifications.open();
+    final delivery = PushDelivery(
+      withChat: withChat,
+      notifications: notifications,
+      verifier: verifier,
+      reqs: reqs,
+      isShown: (pubkey) => _isInFront && session.value?.pubkey == pubkey,
+    );
+    push = PushSubscriptions(
+      store: await openLocalStore('iolite_push'),
+      device: UnifiedPushDevice(),
+      server: PushServer(pushServer),
+      relayManager: relayManager,
+      reqs: reqs,
+      publishes: publishes,
+      dmRelays: dmRelays,
+      signerNow: _signerNow,
+      onPush: delivery.receive,
+    );
+    await push!.open();
+  }
+
+  static bool get _isInFront =>
+      switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        _ => false,
+      };
+
+  /// The signer of [pubkey], unless it would ask a user who is not there.
+  NostrSigner? _signerNow(String pubkey) {
+    final current = session.value;
+    if (_isInFront && current?.pubkey == pubkey) return current!.account;
+    final signer = _saved.signerOf(pubkey);
+    return SignerCodec.privateKeyOf(signer) == null ? null : signer;
+  }
+
+  Future<void> _openTarget(NotificationTarget target) async {
+    await switchTo(target.pubkey);
+    if (session.value?.pubkey == target.pubkey) toOpen.value = target;
+  }
+
+  /// Opens the session of the last launch. The app has a screen.
+  void show() {
+    queue.start();
+    final signer = _restored;
+    _restored = null;
+    if (signer != null && session.value == null) unawaited(_show(signer));
+    AppLifecycleListener(onResume: wake);
+    links.listen();
+    unawaited(_notifications?.openLaunching());
+    unawaited(_keepPushUp());
+  }
+
+  /// Runs [action] with the chat of [pubkey]: the one of the session, or one
+  /// opened for that time on what this device keeps. False when there is none.
+  Future<bool> withChat(
+    String pubkey,
+    Future<void> Function(ChatService chat) action,
+  ) async {
+    final current = session.value;
+    if (current?.pubkey == pubkey) {
+      await _sessionChange.catchError((_) {});
+      if (!identical(current, session.value)) return withChat(pubkey, action);
+      final chat = current!.chat;
+      if (chat == null) return false;
+      await chat.opened;
+      await action(chat);
+      return true;
+    }
+    final signer = _saved.signerOf(pubkey);
+    if (signer == null) return false;
+    var isOpen = false;
+    final before = _sessionChange;
+    await (_sessionChange = () async {
+      try {
+        await before;
+      } catch (_) {}
+      final quiet = Session(this, signer);
+      try {
+        final chat = await quiet.openQuietly();
+        if (chat == null) return;
+        isOpen = true;
+        await action(chat);
+      } finally {
+        await quiet.close();
+        await signer.dispose();
+      }
+    }());
+    return isOpen;
+  }
+
+  /// Repairs what wakes this device, for the identities that can sign now.
+  Future<void> _keepPushUp() => _pushCheck ??= _checkPush().whenComplete(() {
+    _pushCheck = null;
+  });
+
+  Future<void> _checkPush() async {
+    final push = this.push;
+    if (push == null) return;
+    for (final pubkey in push.pubkeys.toList()) {
+      final signer = _signerNow(pubkey);
+      if (signer == null) continue;
+      try {
+        await push.keepUp(signer);
+      } on PushException {
+        // the home screen says it
+      }
+    }
+  }
+
+  /// Follows the chat of the session: what was read needs no notification, and
+  /// other message relays have to be asked to wake this device.
+  Future<void> _followChat(Session current, ChatService chat) async {
+    final (push, notifications) = (this.push, _notifications);
+    if (push == null || notifications == null) return;
+    await chat.opened;
+    var relays = chat.identityRelays;
+    void onChanged() {
+      unawaited(notifications.clearRead(chat));
+      if (listEquals(relays, chat.identityRelays)) return;
+      relays = chat.identityRelays;
+      push
+          .keepUp(current.account, now: true)
+          .catchError((_) {}, test: (error) => error is PushException);
+    }
+
+    chat.addListener(onChanged);
+    onChanged();
+    await notifications.clearUnopened(current.pubkey);
   }
 
   /// The app is in front again: the system may have cut its sockets, and the
@@ -196,11 +363,11 @@ class Services {
     unawaited(relayManager.reconnectClosedConnections());
     unawaited(queue.retryNow());
     session.value?.wake();
-  }
-
-  Future<void> _restore() async {
-    final signer = await _saved.restore();
-    if (signer != null) unawaited(_show(signer));
+    unawaited(_notifications?.openLaunching());
+    unawaited(_keepPushUp());
+    if (session.value?.pubkey case final pubkey?) {
+      unawaited(_notifications?.clearUnopened(pubkey));
+    }
   }
 
   /// Logs [signer] in as the identity, next to the ones this device already
@@ -228,6 +395,7 @@ class Services {
     final lists = await newIdentityLists(
       signer: signer,
       relays: fallbackRelays.map(RelayUrl.parse).toList(),
+      messageRelays: defaultMessageRelays.map(RelayUrl.parse).toList(),
       indexers: defaultIndexerRelays,
     );
     await _saved.add(signer);
@@ -253,6 +421,7 @@ class Services {
   Future<void> logout() async {
     final current = session.value;
     if (current == null) return;
+    await _forgetPush(current.pubkey);
     await _show(await _saved.remove(current.pubkey), endBunkerSession: true);
   }
 
@@ -261,11 +430,17 @@ class Services {
   Future<void> eraseAccount() async {
     final current = session.value;
     if (current == null) return;
+    await _forgetPush(current.pubkey);
     await _show(
       await _saved.remove(current.pubkey),
       endBunkerSession: true,
       erases: true,
     );
+  }
+
+  Future<void> _forgetPush(String pubkey) async {
+    await push?.forget(pubkey);
+    await _notifications?.clear(pubkey);
   }
 
   /// Shows the session of [signer] at once, and opens it when the one before
@@ -279,7 +454,9 @@ class Services {
     bool erases = false,
   }) {
     final previous = session.value;
-    final next = session.value = signer == null ? null : Session(this, signer);
+    final next = session.value = signer == null
+        ? null
+        : Session(this, signer, onChat: _followChat);
     final before = _sessionChange;
     return _sessionChange = () async {
       // a change that failed must not hold back the next ones
@@ -381,9 +558,13 @@ class Session extends ChangeNotifier {
   /// Deletes that database once closed.
   final Future<void> Function(String name) deleteStore;
 
+  /// Hears of [chat] once it starts.
+  final void Function(Session session, ChatService chat)? onChat;
+
   Session(
     this.services,
     this.account, {
+    this.onChat,
     this.openStore = openLocalStore,
     this.deleteStore = deleteLocalStore,
   }) : pubkey = account.publicKey;
@@ -392,15 +573,76 @@ class Session extends ChangeNotifier {
 
   DataKeyList get list => _list;
 
+  Future<LocalStore> _openStore() async {
+    final store = _store = await openStore(_storeName);
+    final cache = LocalDecryptionCache(store);
+    final identity = this.identity = CachedNostrSigner(account, cache: cache);
+    final signers = dataSigners = DataSigners(
+      storage: services.secureStorage,
+      identityPubkey: pubkey,
+      codec: services.codec,
+      cache: cache,
+    );
+    await signers.restore();
+    _lists = SelfList(
+      store: store,
+      table: Tables.dataKeyList,
+      identity: identity,
+      queue: services.queue,
+      fetcher: SelfList.fetcherOf(
+        kDataKeyListKind,
+        reqs: services.reqs,
+        nip65Fetcher: services.nip65,
+      ),
+      parse: DataKeyList.fromJsonString,
+      write: (list) => list.toJsonString(),
+    );
+    return store;
+  }
+
+  /// Opens the chat on what this device keeps, for the time of a push: no
+  /// relay is asked. Null when the data keys of the identity are not known.
+  Future<ChatService?> openQuietly() async {
+    await _openStore();
+    final list = await _lists!.cached();
+    if (list == null || list.keysOf(kDmScope).isEmpty) return null;
+    final opened = chat = _chatWith(list);
+    await opened.openQuietly();
+    return opened;
+  }
+
+  ChatService _chatWith(DataKeyList list) => ChatService(
+    identity: identity!,
+    dataSigners: dataSigners!,
+    giftWrap: services.giftWrap,
+    relayManager: services.relayManager,
+    reqs: services.reqs,
+    publishes: services.publishes,
+    signerFactory: services.signerFactory,
+    queue: services.queue,
+    dmRelaysFetcher: services.dmRelays,
+    blossom: services.blossom,
+    blossomServers: services.blossomServers,
+    followsFetcher: OutboxFetcher(
+      reqs: services.reqs,
+      kind: kFollowListKind,
+      nip65Fetcher: services.nip65,
+    ),
+    store: ChatStore(_store!),
+    list: list,
+    dataRelays: _privateRelays?.relays ?? const [],
+  );
+
   /// Keeps [dataKeys] on this device. With [isNew], the identity has no list
   /// yet: they become its data keys, on the recommended relays.
   Future<void> open({
     List<NostrSigner> dataKeys = const [],
     bool isNew = false,
   }) async {
-    final store = _store = await openStore(_storeName);
-    final cache = LocalDecryptionCache(store);
-    final identity = this.identity = CachedNostrSigner(account, cache: cache);
+    final store = await _openStore();
+    final identity = this.identity!;
+    final signers = dataSigners!;
+    final lists = _lists!;
     final metadata = MetadataFetcher(
       reqs: services.reqs,
       nip65Fetcher: services.nip65,
@@ -414,29 +656,9 @@ class Session extends ChangeNotifier {
       blossomServers: services.blossomServers,
       profiles: services.profiles,
     );
-    final signers = dataSigners = DataSigners(
-      storage: services.secureStorage,
-      identityPubkey: pubkey,
-      codec: services.codec,
-      cache: cache,
-    );
-    await signers.restore();
     for (final key in dataKeys) {
       await signers.add(key);
     }
-    final lists = _lists = SelfList(
-      store: store,
-      table: Tables.dataKeyList,
-      identity: identity,
-      queue: services.queue,
-      fetcher: SelfList.fetcherOf(
-        kDataKeyListKind,
-        reqs: services.reqs,
-        nip65Fetcher: services.nip65,
-      ),
-      parse: DataKeyList.fromJsonString,
-      write: (list) => list.toJsonString(),
-    );
     final privateRelays = _privateRelaysList = SelfList(
       store: store,
       table: Tables.privateRelays,
@@ -581,28 +803,9 @@ class Session extends ChangeNotifier {
     if (current != null) {
       current.updateList(list);
     } else {
-      final started = chat = ChatService(
-        identity: identity!,
-        dataSigners: dataSigners!,
-        giftWrap: services.giftWrap,
-        relayManager: services.relayManager,
-        reqs: services.reqs,
-        publishes: services.publishes,
-        signerFactory: services.signerFactory,
-        queue: services.queue,
-        dmRelaysFetcher: services.dmRelays,
-        blossom: services.blossom,
-        blossomServers: services.blossomServers,
-        followsFetcher: OutboxFetcher(
-          reqs: services.reqs,
-          kind: kFollowListKind,
-          nip65Fetcher: services.nip65,
-        ),
-        store: ChatStore(_store!),
-        list: list,
-        dataRelays: _privateRelays?.relays ?? const [],
-      );
+      final started = chat = _chatWith(list);
       unawaited(started.start());
+      onChat?.call(this, started);
     }
     _set(_statusWithKeys);
   }

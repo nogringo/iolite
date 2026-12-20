@@ -10,14 +10,13 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
-import io.flutter.embedding.android.FlutterActivity
 
 /**
  * Keeps the messages out of the recent apps, which show a picture of the
  * window, or the window itself when they open from the app. A cover hides the
  * window, but may be drawn too late for the picture.
  */
-class MainActivity : FlutterActivity() {
+class MainActivity : SharedEngineActivity() {
     private var cover: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {

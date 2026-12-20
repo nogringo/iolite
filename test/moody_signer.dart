@@ -5,6 +5,9 @@ class MoodySigner implements NostrSigner {
   final NostrSigner signer;
   var refuses = false;
 
+  /// What it signed.
+  final signed = <Nip01Event>[];
+
   MoodySigner(this.signer);
 
   Future<T> _ask<T>(Future<T> Function() request) async =>
@@ -17,7 +20,10 @@ class MoodySigner implements NostrSigner {
   bool get canSign => true;
 
   @override
-  Future<Nip01Event> sign(Nip01Event event) => _ask(() => signer.sign(event));
+  Future<Nip01Event> sign(Nip01Event event) => _ask(() async {
+    signed.add(event);
+    return signer.sign(event);
+  });
 
   @override
   Future<String> encryptNip44({

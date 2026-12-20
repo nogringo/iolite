@@ -776,6 +776,84 @@ void main() {
   });
 
   group('message relays', () {
+    List<Nip01Event> listsOn(MockRelay relay) => relay.matchingEvents(
+      Filter(kinds: [10050], authors: [alice.publicKey]),
+    );
+
+    Future<Nip01Event> listOf(List<MockRelay> relays, {int later = 1}) =>
+        alice.sign(
+          Nip01Event(
+            pubkey: alice.publicKey,
+            kind: 10050,
+            tags: [
+              for (final relay in relays) ['relay', relay.url],
+            ],
+            content: '',
+            createdAt: listsOn(relay).single.createdAt + later,
+          ),
+        );
+
+    Future<MockRelay> anInbox({bool answers = true}) async {
+      final inbox = MockRelay(answerEvents: answers);
+      await inbox.start();
+      addTearDown(inbox.stop);
+      return inbox;
+    }
+
+    test('a new list reaches them before the senders find it', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final before = listsOn(relay).single.id;
+      final inbox = await anInbox(answers: false);
+
+      await a.chat.publishDmRelays([inbox.url]);
+      await _until(() => listsOn(inbox).isNotEmpty);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(listsOn(relay).single.id, before);
+
+      // a relay that says nothing does not hold it back for long
+      await _until(() => listsOn(relay).single.id != before);
+      expect(listsOn(relay).single.id, listsOn(inbox).single.id);
+    });
+
+    test('closing right after a new list still sends it everywhere', () async {
+      final inbox = await anInbox(answers: false);
+      final before = listsOn(relay).single.id;
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.publishDmRelays([inbox.url]);
+      devices.remove(a);
+      final closing = Stopwatch()..start();
+      await a.chat.close();
+      expect(closing.elapsed, lessThan(const Duration(seconds: 3)));
+      await _until(() => listsOn(relay).single.id != before);
+      await a.queue.dispose();
+      await a.relayManager.dispose();
+    });
+
+    test('those that lack the list get it at launch, unsigned again', () async {
+      final inbox = await anInbox();
+      final chosen = await listOf([relay, inbox]);
+      relay.publish(chosen);
+
+      await open(
+        identity: _factory.readOnly(alice.publicKey),
+        dataKeys: [aliceData],
+      );
+      await _until(() => listsOn(inbox).isNotEmpty);
+      expect(listsOn(inbox).single.id, chosen.id);
+      expect(relay.receivedEvents.where((e) => e.kind == 10050), isEmpty);
+    });
+
+    test(
+      'a list the senders did not get goes out at the next launch',
+      () async {
+        final store = newStore();
+        final newer = await listOf([relay], later: 10);
+        await ChatStore(store).putMessageRelays(newer);
+        await open(identity: alice, dataKeys: [aliceData], store: store);
+        await _until(() => listsOn(relay).single.id == newer.id);
+      },
+    );
+
     test(
       'one that does not serve the identity says so until it does',
       () async {

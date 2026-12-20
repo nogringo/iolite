@@ -8,6 +8,19 @@ const appName = 'iolite';
 /// days, nostr.oxtr.dev still gives those of a year ago.
 const fallbackRelays = ['wss://relay.primal.net', 'wss://nostr.oxtr.dev'];
 
+/// Those of iolite-server (docs/services.md), both empty until its domain is
+/// chosen: a list that names the relay costs each user a signature to change.
+/// To try a server: `--dart-define=INBOX_RELAY=ws://10.0.2.2:8080` and
+/// `--dart-define=PUSH_SERVER=http://10.0.2.2:8080/push`.
+const inboxRelay = String.fromEnvironment('INBOX_RELAY');
+const pushServer = String.fromEnvironment('PUSH_SERVER');
+
+/// Where a new identity receives its messages. The inbox relay forgets them
+/// after four weeks, so another one keeps them for the next devices.
+const defaultMessageRelays = inboxRelay == ''
+    ? fallbackRelays
+    : [inboxRelay, 'wss://nostr.oxtr.dev'];
+
 /// Proposed to keep the data of the data keys. Checked on 2026-12-19: they take
 /// the kinds 78 and 30078 of unknown keys and still serve those of 200 days
 /// ago. relay.primal.net drops a kind 78 within three weeks.

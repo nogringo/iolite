@@ -6,12 +6,15 @@ plugins {
 
 android {
     namespace = "com.nogringo.iolite"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications needs it
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // flutter_local_notifications needs it
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -46,4 +49,17 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// The UnifiedPush connector and flutter_secure_storage bring the same classes
+// under two names.
+configurations.all {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("com.google.crypto.tink:tink"))
+            .using(module("com.google.crypto.tink:tink-android:1.24.0"))
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the first step of the [order](#order) is written, the inbox relay and the push server in one program. The scheduler exists in a repository of its own. The file server is not written.
+Status: the first two steps of the [order](#order) are written: the inbox relay and the push server in one program, then what iolite changes for both, with push on Android. iolite shows none of it until it is built with the addresses of a server, which wait for the [domain](#open-points). The scheduler exists in a repository of its own. The file server is not written.
 
 ## Principles
 
@@ -248,10 +248,10 @@ Files share their domain with the other services, so a file must never run as a 
 
 ### For the relay
 
-1. **Two lists for a new identity.** Today the same relays make its kind 10002 and its kind 10050. The inbox relay goes first in the kind 10050 and never in the kind 10002, since it takes no profile and no note.
-2. **The kind 10050 goes to the relays it names, and there first.** Today it goes to the write relays, and to those it names only when there are none. A sender whose app read the new list before the relay did would be refused for good.
+1. **Two lists for a new identity.** The inbox relay goes first in the kind 10050 and never in the kind 10002, since it takes no profile and no note.
+2. **The kind 10050 goes to the relays it names, and there first**, then to the write relays, once the first have it or after five seconds. A sender whose app read the new list before the relay did would be refused for good.
 3. **Registration of an existing list.** At launch, iolite sends the kind 10050 it read to the relays it names that do not have it. Someone who added the relay from another app has an inbox once iolite has run.
-4. **The check of a relay.** `MessageRelayChecks` writes to a throwaway recipient, whom this relay refuses, and would tell the user that the relay takes no message. When a relay refuses, the throwaway recipient first publishes a kind 10050 that names it, with an `expiration` of one hour, then the check goes on.
+4. **The check of a relay.** `MessageRelayChecks` writes to a throwaway recipient, whom this relay does not know. When a relay refuses, the throwaway recipient publishes a kind 10050 that names it, with an `expiration` of one hour, then the check goes on. Without this, iolite would tell the user that the relay takes no message.
 5. **An existing identity is offered the relay**, next to those it has. It costs one signature, and nothing changes without the user.
 
 ### For push
@@ -263,7 +263,7 @@ For each identity, iolite registers one UnifiedPush instance under a random name
   "kind": 30390,
   "tags": [
     ["d", "<random, one per device and identity>"],
-    ["relay", "wss://<host>"],
+    ["relay", "<one for each message relay that supports NIP-9a>"],
     ["filter", "{\"kinds\":[1059],\"#p\":[\"<identity>\"]}"],
     ["include_event"],
     ["ignore_self"],
@@ -274,11 +274,14 @@ For each identity, iolite registers one UnifiedPush instance under a random name
 }
 ```
 
-- One signature per device, then one every 60 days when iolite is open, and one when the distributor changes the endpoint. A phone that was lost stops receiving at the expiration.
+- One event names all the relays, so a device costs one signature however many there are. Then one every 60 days when iolite is open, and one when the distributor changes the endpoint or when the message relays change. A phone that was lost stops receiving at the expiration.
+- Each relay gets the kind 10050 just before the subscription, since this one listens only to who has an inbox.
+- The callback comes by push, and a distributor that Android keeps from running in the background may hold it. iolite then keeps the UnifiedPush instance, tells the user to open the distributor, and goes on by itself once the callback is there.
 - At launch, at most once a day, iolite checks that the callback still answers a challenge and that the relay still has the subscription.
 - Turning notifications off, logging out and deleting the account unregister the UnifiedPush instance. The relay learns it at the next push, so it costs no signature.
-- An event that comes by push takes the same path as one from a relay: it is opened once and stored.
-- A user whose message relays do not support NIP-9a can use a bridge such as [npb](https://github.com/coracle-social/npb), with the same push server. Not in the first version.
+- An event that comes by push takes the same path as one from a relay: it is opened once and stored. When the signer does not answer within 10 seconds, the notification only says that a message came, and the message waits for the next launch.
+- A user whose message relays do not support NIP-9a is offered to add this one to them.
+- They could also use a bridge such as [npb](https://github.com/coracle-social/npb), with the same push server. Not in the first version.
 
 ### For the scheduler
 

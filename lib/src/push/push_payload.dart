@@ -1,0 +1,55 @@
+import 'dart:convert';
+
+import 'package:dostr_core/dostr_core.dart';
+
+/// What the push server sends to a device, see
+/// https://github.com/nogringo/nostr-push-server#using-it-from-an-app.
+sealed class PushPayload {
+  const PushPayload();
+
+  static PushPayload? tryParse(List<int> content) {
+    final Object? json;
+    try {
+      json = jsonDecode(utf8.decode(content));
+    } on FormatException {
+      return null;
+    }
+    switch (json) {
+      case {'callback': final String url}:
+        return PushedCallback(url);
+      case {'event': final event}:
+        final parsed = Nip01Event.tryFromJson(event);
+        return parsed == null ? null : PushedEvent(parsed);
+      case {'id': final String id, 'relay': final String url}:
+        final relay = RelayUrl.tryParse(url);
+        return relay == null ? null : PushedId(id, relay);
+      case {'sync': true}:
+        return const PushedSync();
+      default:
+        return null;
+    }
+  }
+}
+
+/// The answer to a subscription: what a relay calls to wake this device.
+final class PushedCallback extends PushPayload {
+  final String url;
+  const PushedCallback(this.url);
+}
+
+final class PushedEvent extends PushPayload {
+  final Nip01Event event;
+  const PushedEvent(this.event);
+}
+
+/// An event that did not fit, to ask [relay] for.
+final class PushedId extends PushPayload {
+  final String id;
+  final RelayUrl relay;
+  const PushedId(this.id, this.relay);
+}
+
+/// Events were held back: the relays have them.
+final class PushedSync extends PushPayload {
+  const PushedSync();
+}

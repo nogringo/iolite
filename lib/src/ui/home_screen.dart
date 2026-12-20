@@ -11,6 +11,8 @@ import '../chat/search.dart';
 import '../config.dart';
 import '../links.dart';
 import '../profiles.dart';
+import '../push/message_notifications.dart' show NotificationTarget;
+import '../push/push_subscriptions.dart';
 import '../services.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
@@ -22,6 +24,7 @@ import 'keys_screen.dart';
 import 'l10n.dart';
 import 'moderation.dart';
 import 'new_chat_dialog.dart';
+import 'notifications_dialog.dart';
 import 'npub_dialog.dart';
 import 'profile_widgets.dart';
 import 'removal.dart';
@@ -33,7 +36,19 @@ class HomeScreen extends StatefulWidget {
   final Session session;
   final NostrLinks links;
 
-  const HomeScreen({super.key, required this.session, required this.links});
+  /// Null where iolite cannot be woken for new messages.
+  final PushSubscriptions? push;
+
+  /// What the user tapped in a notification.
+  final ValueNotifier<NotificationTarget?>? toOpen;
+
+  const HomeScreen({
+    super.key,
+    required this.session,
+    required this.links,
+    this.push,
+    this.toOpen,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -62,14 +77,19 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     widget.links.addListener(_openLink);
-    if (widget.links.value != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openLink());
+    widget.toOpen?.addListener(_openTarget);
+    if (widget.links.value != null || widget.toOpen?.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _openLink();
+        _openTarget();
+      });
     }
   }
 
   @override
   void dispose() {
     widget.links.removeListener(_openLink);
+    widget.toOpen?.removeListener(_openTarget);
     _searching?.cancel();
     _search.dispose();
     super.dispose();
@@ -159,6 +179,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Opens the conversation of the notification the user tapped.
+  Future<void> _openTarget() async {
+    final target = widget.toOpen?.value;
+    if (target == null || target.pubkey != _chat.me) return;
+    widget.toOpen!.value = null;
+    await _chat.opened;
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    final conversation = _chat.conversationById(target.conversationId);
+    if (conversation == null) return;
+    _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
+  }
+
   Future<void> _newChat({required bool wide}) async {
     final others = await showNewChatDialog(
       context,
@@ -205,7 +238,7 @@ class _HomeScreenState extends State<HomeScreen> {
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= _wideFrom;
       return ListenableBuilder(
-        listenable: _chat,
+        listenable: Listenable.merge([_chat, widget.push]),
         builder: (context, _) {
           final list = _list(wide);
           if (!wide) return list;
@@ -264,6 +297,11 @@ class _HomeScreenState extends State<HomeScreen> {
             actions: [
               PopupMenuItem(value: _openProfile, child: Text(l10n.editProfile)),
               PopupMenuItem(value: _openKeys, child: Text(l10n.keysAndRelays)),
+              if (widget.push case final push?)
+                PopupMenuItem(
+                  value: () => showNotificationsDialog(context, _chat, push),
+                  child: Text(l10n.notifications),
+                ),
               PopupMenuItem(
                 value: _openBlocked,
                 child: Text(l10n.blockedAccounts),
@@ -278,8 +316,8 @@ class _HomeScreenState extends State<HomeScreen> {
             _Notice(
               axis: KeyAxis.identity,
               text: l10n.noDmRelaysNotice,
-              action: l10n.publishRelays(fallbackRelays.length),
-              onAction: () => _chat.publishDmRelays(fallbackRelays),
+              action: l10n.publishRelays(defaultMessageRelays.length),
+              onAction: () => _chat.publishDmRelays(defaultMessageRelays),
             )
           else if (_chat.messageRelayRefusals.length case final refusing
               when refusing > 0)
@@ -317,7 +355,9 @@ class _HomeScreenState extends State<HomeScreen> {
               text: l10n.backupNotice,
               action: l10n.backUp,
               onAction: () => showBackupDialog(context, widget.session),
-            ),
+            )
+          else if (widget.push case final push? when conversations.isNotEmpty)
+            ?_pushNotice(push),
           if (conversations.isNotEmpty || _query.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -378,6 +418,24 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Offers the notifications, or says that they stopped.
+  Widget? _pushNotice(PushSubscriptions push) {
+    final me = _chat.me;
+    final isBroken =
+        push.isWanted(me) && !push.isOn(me) && !push.isSettling(me);
+    final isOffer = !push.isWanted(me) && !push.isDeclined(me);
+    if (!isBroken && !isOffer) return null;
+    final l10n = context.l10n;
+    return _Notice(
+      axis: KeyAxis.identity,
+      text: isBroken ? l10n.notificationsBroken : l10n.notificationsOffer,
+      action: isBroken ? l10n.tryAgain : l10n.turnOn,
+      onAction: () =>
+          showNotificationsDialog(context, _chat, push, turnsOn: true),
+      onDismiss: isOffer ? () => push.decline(me) : null,
     );
   }
 
@@ -810,12 +868,14 @@ class _Notice extends StatelessWidget {
   final String text;
   final String action;
   final VoidCallback onAction;
+  final VoidCallback? onDismiss;
 
   const _Notice({
     required this.axis,
     required this.text,
     required this.action,
     required this.onAction,
+    this.onDismiss,
   });
 
   @override
@@ -828,6 +888,12 @@ class _Notice extends StatelessWidget {
         const SizedBox(width: 14),
         Expanded(child: Text(text)),
         TextButton(onPressed: onAction, child: Text(action)),
+        if (onDismiss != null)
+          IconButton(
+            tooltip: context.l10n.dismiss,
+            icon: const Icon(Icons.close, size: 20),
+            onPressed: onDismiss,
+          ),
       ],
     ),
   );

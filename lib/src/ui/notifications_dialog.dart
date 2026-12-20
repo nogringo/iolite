@@ -1,0 +1,212 @@
+import 'package:dostr_core/dostr_core.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../chat/chat_service.dart';
+import '../config.dart';
+import '../push/push_subscriptions.dart';
+import 'l10n.dart';
+
+const _distributors = 'https://unifiedpush.org/users/distributors/';
+
+/// Turns on and off the notifications of the identity of [chat] on this
+/// device. With [turnsOn], it starts at once.
+Future<void> showNotificationsDialog(
+  BuildContext context,
+  ChatService chat,
+  PushSubscriptions push, {
+  bool turnsOn = false,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) =>
+      _NotificationsDialog(chat: chat, push: push, turnsOn: turnsOn),
+);
+
+class _NotificationsDialog extends StatefulWidget {
+  final ChatService chat;
+  final PushSubscriptions push;
+  final bool turnsOn;
+
+  const _NotificationsDialog({
+    required this.chat,
+    required this.push,
+    required this.turnsOn,
+  });
+
+  @override
+  State<_NotificationsDialog> createState() => _NotificationsDialogState();
+}
+
+class _NotificationsDialogState extends State<_NotificationsDialog> {
+  PushException? _failure;
+  var _isWorking = false;
+
+  PushSubscriptions get _push => widget.push;
+  String get _me => widget.chat.me;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.turnsOn) {
+      _turnOn();
+    } else if (_push.isOn(_me)) {
+      _checkAllowed();
+    }
+  }
+
+  Future<void> _checkAllowed() async {
+    if (await _push.device.mayNotify() || !mounted) return;
+    setState(() => _failure = const PushException(PushProblem.notAllowed));
+  }
+
+  Future<void> _do(Future<void> Function() action) async {
+    setState(() {
+      _isWorking = true;
+      _failure = null;
+    });
+    PushException? problem;
+    try {
+      await action();
+    } on PushException catch (e) {
+      problem = e;
+    } on SignerRequestException catch (e) {
+      problem = PushException(PushProblem.notSigned, '$e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _isWorking = false;
+      _failure = problem;
+    });
+  }
+
+  Future<void> _turnOn() => _do(() => _push.turnOn(widget.chat.identity));
+
+  Future<void> _turnOff() => _do(() async {
+    await _push.turnOff(_me);
+    await _push.decline(_me);
+  });
+
+  Future<void> _addRelay() => _do(() async {
+    await widget.chat.publishDmRelays([
+      ...widget.chat.identityRelays,
+      inboxRelay,
+    ]);
+    await _push.turnOn(widget.chat.identity);
+  });
+
+  /// What to solve, null once what was late came.
+  PushException? get _problem =>
+      _push.isOn(_me) && _failure?.problem != PushProblem.notAllowed
+      ? null
+      : _failure;
+
+  /// Whether the relay of iolite would do what the others cannot.
+  bool get _hasRelayToAdd => inboxRelay != '';
+
+  String _textOf(AppLocalizations l10n, PushException problem) =>
+      switch (problem.problem) {
+        PushProblem.notAllowed => l10n.pushNotAllowed,
+        PushProblem.noDistributor => l10n.pushNoDistributor,
+        PushProblem.distributorFailed => l10n.pushDistributorFailed,
+        PushProblem.serverFailed => l10n.pushServerFailed(problem.detail),
+        PushProblem.nothingCame => l10n.pushNothingCame,
+        PushProblem.noRelay =>
+          _hasRelayToAdd
+              ? l10n.pushNoRelayButOne(Uri.parse(inboxRelay).host)
+              : l10n.pushNoRelay,
+        PushProblem.relaysSilent => l10n.pushRelaysSilent,
+        PushProblem.relaysRefused => l10n.pushRelaysRefused(problem.detail),
+        PushProblem.notSigned => l10n.signerDidNotAnswer(problem.detail),
+      };
+
+  List<Widget> _content(AppLocalizations l10n) {
+    if (_isWorking || _push.isSettling(_me)) {
+      return [
+        Center(
+          child: CircularProgressIndicator(
+            semanticsLabel: l10n.notificationsTurningOn,
+          ),
+        ),
+      ];
+    }
+    if (_problem case final problem?) {
+      return [
+        Text(_textOf(l10n, problem)),
+        if (problem.problem == PushProblem.notAllowed)
+          _help(l10n.openSettings, _push.device.openSettings)
+        else if (problem.problem == PushProblem.noDistributor)
+          _help(
+            l10n.seeDistributors,
+            () => launchUrl(
+              Uri.parse(_distributors),
+              mode: LaunchMode.externalApplication,
+            ),
+          ),
+      ];
+    }
+    if (_push.isOn(_me)) return [Text(l10n.notificationsOn)];
+    return [
+      Text(
+        _push.isWanted(_me) ? l10n.notificationsBroken : l10n.notificationsOff,
+      ),
+      const SizedBox(height: 12),
+      Text(l10n.notificationsPrivacy(Uri.parse(_push.server.url).host)),
+    ];
+  }
+
+  Widget _help(String label, VoidCallback onPressed) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: OutlinedButton(onPressed: onPressed, child: Text(label)),
+  );
+
+  List<Widget> _actions(AppLocalizations l10n) {
+    if (_isWorking || _push.isSettling(_me)) return const [];
+    final problem = _problem?.problem;
+    final isOn = _push.isOn(_me);
+    return [
+      if (_push.isWanted(_me))
+        TextButton(onPressed: _turnOff, child: Text(l10n.turnOff)),
+      if (problem == PushProblem.noRelay && _hasRelayToAdd)
+        FilledButton(
+          onPressed: _addRelay,
+          child: Text(l10n.addThisRelay(Uri.parse(inboxRelay).host)),
+        )
+      else if (problem != PushProblem.noRelay && (problem != null || !isOn))
+        FilledButton(
+          onPressed: _turnOn,
+          child: Text(
+            problem != null || _push.isWanted(_me)
+                ? l10n.tryAgain
+                : l10n.turnOn,
+          ),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _push,
+    builder: (context, _) {
+      final l10n = context.l10n;
+      return AlertDialog(
+        title: Text(l10n.notifications),
+        scrollable: true,
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _content(l10n),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l10n.close),
+          ),
+          ..._actions(l10n),
+        ],
+      );
+    },
+  );
+}

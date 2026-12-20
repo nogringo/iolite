@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -636,6 +637,83 @@ void main() {
     var closed = false;
     unawaited(close().whenComplete(() => closed = true));
     await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('what comes while the app is out of sight stays unread', (
+    tester,
+  ) async {
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    Future<void> receive(String text, {required int ago}) async {
+      final giftWrap = GiftWrap(
+        signer: () => bob,
+        eventVerifier: Bip340EventVerifier(),
+        signerFactory: const Bip340SignerFactory(),
+      );
+      await chat.receive(
+        await giftWrap.toGiftWrap(
+          rumor: Nip01Event(
+            pubkey: bob.publicKey,
+            kind: 14,
+            tags: [
+              ['p', chat.me],
+            ],
+            content: text,
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 - ago,
+          ),
+          recipientPubkey: chat.me,
+        ),
+      );
+      // the chat tells its listeners 50 ms later
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+
+    await tester.runAsync(() => receive('seen', ago: 60));
+    final conversation = chat.conversations.single;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(chat.unreadOf(conversation), 0);
+
+    final binding = tester.binding;
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.runAsync(() => receive('missed', ago: 30));
+    expect(chat.unreadOf(conversation), 1);
+
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(chat.unreadOf(conversation), 0);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
     await tester.runAsync(relay.stop);
   });
 }

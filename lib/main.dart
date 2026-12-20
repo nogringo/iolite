@@ -21,9 +21,30 @@ import 'src/ui/theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(deleteMediaLeftovers());
-  runApp(IoliteApp(services: await Services.create()));
+  final services = await Services.create();
+  await _untilShown();
+  services.show();
+  runApp(IoliteApp(services: services));
   // off by default on the web, where a screen reader would find nothing
   if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
+}
+
+/// On Android, a push starts the app without a screen.
+Future<void> _untilShown() async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  bool isShown() => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.detached => false,
+    _ => true,
+  };
+  if (isShown()) return;
+  final shown = Completer<void>();
+  final listener = AppLifecycleListener(
+    onStateChange: (_) {
+      if (isShown() && !shown.isCompleted) shown.complete();
+    },
+  );
+  await shown.future;
+  listener.dispose();
 }
 
 class IoliteApp extends StatelessWidget {
@@ -87,6 +108,8 @@ class _Root extends StatelessWidget {
           SessionStatus.ready => HomeScreen(
             session: session,
             links: services.links,
+            push: services.push,
+            toOpen: services.toOpen,
           ),
         },
       );

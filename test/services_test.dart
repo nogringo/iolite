@@ -26,6 +26,7 @@ void main() {
 
   tearDown(() => directory.delete(recursive: true));
 
+  // The relay managers are left open: a session that just closed may still ask.
   Future<List<String>> traces(Services services, String pubkey) async => [
     for (final entry in directory.listSync())
       if (p.basename(entry.path).contains(pubkey)) entry.path,
@@ -55,6 +56,72 @@ void main() {
     expect(services.session.value, isNull);
     expect(await traces(services, kept.publicKey), isEmpty);
     await services.queue.dispose();
-    await services.relayManager.dispose();
+  });
+  test('a push opens the chat of any identity kept, one at a time', () async {
+    final services = await Services.create();
+    await services.createIdentity();
+    final first = services.session.value!.pubkey;
+    await services.session.value!.chat!.send({first}, 'a note');
+    await services.createIdentity();
+    final second = services.session.value!.pubkey;
+
+    Future<List<String>> notesOf(String pubkey) async {
+      final notes = <String>[];
+      expect(
+        await services.withChat(pubkey, (chat) async {
+          expect(chat.me, pubkey);
+          for (final conversation in chat.conversations) {
+            notes.addAll(chat.messagesOf(conversation).map((m) => m.content));
+          }
+        }),
+        isTrue,
+      );
+      return notes;
+    }
+
+    expect(
+      await Future.wait([notesOf(first), notesOf(second), notesOf(first)]),
+      [
+        ['a note'],
+        <String>[],
+        ['a note'],
+      ],
+    );
+    expect(services.session.value!.pubkey, second);
+
+    // the user comes back to it while a push has it open
+    final pushed = notesOf(first);
+    await services.switchTo(first);
+    expect(await pushed, ['a note']);
+    expect(await notesOf(first), ['a note']);
+    expect(services.session.value!.chat!.conversations, hasLength(1));
+
+    final stranger = const Bip340SignerFactory().createWithNewKeyPair();
+    expect(
+      await services.withChat(stranger.publicKey, (_) async => fail('no chat')),
+      isFalse,
+    );
+    await services.eraseAccount();
+    await services.eraseAccount();
+    await services.queue.dispose();
+  });
+
+  test('the identity of the last launch opens once the app shows', () async {
+    final services = await Services.create();
+    final pubkey = const Bip340SignerFactory().createWithNewKeyPair();
+    await services.login(pubkey);
+    await services.logout();
+    await services.createIdentity();
+    final kept = services.session.value!.pubkey;
+    await services.queue.dispose();
+    await services.session.value!.close();
+
+    final next = await Services.create();
+    expect(next.identities, [kept]);
+    expect(next.session.value, isNull);
+    next.show();
+    expect(next.session.value!.pubkey, kept);
+    await next.eraseAccount();
+    await next.queue.dispose();
   });
 }

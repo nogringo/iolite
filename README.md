@@ -15,6 +15,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One signature to remove for oneself a message someone sent, a whole conversation or all the requests of strangers, for each 400 messages received.
 - One signature when the DM relay list (kind 10050) changes.
 - Nothing to check a DM relay: throwaway keys send it an empty gift wrap, read it back and try to read it as someone else. Only a relay that refuses that one gets another for the identity, which costs one decryption on each of its other devices that is online within the hour.
+- One signature for each device that gets notifications, then one every two months, and one when the message relays or the address the pushes go to change. Nothing to turn them off.
 - One signature when the relay list (kind 10002) changes. What lives on its write relays is copied to the ones it gains as it is, already signed.
 - One signature per report of an account (NIP-56), which is public.
 - One signature to delete the account from Nostr (NIP-62), and none to delete it from a device.
@@ -32,6 +33,12 @@ flutter run
 flutter test
 ```
 
+Notifications, on Android, need an [iolite-server](docs/services.md) and an app that delivers [UnifiedPush](https://unifiedpush.org/), such as ntfy or Sunup. iolite says nothing of them unless it is built with the addresses of the server. From an emulator, with a server that runs on the same machine:
+
+```bash
+flutter run --dart-define=INBOX_RELAY=ws://10.0.2.2:8080 --dart-define=PUSH_SERVER=http://10.0.2.2:8080/push
+```
+
 Building for Linux needs GStreamer, which plays the sounds and films the QR codes (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian). Recording a voice message there needs `parecord`, `pactl` and `ffmpeg` on the machine that runs iolite.
 
 The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two accounts against a local relay and check where each wrap lands.
@@ -46,6 +53,7 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.
 - [lib/src/vanish.dart](lib/src/vanish.dart): how the relays are asked to forget a key, when the account is deleted or a data key is replaced.
+- [lib/src/push/](lib/src/push/): the notifications of Android. [push_subscriptions.dart](lib/src/push/push_subscriptions.dart) has the message relays wake the device, [push_delivery.dart](lib/src/push/push_delivery.dart) turns a push into a message, and [message_notifications.dart](lib/src/push/message_notifications.dart) shows it. What strangers write is neither named nor quoted there.
 - [lib/src/links.dart](lib/src/links.dart): the `nostr:` links the system gives iolite on Android, iOS and macOS. Those of a person open the conversation with them.
 - [lib/src/ui/](lib/src/ui/): the screens.
 - [lib/l10n/](lib/l10n/): the texts of the screens, in English ([app_en.arb](lib/l10n/app_en.arb), the template) and French. `flutter pub get` generates the Dart classes from them.
