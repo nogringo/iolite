@@ -700,6 +700,13 @@
   "saveAnyway": "Save anyway",
 
   "report": "Report",
+  "reportAccount": "Report {name}",
+  "@reportAccount": {
+    "description": "Title of the dialog that reports an account",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "accountReported": "Account reported",
   "reportOrBlock": "Report or block",
   "blocked": "Blocked",
@@ -724,10 +731,10 @@
   "detailsArePublic": "Public, like the rest of the report",
   "alsoBlock": "Also block this account",
   "alsoDeleteConversation": "Also delete the conversation",
-  "alsoDeleteConversationHelper": "All its messages leave your devices and your message relays for good. The other person keeps them.",
+  "alsoDeleteConversationHelper": "All the messages, yours included, leave your devices and your message relays for good. The other person keeps them.",
   "blockTitle": "Block this account?",
   "blockBody": "Their messages are hidden, in groups too, until you unblock them.",
-  "reportIsPublic": "Anyone can see this report, its details, and that it comes from you. Relays and other apps decide what to do with it.",
+  "reportIsPublic": "This report is public and comes from you. Relays and apps do what they want with it.",
   "nobodyBlocked": "You have not blocked anyone.",
   "blockedListBody": "Their messages are hidden. This list is kept by your data keys: only you can read it.",
 

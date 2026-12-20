@@ -158,7 +158,87 @@ class MembersDialog extends StatelessWidget {
   );
 }
 
-/// A box to tick in a dialog, in line with its text.
+/// How far the hover of a [_CheckRow] reaches past the text of its dialog.
+const _bleed = 12.0;
+
+/// [child], then the [boxes] to tick. A line shows at the top and at the bottom
+/// where some of it is scrolled out of sight.
+class _DialogBody extends StatefulWidget {
+  /// What an [AlertDialog] leaves around it, less the [_bleed].
+  static const padding = EdgeInsets.fromLTRB(24 - _bleed, 16, 24 - _bleed, 24);
+
+  final Widget child;
+  final List<Widget> boxes;
+  final String? error;
+
+  const _DialogBody({required this.child, required this.boxes, this.error});
+
+  @override
+  State<_DialogBody> createState() => _DialogBodyState();
+}
+
+class _DialogBodyState extends State<_DialogBody> {
+  bool _moreAbove = false;
+  bool _moreBelow = false;
+
+  bool _onNotification(Notification notification) {
+    // deeper ones come from the text field
+    final metrics = switch (notification) {
+      ScrollUpdateNotification(depth: 0, :final metrics) => metrics,
+      ScrollMetricsNotification(depth: 0, :final metrics) => metrics,
+      _ => null,
+    };
+    if (metrics == null) return false;
+    final moreAbove = metrics.extentBefore > 0;
+    final moreBelow = metrics.extentAfter > 0;
+    if (moreAbove != _moreAbove || moreBelow != _moreBelow) {
+      setState(() {
+        _moreAbove = moreAbove;
+        _moreBelow = moreBelow;
+      });
+    }
+    return false;
+  }
+
+  BorderSide _lineIf(bool more) => more
+      ? BorderSide(color: Theme.of(context).colorScheme.outlineVariant)
+      : BorderSide.none;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 420 + 2 * _bleed,
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border(top: _lineIf(_moreAbove), bottom: _lineIf(_moreBelow)),
+      ),
+      child: NotificationListener<Notification>(
+        onNotification: _onNotification,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _bleed),
+                child: widget.child,
+              ),
+              if (widget.boxes.isNotEmpty) const SizedBox(height: 8),
+              ...widget.boxes,
+              if (widget.error case final error?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(_bleed, 12, _bleed, 0),
+                  child: ErrorText(error),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A box to tick in a [_DialogBody], in line with its text.
 class _CheckRow extends StatelessWidget {
   final String label;
   final String? helper;
@@ -178,7 +258,8 @@ class _CheckRow extends StatelessWidget {
     // CheckboxListTile would indent the box by its splash
     return MergeSemantics(
       child: ListTile(
-        contentPadding: EdgeInsets.zero,
+        contentPadding: const EdgeInsets.symmetric(horizontal: _bleed),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         visualDensity: VisualDensity.standard,
         minLeadingWidth: Checkbox.width,
         horizontalTitleGap: 8,
@@ -271,26 +352,16 @@ class _BlockDialogState extends State<_BlockDialog> {
     final l10n = context.l10n;
     return AlertDialog(
       title: Text(l10n.blockTitle),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.blockBody),
-              const SizedBox(height: 8),
-              _DeleteConversationRow(
-                value: _delete,
-                onChanged: (value) => setState(() => _delete = value),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                ErrorText(_error!),
-              ],
-            ],
+      contentPadding: _DialogBody.padding,
+      content: _DialogBody(
+        boxes: [
+          _DeleteConversationRow(
+            value: _delete,
+            onChanged: (value) => setState(() => _delete = value),
           ),
-        ),
+        ],
+        error: _error,
+        child: Text(l10n.blockBody),
       ),
       actions: [
         TextButton(
@@ -400,101 +471,92 @@ class _ReportDialogState extends State<_ReportDialog> {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return AlertDialog(
-      title: Text(l10n.report),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Avatar(
-                    profiles: widget.profiles,
-                    pubkey: widget.pubkey,
-                    radius: 16,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ProfileName(
-                      profiles: widget.profiles,
-                      pubkey: widget.pubkey,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(l10n.reason, style: theme.textTheme.labelLarge),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                // a padded chip already keeps its neighbours apart vertically
-                runSpacing:
-                    theme.materialTapTargetSize == MaterialTapTargetSize.padded
-                    ? 0
-                    : 10,
-                children: [
-                  for (final type in ReportType.values)
-                    ChoiceChip(
-                      label: Text(_labelOf(l10n, type)),
-                      selected: _type == type,
-                      onSelected: (_) => setState(() => _type = type),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _details,
-                minLines: 1,
-                maxLines: 4,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  labelText: l10n.detailsOptional,
-                  helperText: l10n.detailsArePublic,
-                  helperMaxLines: 3,
-                  enabledBorder: quietFieldBorder.copyWith(
-                    borderSide: BorderSide(
-                      color: theme.colorScheme.outlineVariant,
-                    ),
-                  ),
-                ),
-              ),
-              if (_canBlock)
-                _CheckRow(
-                  label: l10n.alsoBlock,
-                  value: _block,
-                  onChanged: (value) => setState(() => _block = value),
-                ),
-              if (_conversation != null)
-                _DeleteConversationRow(
-                  value: _delete,
-                  onChanged: (value) => setState(() => _delete = value),
-                ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 5, left: 2),
-                    child: KeyMark(KeyAxis.identity),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      l10n.reportIsPublic,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                ErrorText(_error!),
-              ],
-            ],
+      title: Row(
+        children: [
+          Avatar(profiles: widget.profiles, pubkey: widget.pubkey, radius: 16),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ProfileName(
+              profiles: widget.profiles,
+              pubkey: widget.pubkey,
+              maxLines: 2,
+              sentence: l10n.reportAccount,
+            ),
           ),
+        ],
+      ),
+      contentPadding: _DialogBody.padding,
+      content: _DialogBody(
+        boxes: [
+          if (_canBlock)
+            _CheckRow(
+              label: l10n.alsoBlock,
+              value: _block,
+              onChanged: (value) => setState(() => _block = value),
+            ),
+          if (_conversation != null)
+            _DeleteConversationRow(
+              value: _delete,
+              onChanged: (value) => setState(() => _delete = value),
+            ),
+        ],
+        error: _error,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.reason, style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              // a padded chip already keeps its neighbours apart vertically
+              runSpacing:
+                  theme.materialTapTargetSize == MaterialTapTargetSize.padded
+                  ? 0
+                  : 10,
+              children: [
+                for (final type in ReportType.values)
+                  ChoiceChip(
+                    label: Text(_labelOf(l10n, type)),
+                    selected: _type == type,
+                    onSelected: (_) => setState(() => _type = type),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _details,
+              minLines: 1,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: l10n.detailsOptional,
+                helperText: l10n.detailsArePublic,
+                helperMaxLines: 3,
+                enabledBorder: quietFieldBorder.copyWith(
+                  borderSide: BorderSide(
+                    color: theme.colorScheme.outlineVariant,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 5, left: 2),
+                  child: KeyMark(KeyAxis.identity),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    l10n.reportIsPublic,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
       actions: [

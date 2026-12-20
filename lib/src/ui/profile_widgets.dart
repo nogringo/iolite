@@ -118,12 +118,18 @@ class ProfileName extends StatelessWidget {
   final Profiles profiles;
   final String pubkey;
   final TextStyle? style;
+  final int maxLines;
+
+  /// What is said of the name, which is shown alone when null.
+  final String Function(String name)? sentence;
 
   const ProfileName({
     super.key,
     required this.profiles,
     required this.pubkey,
     this.style,
+    this.maxLines = 1,
+    this.sentence,
   });
 
   @override
@@ -131,12 +137,15 @@ class ProfileName extends StatelessWidget {
     listenable: profiles,
     builder: (context, _) => FutureBuilder(
       future: profiles.of(pubkey),
-      builder: (context, snapshot) => Text(
-        snapshot.data?.name ?? shortNpub(pubkey),
-        style: style,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      builder: (context, snapshot) {
+        final name = snapshot.data?.name ?? shortNpub(pubkey);
+        return Text(
+          sentence?.call(name) ?? name,
+          style: style,
+          maxLines: maxLines,
+          overflow: TextOverflow.ellipsis,
+        );
+      },
     ),
   );
 }

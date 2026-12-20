@@ -433,6 +433,74 @@ void main() {
     await scene.close();
   });
 
+  testWidgets('a report names its account, however far it is scrolled', (
+    tester,
+  ) async {
+    final scene = await _Scene.open(tester);
+    tester.view.physicalSize = const Size(400, 500);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => bob.send({me.me}, 'buy this'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    await scene.show(me, me.conversations.single);
+    await scene.openMenu('Conversation actions');
+    await scene.pick('Report');
+
+    final dialog = find.byType(AlertDialog);
+    final title = find.descendant(
+      of: dialog,
+      matching: find.text('Report ${shortNpub(bob.me)}'),
+    );
+    ({bool top, bool bottom}) lines() {
+      final box = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: dialog,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.position == DecorationPosition.foreground &&
+                widget.decoration is BoxDecoration,
+          ),
+        ),
+      );
+      final border = (box.decoration as BoxDecoration).border! as Border;
+      return (
+        top: border.top != BorderSide.none,
+        bottom: border.bottom != BorderSide.none,
+      );
+    }
+
+    expect(title.hitTestable(), findsOneWidget);
+    expect(lines(), (top: false, bottom: true));
+
+    final notice = find.textContaining('This report is public');
+    final block = find.text('Also block this account');
+    expect(
+      tester.getBottomLeft(notice).dy,
+      lessThan(tester.getTopLeft(block).dy),
+    );
+
+    await tester.ensureVisible(block);
+    await tester.pumpAndSettle();
+    expect(lines(), (top: true, bottom: true));
+
+    final body = find.descendant(
+      of: dialog,
+      matching: find.byType(SingleChildScrollView),
+    );
+    await tester.drag(body, const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    expect(title.hitTestable(), findsOneWidget);
+    expect(find.text('Choose a reason').hitTestable(), findsNothing);
+    expect(lines(), (top: true, bottom: false));
+
+    // all of it fits again
+    tester.view.physicalSize = const Size(400, 1200);
+    await tester.pumpAndSettle();
+    expect(lines(), (top: false, bottom: false));
+    await scene.close();
+  });
+
   testWidgets('a refused deletion neither blocks nor reports', (tester) async {
     final identity = MoodySigner(
       const Bip340SignerFactory().createWithNewKeyPair(),

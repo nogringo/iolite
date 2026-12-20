@@ -262,6 +262,7 @@
   "saveAnyway": "Enregistrer quand même",
 
   "report": "Signaler",
+  "reportAccount": "Signaler {name}",
   "accountReported": "Compte signalé",
   "reportOrBlock": "Signaler ou bloquer",
   "blocked": "Bloqué",
@@ -278,10 +279,10 @@
   "detailsArePublic": "Publics, comme le reste du signalement",
   "alsoBlock": "Bloquer aussi ce compte",
   "alsoDeleteConversation": "Supprimer aussi la conversation",
-  "alsoDeleteConversationHelper": "Tous ses messages quittent définitivement vos appareils et vos relais de messages. L'autre personne les garde.",
+  "alsoDeleteConversationHelper": "Tous les messages, les vôtres compris, quittent définitivement vos appareils et vos relais de messages. L'autre personne les garde.",
   "blockTitle": "Bloquer ce compte ?",
   "blockBody": "Ses messages sont masqués, dans les groupes aussi, jusqu'à ce que vous le débloquiez.",
-  "reportIsPublic": "Tout le monde peut voir ce signalement, ses détails et qu'il vient de vous. Les relais et les autres applications décident de ce qu'ils en font.",
+  "reportIsPublic": "Ce signalement est public et vient de vous. Relais et applications en font ce qu'ils veulent.",
   "nobodyBlocked": "Vous n'avez bloqué personne.",
   "blockedListBody": "Leurs messages sont masqués. Cette liste est gardée par vos clés de données : personne d'autre que vous ne peut la lire.",
 
