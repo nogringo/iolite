@@ -10,6 +10,8 @@ import '../chat/chat_service.dart';
 import '../chat/deliveries.dart';
 import '../chat/models.dart';
 import '../chat/pending_file.dart';
+import '../chat/scheduled.dart';
+import '../chat/scheduler_client.dart';
 import '../profiles.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
@@ -20,6 +22,8 @@ import 'moderation.dart';
 import 'pasted_files.dart';
 import 'profile_widgets.dart';
 import 'removal.dart';
+import 'scheduled_messages.dart';
+import 'scheduler_dialog.dart';
 import 'theme.dart';
 import 'voice_recorder.dart';
 
@@ -394,6 +398,9 @@ class _ChatViewState extends State<ChatView> {
   /// The message the next one answers.
   ChatMessage? _replyTo;
 
+  /// When the message the user took back to change it was to go out.
+  DateTime? _scheduledAt;
+
   /// Not null while the microphone is open.
   VoiceRecorder? _recorder;
   bool _openingMicrophone = false;
@@ -574,7 +581,7 @@ class _ChatViewState extends State<ChatView> {
     _input.clear();
     _chat.setDraft(_conversation.id, '');
     _showLatest();
-    setState(() => _replyTo = null);
+    setState(() => _replyTo = _scheduledAt = null);
     try {
       await _chat.send(
         _conversation.othersThan(_chat.me),
@@ -589,6 +596,107 @@ class _ChatViewState extends State<ChatView> {
         _error = l10n.notSent('$e');
       });
     }
+  }
+
+  Future<void> _schedule() => showDialog<void>(
+    context: context,
+    builder: (_) => ScheduleDialog(
+      chat: _chat,
+      conversation: _conversation,
+      at: _scheduledAt,
+      onSchedule: _scheduleAt,
+    ),
+  );
+
+  /// Leaves with the schedulers the file that waits, then what is typed. Each
+  /// leaves the composer once it did.
+  Future<void> _scheduleAt(DateTime at) async {
+    final l10n = context.l10n;
+    final missing = <Scheduler>{};
+    final others = _conversation.othersThan(_chat.me);
+    setState(() => _error = null);
+    if (_attachment case final attachment?) {
+      missing.addAll(
+        await _chat.scheduleFile(
+          others,
+          attachment.bytes,
+          mimeType: attachment.mimeType,
+          width: attachment.width,
+          height: attachment.height,
+          at: at,
+          replyTo: _replyTo,
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _attachment = _replyTo = null);
+      // two messages of the same second are in no order
+      at = at.add(const Duration(seconds: 1));
+    }
+    final text = _input.text.trim();
+    if (text.isNotEmpty) {
+      missing.addAll(
+        await _chat.schedule(others, text, at: at, replyTo: _replyTo),
+      );
+      _chat.setDraft(_conversation.id, '');
+      if (!mounted) return;
+      _input.clear();
+    }
+    setState(() {
+      _replyTo = _scheduledAt = null;
+      if (missing.isNotEmpty) {
+        _error = l10n.scheduledWithout(
+          missing.length,
+          schedulerNames(_chat, missing),
+        );
+      }
+    });
+  }
+
+  /// Takes [entry] back, and what it says to the composer, where it is
+  /// changed.
+  Future<void> _editScheduled(ScheduledMessage entry) async {
+    final l10n = context.l10n;
+    final message = entry.message;
+    final file = message.file;
+    setState(() => _error = null);
+    Attachment? attachment;
+    if (file != null) {
+      try {
+        // the servers drop it with the message
+        attachment = Attachment(
+          name: fileLabel(l10n, file),
+          bytes: await _chat.openFile(message),
+          mimeType: file.mimeType,
+          width: file.width,
+          height: file.height,
+        );
+      } on ChatFileException catch (e) {
+        if (!mounted) return;
+        return setState(
+          () => _error = fileProblemText(l10n, e.problem, e.details),
+        );
+      }
+    }
+    final inTime = await _chat.scheduled.withdraw(
+      entry.id,
+      toDraft: file == null,
+    );
+    if (!mounted) return;
+    if (!inTime) return setState(() => _error = l10n.scheduleTooLate);
+    _input.text = _chat.draft(_conversation.id);
+    setState(() {
+      _attachment = attachment ?? _attachment;
+      _replyTo ??= _chat.repliedTo(message);
+      _scheduledAt = DateTime.fromMillisecondsSinceEpoch(entry.at * 1000);
+    });
+    _focus.requestFocus();
+  }
+
+  Future<void> _deleteScheduled(ScheduledMessage entry) async {
+    final l10n = context.l10n;
+    setState(() => _error = null);
+    final inTime = await _chat.scheduled.withdraw(entry.id);
+    if (mounted && !inTime) setState(() => _error = l10n.scheduleTooLate);
   }
 
   Future<void> _sendAgain(ChatMessage message) async {
@@ -722,6 +830,7 @@ class _ChatViewState extends State<ChatView> {
     // the server of an image learns who reads it, so one from a stranger waits
     final accepted = _chat.isAccepted(_conversation);
     final pending = _chat.pendingFilesOf(_conversation);
+    final scheduled = _chat.scheduledIn(_conversation);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     final blocked = _chat.everyoneBlocked(_conversation);
     final canSend = _chat.canWrite && _chat.canReach(_conversation);
@@ -864,7 +973,9 @@ class _ChatViewState extends State<ChatView> {
                       pubkey: others.first,
                       onRemoved: _onRemoved,
                     ),
-                  if (messages.isNotEmpty || pending.isNotEmpty)
+                  if (messages.isNotEmpty ||
+                      pending.isNotEmpty ||
+                      scheduled.isNotEmpty)
                     PopupMenuItem(
                       enabled: _chat.canWrite,
                       value: _removeConversation,
@@ -938,6 +1049,24 @@ class _ChatViewState extends State<ChatView> {
                 ),
         ),
         if (pending.isNotEmpty) _pendingFiles(pending),
+        if (scheduled.isNotEmpty)
+          ScheduledBar(
+            chat: _chat,
+            entries: scheduled,
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => ScheduledDialog(
+                chat: _chat,
+                conversation: _conversation,
+                // the composer holds one file
+                onEdit: (entry) =>
+                    entry.message.file != null && _attachment != null
+                    ? null
+                    : () => _editScheduled(entry),
+                onDelete: _deleteScheduled,
+              ),
+            ),
+          ),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1086,6 +1215,12 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
+  bool get _canSchedule =>
+      (_attachment != null || _input.text.trim().isNotEmpty) &&
+      !_sendingFile &&
+      _chat.canWrite &&
+      _chat.canReach(_conversation);
+
   Widget _composer() => Padding(
     // the send button ends where the bubbles do, and a padded tap target
     // already keeps it 4 from the edge
@@ -1112,23 +1247,33 @@ class _ChatViewState extends State<ChatView> {
             },
             child: PasteAttachments(
               onPaste: () => _attach(pasteAttachment),
-              child: TextField(
-                controller: _input,
-                focusNode: _focus,
-                enabled: _chat.canWrite,
-                minLines: 1,
-                maxLines: 6,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  hintText: _hint(context.l10n),
-                  enabledBorder: quietFieldBorder,
-                  disabledBorder: quietFieldBorder,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+              child: ListenableBuilder(
+                listenable: _input,
+                builder: (context, _) => TextField(
+                  controller: _input,
+                  focusNode: _focus,
+                  enabled: _chat.canWrite,
+                  minLines: 1,
+                  maxLines: 6,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    hintText: _hint(context.l10n),
+                    enabledBorder: quietFieldBorder,
+                    disabledBorder: quietFieldBorder,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    suffixIcon: _canSchedule
+                        ? IconButton(
+                            tooltip: context.l10n.sendLater,
+                            icon: const Icon(Icons.schedule_send),
+                            onPressed: _schedule,
+                          )
+                        : null,
                   ),
+                  onChanged: (text) => _chat.setDraft(_conversation.id, text),
                 ),
-                onChanged: (text) => _chat.setDraft(_conversation.id, text),
               ),
             ),
           ),
@@ -1442,7 +1587,7 @@ class _DeliveryNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    final states = chat.deliveries.of(message.id);
+    final states = chat.deliveriesOf(message.id);
     final recipients = message.participants.length - 1;
 
     Widget? note(

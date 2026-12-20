@@ -8,6 +8,7 @@ import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
+import 'package:iolite/src/chat/scheduler_client.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/event_cache.dart';
@@ -53,10 +54,12 @@ Future<(ChatService, Future<void> Function())> openChat(
   MockRelay relay, {
   FakeBlossom? blossom,
   NostrSigner? identity,
+  NostrSigner? dataKey,
   LocalStore? store,
+  Scheduler? scheduler,
 }) async {
   identity ??= _factory.createWithNewKeyPair();
-  final dataKey = _factory.createWithNewKeyPair();
+  dataKey ??= _factory.createWithNewKeyPair();
   final relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
   );
@@ -79,7 +82,11 @@ Future<(ChatService, Future<void> Function())> openChat(
     cache: cache,
     checks: checks,
   );
-  final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
+  final blossomServers = BlossomServersFetcher(
+    reqs: reqs,
+    nip65Fetcher: nip65,
+    relays: [relay.url],
+  );
   final signers = DataSigners(
     storage: const FlutterSecureStorage(),
     identityPubkey: identity.publicKey,
@@ -111,6 +118,8 @@ Future<(ChatService, Future<void> Function())> openChat(
     ),
     relayManager: relayManager,
     reqs: reqs,
+    publishes: RelayPublishes(relayManager: relayManager),
+    signerFactory: _factory,
     queue: queue,
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(httpClient: (blossom ?? FakeBlossom(const [])).client),
@@ -121,6 +130,8 @@ Future<(ChatService, Future<void> Function())> openChat(
       keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],
     ),
     dataRelays: [relay.url],
+    defaultScheduler: scheduler,
+    schedulerIndexers: [relay.url],
   );
   return (
     chat,

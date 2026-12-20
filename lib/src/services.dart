@@ -587,6 +587,8 @@ class Session extends ChangeNotifier {
         giftWrap: services.giftWrap,
         relayManager: services.relayManager,
         reqs: services.reqs,
+        publishes: services.publishes,
+        signerFactory: services.signerFactory,
         queue: services.queue,
         dmRelaysFetcher: services.dmRelays,
         blossom: services.blossom,
@@ -714,6 +716,7 @@ class Session extends ChangeNotifier {
       _useDataRelays();
       return 0;
     }
+    await chat?.scheduled.withdrawAll();
     await Future.wait(requests.skip(1).map(send));
     services.lists.forget(pubkey);
     return accepted;

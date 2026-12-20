@@ -475,6 +475,12 @@ String settingsOf(String conversationId) =>
     'iolite:conversation:$conversationId';
 const kBlockedState = 'iolite:blocked';
 
+/// The settings of the app, read with [settingsIn].
+const kSettingsState = 'iolite:settings';
+
+/// The setting of the app that lists the schedulers the user picked.
+const kSchedulersSetting = 'schedulers';
+
 /// The setting of a conversation that holds the seconds after which what the
 /// user sends there disappears.
 const kDisappearAfter = 'disappearAfter';

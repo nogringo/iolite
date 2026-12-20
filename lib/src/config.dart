@@ -22,6 +22,14 @@ const defaultBlossomServers = [
   'https://nostr.download',
 ];
 
+/// Holds the messages to send later and sends them (kind 5905), on the relay
+/// where it takes them, unless the user picks others. Run by the author of
+/// iolite, from
+/// https://github.com/nogringo/scheduler-dvm.
+const schedulerPubkey =
+    '25c75b8453b318c591ac8a09455fcdf96d9582d1636e4c0df87c5d43963f26d4';
+const schedulerRelay = 'wss://scheduler.nmail.li';
+
 const nostrConnectRelays = [
   'wss://promenade.fiatjaf.com',
   'wss://relay.ditto.pub',

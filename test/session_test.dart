@@ -11,6 +11,9 @@ import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/chat/scheduled.dart';
+import 'package:iolite/src/chat/scheduler_client.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
@@ -45,6 +48,8 @@ class _Services implements Services {
     relayManager: relayManager,
   );
   @override
+  final signerFactory = _factory;
+  @override
   final lists = MemoryEventCache();
   @override
   late final Nip65Fetcher nip65;
@@ -52,11 +57,13 @@ class _Services implements Services {
   late final DmRelaysFetcher dmRelays = DmRelaysFetcher(
     reqs: reqs,
     nip65Fetcher: nip65,
+    relays: [relay],
   );
   @override
   late final BlossomServersFetcher blossomServers = BlossomServersFetcher(
     reqs: reqs,
     nip65Fetcher: nip65,
+    relays: [relay],
   );
   @override
   final Blossom blossom = Blossom(httpClient: FakeBlossom(const []).client);
@@ -88,7 +95,9 @@ class _Services implements Services {
     ),
   )..start();
 
-  _Services(RelayUrl relay) {
+  final RelayUrl relay;
+
+  _Services(this.relay) {
     nip65 = Nip65Fetcher(reqs: reqs, relays: [relay]);
   }
 
@@ -496,6 +505,46 @@ void main() {
       final again = (await services.queue.listAll()).single;
       expect(again.id, own.id);
       expect(again.relays, isNot(contains(relay.url)));
+    });
+
+    test('cancels the messages a scheduler still holds', () async {
+      final session = await ready();
+      final scheduler = MockRelay();
+      await scheduler.start();
+      addTearDown(scheduler.stop);
+      final key = _factory.generateKeyPair();
+      await session.chat!.scheduled.keep(
+        ScheduledMessage(
+          ChatMessage.fromRumor(
+            Nip01Event(
+              pubkey: alice.publicKey,
+              kind: kChatMessageKind,
+              tags: [
+                ['p', aliceData.publicKey],
+              ],
+              content: 'later',
+              createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 86400,
+            ),
+          ),
+          jobs: [
+            ScheduledJob(
+              id: 'a' * 64,
+              recipient: aliceData.publicKey,
+              privateKey: key.privateKey,
+              requestId: 'b' * 64,
+              scheduler: (pubkey: 'c' * 64, relay: scheduler.url),
+            ),
+          ],
+        ),
+      );
+
+      await session.vanish(await session.signVanishRequests());
+      await _until(
+        () => scheduler.matchingEvents(Filter(kinds: [5])).isNotEmpty,
+      );
+      final cancellation = scheduler.events.single;
+      expect(cancellation.pubkey, key.publicKey);
+      expect(cancellation.getFirstTag('e'), 'b' * 64);
     });
 
     test('stays as it was when no relay answers', () async {

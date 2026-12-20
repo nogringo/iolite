@@ -111,7 +111,11 @@ Future<_Device> _device(
   for (final key in dataKeys) {
     await signers.add(key);
   }
-  final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
+  final blossomServers = BlossomServersFetcher(
+    reqs: reqs,
+    nip65Fetcher: nip65,
+    relays: [relay.url],
+  );
   final queue = PublishQueue.withDostr(
     relayManager,
     store: MemoryPublishQueueStore(),
@@ -137,6 +141,8 @@ Future<_Device> _device(
     ),
     relayManager: relayManager,
     reqs: reqs,
+    publishes: RelayPublishes(relayManager: relayManager),
+    signerFactory: _factory,
     queue: queue,
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(

@@ -44,9 +44,17 @@ ChatService _chat(FakeBlossom blossom) {
     relayManager: relayManager,
     eventVerifier: Bip340EventVerifier(),
   );
-  final nip65 = Nip65Fetcher(reqs: reqs);
-  final dmRelays = DmRelaysFetcher(reqs: reqs, nip65Fetcher: nip65);
-  final blossomServers = BlossomServersFetcher(reqs: reqs, nip65Fetcher: nip65);
+  final nip65 = Nip65Fetcher(reqs: reqs, relays: const []);
+  final dmRelays = DmRelaysFetcher(
+    reqs: reqs,
+    nip65Fetcher: nip65,
+    relays: const [],
+  );
+  final blossomServers = BlossomServersFetcher(
+    reqs: reqs,
+    nip65Fetcher: nip65,
+    relays: const [],
+  );
   return ChatService(
     identity: identity,
     dataSigners: DataSigners(
@@ -67,6 +75,8 @@ ChatService _chat(FakeBlossom blossom) {
     ),
     relayManager: relayManager,
     reqs: reqs,
+    publishes: RelayPublishes(relayManager: relayManager),
+    signerFactory: _factory,
     queue: PublishQueue.withDostr(
       relayManager,
       store: MemoryPublishQueueStore(),

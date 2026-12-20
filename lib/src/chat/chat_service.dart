@@ -25,6 +25,9 @@ import 'file_cipher.dart';
 import 'models.dart';
 import 'pending_file.dart';
 import 'relay_history.dart';
+import 'scheduled.dart';
+import 'scheduler_client.dart';
+import 'scheduler_directory.dart';
 
 /// NIP-02: the people an identity follows.
 const kFollowListKind = 3;
@@ -71,6 +74,8 @@ class ChatService extends ChangeNotifier {
   final GiftWrap giftWrap;
   final RelayManager relayManager;
   final RelayReqs reqs;
+  final RelayPublishes publishes;
+  final LocalSignerFactory signerFactory;
   final PublishQueue queue;
   final DmRelaysFetcher dmRelaysFetcher;
   final Blossom blossom;
@@ -98,6 +103,35 @@ class ChatService extends ChangeNotifier {
     store: store.store,
     queue: queue,
     account: me,
+    onChanged: _changed,
+  );
+
+  /// Where the messages to send later are left, unless the user picked
+  /// others.
+  final Scheduler defaultScheduler;
+
+  late final _schedulerClient = SchedulerClient(
+    relayManager: relayManager,
+    reqs: reqs,
+    publishes: publishes,
+    signerFactory: signerFactory,
+  );
+
+  late final schedulerDirectory = SchedulerDirectory(
+    _schedulerClient,
+    indexers: schedulerIndexers,
+  );
+
+  /// Where the schedulers are looked for, null for the usual relays.
+  final List<RelayUrl>? schedulerIndexers;
+
+  late final scheduled = ScheduledMessages(
+    store: store,
+    queue: queue,
+    client: _schedulerClient,
+    account: me,
+    onOut: (scheduled) => _writing(_keepOut(scheduled)),
+    onWithdrawn: (scheduled) => _writing(_forgetWithdrawn(scheduled)),
     onChanged: _changed,
   );
 
@@ -231,6 +265,8 @@ class ChatService extends ChangeNotifier {
     required this.giftWrap,
     required this.relayManager,
     required this.reqs,
+    required this.publishes,
+    required this.signerFactory,
     required this.queue,
     required this.dmRelaysFetcher,
     required this.blossom,
@@ -240,7 +276,11 @@ class ChatService extends ChangeNotifier {
     required this.store,
     required this.list,
     List<RelayUrl> dataRelays = const [],
-  }) {
+    Scheduler? defaultScheduler,
+    this.schedulerIndexers,
+  }) : defaultScheduler =
+           defaultScheduler ??
+           (pubkey: schedulerPubkey, relay: RelayUrl.parse(schedulerRelay)) {
     outbox.relays = dataRelays;
   }
 
@@ -291,7 +331,8 @@ class ChatService extends ChangeNotifier {
         if (!everyoneBlocked(conversation))
           conversation:
               ?_lastHeaderOf(conversation)?.createdAt ??
-              pendingFilesOf(conversation).lastOrNull?.createdAt,
+              pendingFilesOf(conversation).lastOrNull?.createdAt ??
+              nextIn(conversation)?.at,
     };
     return latest.keys.toList()
       ..sort((a, b) => latest[b]!.compareTo(latest[a]!));
@@ -301,7 +342,8 @@ class ChatService extends ChangeNotifier {
   bool isAccepted(Conversation conversation) =>
       _settingsOf(conversation.id)[kAccepted] == true ||
       conversation.senders.contains(me) ||
-      pendingFilesOf(conversation).isNotEmpty;
+      pendingFilesOf(conversation).isNotEmpty ||
+      nextIn(conversation) != null;
 
   /// Whether [conversation] comes from strangers: the user has no part in it,
   /// and neither follows nor talks to anyone who wrote there.
@@ -319,7 +361,7 @@ class ChatService extends ChangeNotifier {
 
   /// Puts [conversation] with those the user takes part in.
   void accept(Conversation conversation) =>
-      _setSetting(conversation.id, kAccepted, true);
+      _setSetting(settingsOf(conversation.id), kAccepted, true);
 
   /// Accepts those of [conversations] where the last message of the user just
   /// left: they would look like those of strangers.
@@ -342,7 +384,9 @@ class ChatService extends ChangeNotifier {
     final conversation = _conversations[conversationIdOf({me, pubkey})];
     if (conversation == null) return null;
     final isEmpty =
-        conversation.headers.isEmpty && pendingFilesOf(conversation).isEmpty;
+        conversation.headers.isEmpty &&
+        pendingFilesOf(conversation).isEmpty &&
+        nextIn(conversation) == null;
     return isEmpty ? null : conversation;
   }
 
@@ -516,6 +560,7 @@ class ChatService extends ChangeNotifier {
     if (_closing) return;
     _scheduleExpiry();
     _started = true;
+    scheduled.start();
     unawaited(_fillDataRelays());
     if (_identityRelays.isNotEmpty) _subscribe();
     _changed();
@@ -547,6 +592,10 @@ class ChatService extends ChangeNotifier {
       if (reaction != null) _addReaction(reaction);
     }
     await _openMessages();
+    await scheduled.open();
+    for (final entry in scheduled.waiting) {
+      conversationWith({...entry.message.participants}..remove(me));
+    }
     await deliveries.open(isKept: _headers.containsKey);
     final relays = await store.messageRelays();
     if (relays != null) _useMessageRelays(relays);
@@ -792,6 +841,7 @@ class ChatService extends ChangeNotifier {
     for (final history in _histories) {
       history.retryNow();
     }
+    scheduled.retryNow();
     _lookupFailures = 0;
     if (_lookupTimer != null) unawaited(_lookUp());
     unawaited(_sendWaitingFiles());
@@ -1114,10 +1164,7 @@ class ChatService extends ChangeNotifier {
       case (kDataRecordKind, {'rumor': final json} && final record):
         final rumor = Nip01Event.tryFromJson(json);
         if (rumor == null || !rumor.hasValidId || rumor.pubkey != me) return;
-        final expiresAt = switch (record['expiration']) {
-          final int seconds => seconds,
-          _ => null,
-        };
+        final expiresAt = _expirationIn(record);
         if (_isPast(expiresAt)) return;
         await outbox.keep(event);
         final copies = {dataPubkey: event.id};
@@ -1129,8 +1176,30 @@ class ChatService extends ChangeNotifier {
           case kDeletionKind:
             await _applyDeletion(rumor);
         }
+      case (
+        kDataRecordKind,
+        {'scheduled': final json, 'jobs': final List jobs} && final record,
+      ):
+        final rumor = Nip01Event.tryFromJson(json);
+        if (rumor == null || !rumor.hasValidId || rumor.pubkey != me) return;
+        final expiresAt = _expirationIn(record);
+        if (!_isMessage(rumor) || _isPast(expiresAt)) return;
+        await outbox.keep(event);
+        await _keepScheduled(
+          ScheduledMessage(
+            ChatMessage.fromRumor(rumor, expiresAt: expiresAt),
+            jobs: jobs.map(ScheduledJob.tryFromMap).nonNulls.toList(),
+          ),
+          {dataPubkey: event.id},
+        );
     }
   }
+
+  static int? _expirationIn(Map<String, Object?> record) =>
+      switch (record['expiration']) {
+        final int seconds => seconds,
+        _ => null,
+      };
 
   /// NIP-17 puts the expiration on the wrap and on the seal: the earliest of
   /// the two.
@@ -1286,6 +1355,7 @@ class ChatService extends ChangeNotifier {
     await store.deleteMessages(left);
     await store.deleteReactions(reactions);
     await deliveries.forget(left);
+    await scheduled.forget(left);
     unawaited(
       _deleteFiles(
         othersKeepThem
@@ -1337,6 +1407,7 @@ class ChatService extends ChangeNotifier {
         .toList();
     if (fresh.isEmpty) return;
     await store.markDeleted(fresh);
+    if (isRemoval) await _forgetScheduled(ids);
     final taken = [
       for (final id in ids)
         if (_headers[id] case final header?
@@ -1400,17 +1471,7 @@ class ChatService extends ChangeNotifier {
           ),
         ),
     ];
-    final removals = [
-      for (final some in ids.slices(_maxDeleted))
-        Nip01Event(
-          pubkey: me,
-          kind: kDeletionKind,
-          tags: [
-            for (final id in some) ['e', id],
-          ],
-          content: '',
-        ),
-    ];
+    final removals = ids.slices(_maxDeleted).map(_removalOf).toList();
     for (final removal in removals) {
       for (final key in keys) {
         await _publishData(await _copy(removal, key, null));
@@ -1428,6 +1489,15 @@ class ChatService extends ChangeNotifier {
     }
   }
 
+  Nip01Event _removalOf(List<String> ids) => Nip01Event(
+    pubkey: me,
+    kind: kDeletionKind,
+    tags: [
+      for (final id in ids) ['e', id],
+    ],
+    content: '',
+  );
+
   /// Takes away all there is in [conversation], as [removeMessages] does. It
   /// comes back if someone writes there again.
   Future<void> removeConversation(Conversation conversation) =>
@@ -1443,6 +1513,9 @@ class ChatService extends ChangeNotifier {
     for (final conversation in conversations) {
       for (final file in pendingFilesOf(conversation)) {
         await cancelFile(file);
+      }
+      for (final entry in scheduledIn(conversation)) {
+        unawaited(scheduled.withdraw(entry.id));
       }
       setDraft(conversation.id, '');
     }
@@ -1505,6 +1578,7 @@ class ChatService extends ChangeNotifier {
     if (_isPast(message.expiresAt)) return;
     final deletion = _deletionOf(message);
     await _publishRumor(deletion, message.participants, message.expiresAt);
+    await scheduled.drop(message.id);
     await _applyDeletion(deletion);
   }
 
@@ -1620,6 +1694,371 @@ class ChatService extends ChangeNotifier {
     );
   }
 
+  /// Where the messages to send later are left. Each one gets them all, so
+  /// they go out even when another is down.
+  List<Scheduler> get schedulers => [
+    for (final (:scheduler, name: _) in _picked) scheduler,
+  ];
+
+  /// What [scheduler] calls itself when the user picked it, or the host of its
+  /// relay.
+  String schedulerNameOf(Scheduler scheduler) =>
+      _picked
+          .firstWhereOrNull((e) => e.scheduler.pubkey == scheduler.pubkey)
+          ?.name ??
+      Uri.parse(scheduler.relay).host;
+
+  List<({Scheduler scheduler, String? name})> get _picked {
+    final settings = settingsIn(_state[kSettingsState]?.content);
+    final picked = <String, ({Scheduler scheduler, String? name})>{};
+    if (settings[kSchedulersSetting] case final List<Object?> entries) {
+      for (final entry in entries) {
+        if (entry case {
+          'pubkey': final String pubkey,
+          'relay': final String url,
+          'name': final String? name,
+        }) {
+          final relay = pubkey == defaultScheduler.pubkey
+              ? defaultScheduler.relay
+              : RelayUrl.tryParse(url);
+          if (relay == null) continue;
+          picked[pubkey] = (
+            scheduler: (pubkey: pubkey, relay: relay),
+            name: name,
+          );
+        }
+      }
+    }
+    return picked.isEmpty
+        ? [(scheduler: defaultScheduler, name: null)]
+        : picked.values.take(kMaxSchedulers).toList();
+  }
+
+  void _pick(List<({Scheduler scheduler, String? name})> picked) {
+    final isDefault =
+        picked.length == 1 && picked.single.scheduler == defaultScheduler;
+    _setSetting(
+      kSettingsState,
+      kSchedulersSetting,
+      isDefault
+          ? null
+          : [
+              for (final (:scheduler, :name) in picked)
+                {
+                  'pubkey': scheduler.pubkey,
+                  'relay': scheduler.relay,
+                  'name': name,
+                },
+            ],
+    );
+  }
+
+  /// Leaves the next messages with the scheduler [pubkey] too, which calls
+  /// itself [name], on each device of the user. It is looked for on [hints]
+  /// besides its own relays.
+  ///
+  /// Throws a [ScheduleException] when it does not take a test.
+  Future<void> addScheduler(
+    String pubkey, {
+    String? name,
+    List<RelayUrl> hints = const [],
+  }) async {
+    if (!canWrite) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    bool isFree() =>
+        _picked.length < kMaxSchedulers &&
+        schedulers.every((scheduler) => scheduler.pubkey != pubkey);
+    if (!isFree()) return;
+    final found = pubkey == defaultScheduler.pubkey
+        ? defaultScheduler
+        : await schedulerDirectory.reach(pubkey, hints: hints);
+    // another device may have changed them in the meantime
+    if (_closing || !isFree()) return;
+    _pick([..._picked, (scheduler: found, name: name)]);
+  }
+
+  /// Leaves no more message with the scheduler [pubkey], unless it is the only
+  /// one. Those it has stay there.
+  void removeScheduler(String pubkey) {
+    final others = _picked.where((e) => e.scheduler.pubkey != pubkey).toList();
+    if (others.isNotEmpty) _pick(others);
+  }
+
+  /// Leaves [content] with the [schedulers], which send it to [others] at [at]
+  /// whether this device is on or not. The identity seals it now, one copy per
+  /// recipient as for any message. A note to oneself needs no scheduler.
+  ///
+  /// Gives the schedulers that did not take it. Throws a [ScheduleException]
+  /// when none did, and nothing is sent then.
+  Future<List<Scheduler>> schedule(
+    Set<String> others,
+    String content, {
+    required DateTime at,
+    ChatMessage? replyTo,
+  }) async {
+    final (_, missing) = await _schedule(
+      others,
+      await _findRelaysOf(others.difference({me})),
+      kind: kChatMessageKind,
+      content: content,
+      tags: [?_replyTag(others, replyTo)],
+      at: at,
+    );
+    return missing;
+  }
+
+  /// Leaves a file with the [schedulers], as [schedule] does a text. The servers
+  /// get it now, encrypted, and have it until then.
+  ///
+  /// Throws a [ChatFileException] when it is too large or no server takes it.
+  Future<List<Scheduler>> scheduleFile(
+    Set<String> others,
+    Uint8List bytes, {
+    required String mimeType,
+    required DateTime at,
+    int? width,
+    int? height,
+    ChatMessage? replyTo,
+  }) async {
+    if (!canWrite) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    final replyTag = _replyTag(others, replyTo);
+    final (file, encrypted) = await _encryptFile(
+      bytes,
+      mimeType: mimeType,
+      width: width,
+      height: height,
+    );
+    final relays = await _findRelaysOf(others.difference({me}));
+    final results = await _upload(file, encrypted);
+    final urls = uploadedUrls(results, file.sha256!);
+    if (urls.isEmpty) {
+      throw ChatFileException(
+        ChatFileProblem.notUploaded,
+        uploadRefusals(results),
+      );
+    }
+    final uploaded = file.at(urls);
+    final Nip01Event rumor;
+    final List<Scheduler> missing;
+    try {
+      (rumor, missing) = await _schedule(
+        others,
+        relays,
+        kind: kFileMessageKind,
+        content: uploaded.url,
+        tags: [?replyTag, ...uploaded.toTags()],
+        at: at,
+      );
+    } catch (_) {
+      unawaited(_deleteFile(uploaded));
+      rethrow;
+    }
+    if (scheduled.has(rumor.id)) _keepFile(rumor.id, bytes);
+    return missing;
+  }
+
+  Future<(Nip01Event, List<Scheduler>)> _schedule(
+    Set<String> others,
+    Map<String, List<RelayUrl>> relays, {
+    required int kind,
+    required String content,
+    required List<List<String>> tags,
+    required DateTime at,
+  }) async {
+    final keys = writableKeys;
+    if (keys.isEmpty) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    final rumor = _rumorFor(
+      others,
+      kind: kind,
+      content: content,
+      tags: tags,
+      createdAt: at.millisecondsSinceEpoch ~/ 1000,
+    );
+    if (scheduled.has(rumor.id)) return (rumor, const <Scheduler>[]);
+    final schedulers = this.schedulers;
+    final timer = disappearAfter(conversationIdOf({me, ...others}));
+    final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
+    final wraps = {
+      for (final recipient in relays.keys)
+        recipient: await _wrap(rumor, recipient, expiresAt),
+    };
+    final requests = [
+      for (final scheduler in schedulers)
+        for (final MapEntry(key: recipient, value: wrap) in wraps.entries)
+          await _schedulerClient.prepare(
+            wrap,
+            scheduler: scheduler,
+            recipient: recipient,
+            relays: relays[recipient]!,
+            at: rumor.createdAt,
+          ),
+    ];
+    final entry = ScheduledMessage(
+      ChatMessage.fromRumor(rumor, expiresAt: expiresAt),
+      jobs: [for (final (job, _) in requests) job],
+    );
+    Future<List<Nip01Event>> copy() async => [
+      for (final key in keys) await _scheduledCopy(entry, key),
+    ];
+    // sealed first: a signer that refuses then leaves nothing to take back
+    var copies = await copy();
+    if (_closing) return (rumor, const <Scheduler>[]);
+    conversationWith(others);
+    final missing = await scheduled.leave(
+      entry,
+      requests: requests,
+      onTaken: () async {
+        if (entry.jobs.length < requests.length) {
+          try {
+            copies = await copy();
+          } on SignerRequestException {
+            // the first ones name a scheduler too many, which another device
+            // waits for when it takes the message back
+          }
+        }
+        await _keepCopies(rumor.id, _idsOf(copies));
+        for (final copy in copies) {
+          await _publishData(copy);
+        }
+      },
+    );
+    return (rumor, missing);
+  }
+
+  /// The messages to [conversation] that did not go out yet, the next one
+  /// first.
+  List<ScheduledMessage> scheduledIn(Conversation conversation) => [
+    for (final entry in scheduled.waiting)
+      if (entry.message.conversationId == conversation.id) entry,
+  ];
+
+  /// The next message to [conversation], but for those the user took back.
+  ScheduledMessage? nextIn(Conversation conversation) =>
+      scheduledIn(conversation).firstWhereOrNull((e) => !e.isWithdrawing);
+
+  /// Where each of [recipients] receives messages, but for those of a group
+  /// who do not say it.
+  Future<Map<String, List<RelayUrl>>> _findRelaysOf(
+    Set<String> recipients,
+  ) async {
+    if (recipients.isEmpty) return const {};
+    final relays = <String, List<RelayUrl>>{};
+    final lookups = await dmRelaysFetcher.lookupAll(recipients);
+    for (final recipient in recipients) {
+      switch (lookups[recipient]) {
+        case EventFound(:final event) when dmRelaysOf(event).isNotEmpty:
+          relays[recipient] = dmRelaysOf(event);
+        case EventFound() || EventNotFound():
+          break;
+        case EventUnavailable() || null:
+          throw const ScheduleException(ScheduleProblem.recipientNotFound);
+      }
+    }
+    if (relays.isNotEmpty) return relays;
+    throw const ScheduleException(ScheduleProblem.recipientNotFound);
+  }
+
+  /// What the other devices need to show [entry], and to take it back.
+  Future<Nip01Event> _scheduledCopy(ScheduledMessage entry, NostrSigner key) =>
+      _record(
+        key,
+        {
+          'scheduled': entry.message.rumor.withoutSig().toJson(),
+          'jobs': [for (final job in entry.jobs) job.toMap()],
+        },
+        expiresAt: entry.message.expiresAt,
+        // a relay does not take an event of the days to come
+        before: _now(),
+      );
+
+  /// A message scheduled from another device.
+  Future<void> _keepScheduled(
+    ScheduledMessage entry,
+    Map<String, String> copies,
+  ) async {
+    final ChatMessage(:rumor, :expiresAt, :participants) = entry.message;
+    if (_isGone(rumor.id, me)) return copies.forEach(_deleteLater);
+    if (holds(rumor.id) || !ScheduledMessages.isFollowed(entry.at)) {
+      return _keepMessage(rumor, expiresAt: expiresAt, copies: copies);
+    }
+    await _keepCopies(rumor.id, copies);
+    conversationWith({...participants}..remove(me));
+    await scheduled.keep(entry);
+  }
+
+  /// Puts a scheduled message that went out with the others.
+  Future<void> _keepOut(ScheduledMessage entry) async {
+    final ChatMessage(:id, :rumor, :expiresAt) = entry.message;
+    await _keepMessage(rumor, expiresAt: expiresAt);
+    if (_disposed) return;
+    if (!holds(id)) {
+      // it was deleted from another device, or expired while this one was off
+      await _forgetScheduled({id});
+    } else if (_copies[id] == null) {
+      // the app closed right after the schedulers took it
+      unawaited(_copyOut(entry.message));
+    }
+  }
+
+  Future<void> _copyOut(ChatMessage message) async {
+    try {
+      for (final key in writableKeys) {
+        final copy = await _copy(message.rumor, key, message.expiresAt);
+        if (_disposed || !holds(message.id)) return;
+        await _publishData(copy);
+        await _keepCopies(message.id, {key.publicKey: copy.id});
+      }
+    } on SignerRequestException {
+      // this device keeps it
+    }
+  }
+
+  /// Tells the other devices of the user that nobody gets [entry].
+  Future<void> _forgetWithdrawn(ScheduledMessage entry) async {
+    if (entry.becomesDraft) {
+      final ChatMessage(:conversationId, :content) = entry.message;
+      final written = draft(conversationId);
+      setDraft(
+        conversationId,
+        written.isEmpty ? content : '$content\n\n$written',
+      );
+    }
+    unawaited(_deleteFiles([entry.message]));
+    final removal = _removalOf([entry.id]);
+    await _applyDeletion(removal);
+    try {
+      for (final key in writableKeys) {
+        await _publishData(await _copy(removal, key, null));
+      }
+    } on SignerRequestException {
+      // they learn from the schedulers that they will not send it
+    }
+  }
+
+  /// Forgets those of the messages [ids] that never were among the others.
+  Future<void> _forgetScheduled(Set<String> ids) async {
+    final gone = [
+      for (final id in ids)
+        if (_copies.containsKey(id) &&
+            !holds(id) &&
+            !_reactions.containsKey(id))
+          id,
+    ];
+    for (final id in gone) {
+      _deleteCopiesOf(id);
+      _forgetCopies(id);
+      _filesInMemory -= _files.remove(id)?.length ?? 0;
+    }
+    await store.deleteMessages(gone);
+    await scheduled.forget(ids.where((id) => !holds(id)));
+    if (gone.isNotEmpty) _changed();
+  }
+
   List<String>? _replyTag(Set<String> others, ChatMessage? replyTo) {
     if (replyTo == null) return null;
     if (replyTo.conversationId != conversationIdOf({me, ...others})) {
@@ -1654,30 +2093,16 @@ class ChatService extends ChangeNotifier {
       throw StateError('No data key of the dm scope is reachable here');
     }
     final replyTag = _replyTag(others, replyTo);
-    if (bytes.length > kMaxFileBytes) {
-      throw const ChatFileException(ChatFileProblem.tooLarge);
-    }
-    final key = _randomBytes(32);
-    final nonce = _randomBytes(12);
-    final encrypted = await aesGcm(
-      encrypt: true,
-      data: bytes,
-      key: key,
-      nonce: nonce,
+    final (encryptedFile, encrypted) = await _encryptFile(
+      bytes,
+      mimeType: mimeType,
+      width: width,
+      height: height,
     );
     final file = PendingFile(
       id: hexOf(_randomBytes(16)),
       others: others,
-      file: ChatFile(
-        url: '',
-        mimeType: mimeType,
-        key: key,
-        nonce: nonce,
-        sha256: sha256.convert(encrypted).toString(),
-        width: width,
-        height: height,
-        size: encrypted.length,
-      ),
+      file: encryptedFile,
       replyTag: replyTag,
       createdAt: _now(),
     );
@@ -1696,6 +2121,62 @@ class ChatService extends ChangeNotifier {
     conversationWith(others);
     _changed();
     _sendWaitingLater();
+  }
+
+  /// What a message says of the file [bytes], but for where it is, and the
+  /// bytes to upload.
+  Future<(ChatFile, Uint8List)> _encryptFile(
+    Uint8List bytes, {
+    required String mimeType,
+    int? width,
+    int? height,
+  }) async {
+    if (bytes.length > kMaxFileBytes) {
+      throw const ChatFileException(ChatFileProblem.tooLarge);
+    }
+    final key = _randomBytes(32);
+    final nonce = _randomBytes(12);
+    final encrypted = await aesGcm(
+      encrypt: true,
+      data: bytes,
+      key: key,
+      nonce: nonce,
+    );
+    final file = ChatFile(
+      url: '',
+      mimeType: mimeType,
+      key: key,
+      nonce: nonce,
+      sha256: sha256.convert(encrypted).toString(),
+      width: width,
+      height: height,
+      size: encrypted.length,
+    );
+    return (file, encrypted);
+  }
+
+  /// What each server answers to [encrypted], the bytes of [file].
+  Future<List<BlobUploadResult>> _upload(
+    ChatFile file,
+    Uint8List encrypted,
+  ) async {
+    try {
+      return await blossom
+          .uploadBlob(
+            data: encrypted,
+            serverUrls: await blossomServersFor(
+              blossomServers,
+              me,
+              fallback: defaultFileServers,
+            ),
+            contentType: 'application/octet-stream',
+            auth: AuthPolicy.require(writableKeys.first),
+            precomputedSha256: file.sha256!,
+          )
+          .done;
+    } on Exception catch (e) {
+      throw ChatFileException(ChatFileProblem.notUploaded, '$e');
+    }
   }
 
   /// The files of [conversation] that no server answered for yet, or that
@@ -1767,27 +2248,9 @@ class ChatService extends ChangeNotifier {
     PendingFile pending,
     Uint8List encrypted,
   ) async {
-    final hash = pending.file.sha256!;
-    final List<BlobUploadResult> results;
-    try {
-      results = await blossom
-          .uploadBlob(
-            data: encrypted,
-            serverUrls: await blossomServersFor(
-              blossomServers,
-              me,
-              fallback: defaultFileServers,
-            ),
-            contentType: 'application/octet-stream',
-            auth: AuthPolicy.require(writableKeys.first),
-            precomputedSha256: hash,
-          )
-          .done;
-    } on Exception catch (e) {
-      throw ChatFileException(ChatFileProblem.notUploaded, '$e');
-    }
+    final results = await _upload(pending.file, encrypted);
     if (_disposed || !_pendingFiles.containsKey(pending.id)) return null;
-    final urls = uploadedUrls(results, hash);
+    final urls = uploadedUrls(results, pending.file.sha256!);
     if (urls.isEmpty) {
       if (results.any(mayTakeLater)) return null;
       throw ChatFileException(
@@ -1886,29 +2349,33 @@ class ChatService extends ChangeNotifier {
   /// server that is not reached keeps it: what stays there is encrypted with
   /// a key that went with the message.
   Future<void> _deleteFiles(Iterable<ChatMessage> messages) async {
+    for (final message in messages) {
+      if (message.sender != me) continue;
+      if (message.file case final file?) await _deleteFile(file);
+    }
+  }
+
+  Future<void> _deleteFile(ChatFile file) async {
+    final hash = file.sha256;
+    if (hash == null) return;
     final signers = [
       for (final key in list.keysOf(kDmScope))
         ?dataSigners.signerOf(key.pubkey),
     ];
-    for (final message in messages) {
-      final file = message.file;
-      final hash = file?.sha256;
-      if (file == null || hash == null || message.sender != me) continue;
-      final servers = {
-        for (final url in [file.url, ...file.fallbacks]) Uri.parse(url).origin,
-      }.toList();
-      for (final signer in signers) {
-        if (_disposed) return;
-        try {
-          final results = await blossom.deleteBlob(
-            sha256: hash,
-            serverUrls: servers,
-            auth: AuthPolicy.require(signer),
-          );
-          if (results.any((result) => result.success)) break;
-        } catch (_) {
-          // nobody waits for it: the next key may be the one that uploaded
-        }
+    final servers = {
+      for (final url in [file.url, ...file.fallbacks]) Uri.parse(url).origin,
+    }.toList();
+    for (final signer in signers) {
+      if (_disposed) return;
+      try {
+        final results = await blossom.deleteBlob(
+          sha256: hash,
+          serverUrls: servers,
+          auth: AuthPolicy.require(signer),
+        );
+        if (results.any((result) => result.success)) return;
+      } catch (_) {
+        // nobody waits for it: the next key may be the one that uploaded
       }
     }
   }
@@ -1935,6 +2402,7 @@ class ChatService extends ChangeNotifier {
     required int kind,
     String content = '',
     List<List<String>> tags = const [],
+    int? createdAt,
   }) {
     final recipients = others.difference({me});
     return Nip01Event(
@@ -1946,6 +2414,7 @@ class ChatService extends ChangeNotifier {
         ...tags,
       ],
       content: content,
+      createdAt: createdAt,
     );
   }
 
@@ -2007,7 +2476,7 @@ class ChatService extends ChangeNotifier {
   /// messages by now. One identity signature for each wrap the queue no
   /// longer has.
   Future<void> sendAgain(ChatMessage message) async {
-    final missed = deliveries.of(message.id);
+    final missed = deliveriesOf(message.id);
     await findMessageRelays(missed.keys.toSet(), refresh: true);
     for (final MapEntry(key: recipient, value: state) in missed.entries) {
       if (_disposed || _isPast(message.expiresAt)) return;
@@ -2015,19 +2484,28 @@ class ChatService extends ChangeNotifier {
       if (state == DeliveryState.failed && _unreachable.contains(recipient)) {
         continue;
       }
-      final wrapId = deliveries.wrapOf(message.id, recipient);
       // it arrived, or the message was taken back
-      if (wrapId == null) continue;
+      if (!deliveriesOf(message.id).containsKey(recipient)) continue;
+      final wrapId = deliveries.wrapOf(message.id, recipient);
       // the queue never asks again a relay that refused
-      final removed = await queue.remove(wrapId, account: me);
+      final removed = wrapId == null
+          ? null
+          : await queue.remove(wrapId, account: me);
       final wrap =
           removed?.event ??
           await _wrap(message.rumor, recipient, message.expiresAt);
       if (!holds(message.id)) return;
       await _publishWrap(wrap, recipient);
       await deliveries.follow(message.id, {recipient: wrap.id});
+      await scheduled.handOver(message.id, recipient);
     }
   }
+
+  /// Those the message [id] did not reach yet, see [Deliveries.of].
+  Map<String, DeliveryState> deliveriesOf(String id) => {
+    ...scheduled.deliveriesOf(id),
+    ...deliveries.of(id),
+  };
 
   /// The id of each of [copies] by its data key.
   static Map<String, String> _idsOf(List<Nip01Event> copies) => {
@@ -2086,19 +2564,28 @@ class ChatService extends ChangeNotifier {
   /// [rumor] as [key] keeps it. Its recipients know its exact times, which
   /// would point them to the data key: the event shows blurred ones.
   Future<Nip01Event> _copy(Nip01Event rumor, NostrSigner key, int? expiresAt) =>
-      sealData(
+      _record(
         key,
-        kind: kDataRecordKind,
-        tags: [
-          if (expiresAt != null)
-            ['expiration', '${(expiresAt / _day).ceil() * _day}'],
-        ],
-        content: {
-          'rumor': rumor.withoutSig().toJson(),
-          'expiration': ?expiresAt,
-        },
-        createdAt: _upToTwoDaysBefore(rumor.createdAt),
+        {'rumor': rumor.withoutSig().toJson()},
+        expiresAt: expiresAt,
+        before: rumor.createdAt,
       );
+
+  Future<Nip01Event> _record(
+    NostrSigner key,
+    Map<String, Object?> content, {
+    required int? expiresAt,
+    required int before,
+  }) => sealData(
+    key,
+    kind: kDataRecordKind,
+    tags: [
+      if (expiresAt != null)
+        ['expiration', '${(expiresAt / _day).ceil() * _day}'],
+    ],
+    content: {...content, 'expiration': ?expiresAt},
+    createdAt: _upToTwoDaysBefore(before),
+  );
 
   static const _day = 24 * 60 * 60;
 
@@ -2134,6 +2621,14 @@ class ChatService extends ChangeNotifier {
           await _keepCopies(message.id, {key.publicKey: copyId});
         }
       }
+    }
+    for (final entry in scheduled.waiting) {
+      if (_disposed) return;
+      if (isHeld(entry.id)) continue;
+      final copy = await _scheduledCopy(entry, key);
+      if (_disposed || !scheduled.has(entry.id)) continue;
+      await _publishData(copy);
+      await _keepCopies(entry.id, {key.publicKey: copy.id});
     }
     for (final reaction in _reactions.values.toList()) {
       if (_disposed) return;
@@ -2172,17 +2667,18 @@ class ChatService extends ChangeNotifier {
     if (!canWrite) {
       throw StateError('No data key of the dm scope is reachable here');
     }
-    _setSetting(conversationId, kDisappearAfter, seconds > 0 ? seconds : null);
+    _setSetting(
+      settingsOf(conversationId),
+      kDisappearAfter,
+      seconds > 0 ? seconds : null,
+    );
   }
 
   /// Null takes the setting away.
-  void _setSetting(String conversationId, String name, Object? value) {
-    final settings = {..._settingsOf(conversationId)};
+  void _setSetting(String state, String name, Object? value) {
+    final settings = {...settingsIn(_state[state]?.content)};
     value == null ? settings.remove(name) : settings[name] = value;
-    _setState(
-      settingsOf(conversationId),
-      settings.isEmpty ? '' : jsonEncode(settings),
-    );
+    _setState(state, settings.isEmpty ? '' : jsonEncode(settings));
   }
 
   /// Hides or shows again the messages of [pubkey]. The list is state of the
@@ -2195,6 +2691,12 @@ class ChatService extends ChangeNotifier {
     final next = {...this.blocked};
     if (!(blocked ? next.add(pubkey) : next.remove(pubkey))) return;
     _setState(kBlockedState, jsonEncode(next.toList()..sort()));
+    if (blocked) {
+      // their conversation is hidden: nothing would show what still goes out
+      for (final entry in scheduledIn(conversationWith({pubkey}))) {
+        unawaited(scheduled.withdraw(entry.id));
+      }
+    }
     unawaited(_writing(_readLasts()));
   }
 
@@ -2339,6 +2841,7 @@ class ChatService extends ChangeNotifier {
     await _followsFound?.cancel();
     await Future.wait(_histories.map((history) => history.close()));
     _histories.clear();
+    await scheduled.close();
     await _flushState();
     await _flushDeletions();
     _disposed = true;

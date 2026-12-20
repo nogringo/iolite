@@ -21,7 +21,9 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
 | Profile (kind 0) | identity | Others read it |
 | Upload of the profile picture (Blossom authorization, kind 24242) | identity | The profile names the picture, so a data key that uploaded it would be tied to the identity |
-| Copy of each sent message and reaction | data | Only the user reads it |
+| Request to send a message later (kind 5905), and to cancel it (kind 5) | one key per request | The scheduler does not learn who writes, nor that two requests come from the same person |
+| Try of a scheduler the user picks | keys thrown away | It is no message of the user |
+| Copy of each sent message and reaction, scheduled messages | data | Only the user reads it |
 | What the user removed for themselves | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
@@ -119,6 +121,7 @@ The events are those of NIP-78, read with `{"kinds": [78, 30078], "authors": [<d
 | Kind | Holds | Content, once decrypted |
 |------|-------|-------------------------|
 | 78, regular | what is written once: the copy of a message, a reaction or a deletion, and a removal | `{"rumor": <rumor>, "expiration": <seconds>}`, the second entry only when it disappears |
+| 78, regular | a message that did not go out yet, see [Scheduled messages](#scheduled-messages) | `{"scheduled": <rumor>, "jobs": [<job>], "expiration": <seconds>}`, the last entry only when it disappears |
 | 30078, addressable | what is rewritten: the state | `{"name": <name>, "content": <text>}` |
 
 A gift wrap hides who wrote an event from the relay. Here the writer is the reader, and the `p` tag named the data key anyway. Without the wrap, a relay replaces a state by its next version on its own, a deletion is a plain NIP-09 one, and reading costs the data key one decryption instead of two.
@@ -148,7 +151,7 @@ State is a kind 30078 signed by the data key, under one of these names:
 | `iolite:read:<conversation>` | `created_at` of the last message read |
 | `iolite:draft:<conversation>` | the unsent text |
 | `iolite:conversation:<conversation>` | JSON object of the settings of the conversation: `disappearAfter`, a number of seconds, and `accepted`, `true` for one the user takes part in (see [Requests](#requests)). The entries a client does not know are kept |
-| `iolite:settings` | app settings |
+| `iolite:settings` | JSON object of the app settings: `schedulers`, an array with the `pubkey`, the `relay` and the `name` of each one the user picked (see [Scheduled messages](#scheduled-messages)), absent for the one iolite proposes alone. The entries a client does not know are kept |
 | `iolite:blocked` | JSON array of the blocked pubkeys |
 
 `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
@@ -229,6 +232,38 @@ On the way in, a wrap whose `expiration` has passed is not opened, which spares 
 A message that only names a group is sent without the tag, or the name would go with it. A rotation writes the copies again with the expiration they had.
 
 This tidies up, it does not protect: a recipient whose client ignores NIP-40 keeps the message, and so does anyone who copied it.
+
+### Scheduled messages
+
+A text or a file can be sent at a date to come, up to a year ahead, whether the devices of the user are on or not. A [scheduler](https://github.com/nogringo/scheduler-dvm) holds it until then: a service that publishes a signed event at the time it is told (the Scheduler DVM spec, a NIP-90 kind 5905). iolite proposes the one at `wss://scheduler.nmail.li`, and the user may [pick others](#picking-schedulers), up to three at once.
+
+The rumor is made when the user schedules it, with the chosen time as its `created_at`, and the identity seals it at once. Each recipient has a gift wrap, and each wrap is a request of its own to each scheduler, with the message relays of that recipient. The seals and the wraps are dated up to two days before the chosen time, so nothing tells a recipient that the message was scheduled. The timer of the conversation counts from that time too.
+
+Each request is signed by a key made for it alone. The scheduler sees the gift wrap, who it is for, the relays and the time. It learns neither who writes nor what, and nothing in two requests says that they come from the same person, though both reach its relay from the same network address. That is why the requests of a group are not signed by one key, nor by a data key, which the recipients would then point to the identity.
+
+Several schedulers get the same gift wrap, so the message goes out even if one is down at that time. When they all send it, the relays get one event several times and keep it once: the recipient sees one message. The price is that each scheduler learns who it is for and when, and that each has to drop it when the user takes it back.
+
+A scheduler takes all the requests of a message or has none: when it refuses one or does not answer, iolite cancels those it may have. One scheduler is enough for the message to be scheduled, and the user reads which ones did not take it. Once one has it, the others have 3 seconds to answer. When none takes it, the text stays in the field. The answer of a scheduler is the kind 7000 that says `scheduled`, not the `OK` of the relay: a scheduler may read its requests on a relay that is not its own, which keeps them whether it is there or not. Once the message is scheduled, each `dm` key keeps the message in a kind 78, with the date blurred before now rather than before the chosen time, since relays refuse events from the future. Each of its `jobs` has what it takes to follow a request and to cancel it: `id`, `recipient`, `key` (the private key that signed it), `request` (the id of the kind 5905), `scheduler` and `relay`. Any device of the user can then show, change and cancel the message with a data key alone. A client that does not know `scheduled` ignores the event.
+
+When the time comes, each device shows the message among the others, and the kind 78 becomes its copy: nothing more is written. Each scheduler says in a kind 7000, encrypted to the key of the request, what became of it. A recipient has the message once one scheduler published it. Until then it reads as waiting to be sent, or as not sent when every scheduler failed, and the user can send it again as any other.
+
+A scheduled message is cancelled with a kind 5 signed by the key of each request. Once each scheduler that has it confirms, the data keys write a [removal](#removing-for-oneself) and delete their kind 78. Until then the message reads as being cancelled, with the names of those that did not answer: one that is down now could send it when it comes back. A day after the time of the message, iolite no longer waits for them. When one published it meanwhile, it is a sent message like any other and the user reads that it was too late. Changing a message is cancelling it and scheduling another. Deleting its conversation or blocking its recipient cancels it, and so does deleting the account from Nostr. Deleting the account from a device does not.
+
+A note to oneself asks the schedulers nothing: it waits under the data keys, and each device shows it at its time.
+
+A file is encrypted and uploaded when it is scheduled, not when it goes out, since no device may be on then. It is not scheduled when no server takes it: unlike a file sent now, it does not wait on the device. Cancelling it, or no scheduler taking it, has the data keys ask the servers to delete the blob. Changing it brings the file back to the composer, so iolite downloads it first. A file with a text under it makes two messages, as when they are sent now, the text one second later.
+
+Scheduling costs the identity what sending costs, one encryption and one signature per recipient, and cancelling costs it nothing.
+
+#### Picking schedulers
+
+The choice is kept under the data keys, so it holds on each device of the user. It goes for the next messages: each `job` names the scheduler that has it, and the ones already scheduled stay where they are, where they can still be cancelled.
+
+iolite lists the schedulers that announce themselves with a kind 31990 that has both `["k", "5905"]` and `["t", "scheduler"]`, read from the indexer relays. Other services use kind 5905 for something else, and the `t` tag tells them apart. The user can also type the npub or the nprofile of one that is not listed.
+
+The spec does not say where a scheduler takes its requests and answers them. iolite looks at its relay list (kind 10002): the relays it both reads and writes first, then the others it reads, after those of the nprofile. It tries four of them at once and keeps the first in that order where the scheduler answers.
+
+A try is a real request, for an empty gift wrap between two keys made for it, due the next day. It is cancelled as soon as the scheduler said `scheduled`, and the wrap expires before it is due in case it is not. A scheduler that does not answer, or refuses, is not picked, and the user reads why. An announcement proves nothing by itself: some stay on the relays long after their service stopped. The one iolite proposes is not tried.
 
 ### Files
 
@@ -347,6 +382,8 @@ From Nostr too, with NIP-62, before the device forgets the keys:
 2. If no relay accepts it, nothing else happens and the account stays.
 3. Each data key this device holds signs its own, which names the private relays alone. No relay gets a request that names both the identity and a data key.
 
+The messages still held by schedulers are cancelled, with the key of each request.
+
 A relay that did not answer is asked again by the publish queue, after the account is gone from the device. One that only takes authenticated events may refuse it then. The other devices of the user keep the account until it is deleted there, and the recipients keep their messages.
 
 ### Failed writes
@@ -394,6 +431,7 @@ A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxin
 - **Replies, past the first version.** The message being answered is kept by the screen, not with the draft: it does not follow the user to another device, and it is forgotten when the conversation is closed. An edit leaves the answers to the old text without their quote: NIP-17 has no event that ties the new id to the old one.
 - **Deletion and edit, past the first version.** A file is deleted but not edited. When iolite follows the deletion of a sender, it leaves the wrap on the message relays, though the recipient may delete it there as they do for what they remove: that would cost the identity one signature. A wrap that was opened before iolite kept which message each one holds may stay there too when its message is removed. A message the user sent is taken back for everyone, or removed with its conversation, but not removed alone for oneself. A client that does not read the wrapped kind 5 keeps the message.
 - **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A film is not played on Windows and Linux, where `video_player` has nothing: it is saved. A film that some action cameras made holds a track of positions, which stays in it.
+- **Scheduled messages, past the first version.** A server may drop the blob of a file before the message goes out, and nothing checks it. A scheduler that was down when a message was scheduled does not get it later. When no scheduler sends a message, no device of the user does it in their place: the user has to send it again. A recipient who changes their message relays before the time gets the message on the old ones. A member of a group who says nowhere how to reach them is only shown as missed once the message is out. What the scheduler says is kept 30 days: a device that was away longer takes the message as sent.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
 - **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes, alone or with all the others.
 - **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself, and the picture of the profile. A data key that another device holds alone asks nothing. When the private relays could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.

@@ -6,11 +6,13 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 import '../storage/local_store.dart';
 import 'models.dart';
 import 'pending_file.dart';
+import 'scheduled.dart';
 
 /// What the chat keeps on this device: opened rumors and their headers, when
 /// those that disappear do, where the copies of those the user sent are, what was taken
 /// back, the events already opened, how far each relay was read, the files
-/// that wait to be sent, and the latest version of each piece of state.
+/// that wait to be sent, the messages to send later, and the latest version of
+/// each piece of state.
 class ChatStore {
   final LocalStore store;
 
@@ -210,6 +212,17 @@ class ChatStore {
     await store.delete(Tables.pendingFiles, [id]);
     await store.delete(Tables.pendingBlobs, [id]);
   }
+
+  Future<List<ScheduledMessage>> scheduled() async => [
+    for (final entry in (await store.readAll(Tables.scheduled)).values)
+      ScheduledMessage.fromMap(jsonDecode(entry) as Map<String, Object?>),
+  ];
+
+  Future<void> putScheduled(ScheduledMessage entry) =>
+      store.write(Tables.scheduled, {entry.id: jsonEncode(entry.toMap())});
+
+  Future<void> deleteScheduled(Iterable<String> ids) =>
+      store.delete(Tables.scheduled, ids);
 
   Future<Map<String, StateEntry>> state() async => {
     for (final MapEntry(key: name, :value) in (await store.readAll(

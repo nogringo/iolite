@@ -8,6 +8,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 
 - One encryption and one signature per recipient of a message, as much again to take it back, and twice as much to edit it.
 - One encryption and one signature per recipient of a reaction, and as much again to take it back.
+- As much for a message to send at a later date as for one sent now, when it is scheduled. Nothing when it goes out, nor to cancel it, nor to pick another scheduler.
 - Nothing to send again a message that did not reach someone. Only when the publish queue gave up on it more than 30 days ago is it wrapped again, for one encryption and one signature.
 - Two decryptions per incoming message, once per device.
 - One encryption and one signature when the data key list or the private relay list (NIP-37, kind 10013) changes, and one decryption per device to read the new version.
@@ -19,7 +20,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One signature to delete the account from Nostr (NIP-62), and none to delete it from a device.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.
 
-The copy of each sent message and reaction, the read markers, the drafts, the accepted requests and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
+The copy of each sent message and reaction, the scheduled messages, the read markers, the drafts, the accepted requests and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
 
 ## Run
 
@@ -39,7 +40,7 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 
 - [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, the signers of the keys this device can reach, and how what they sign reaches the private relays.
 - [lib/src/self_list.dart](lib/src/self_list.dart): how a list the identity encrypts to itself is fetched and published, for the data keys and for the private relays ([private_relays.dart](lib/src/private_relays.dart)).
-- [lib/src/chat/](lib/src/chat/): messages, reactions, files and state (read markers, drafts) on top of NIP-59. [relay_history.dart](lib/src/chat/relay_history.dart) reads what the relays hold, page after page.
+- [lib/src/chat/](lib/src/chat/): messages, reactions, files and state (read markers, drafts) on top of NIP-59. [relay_history.dart](lib/src/chat/relay_history.dart) reads what the relays hold, page after page, and [scheduled.dart](lib/src/chat/scheduled.dart) follows what is to be sent later: [scheduler_client.dart](lib/src/chat/scheduler_client.dart) talks to the scheduler that holds it, and [scheduler_directory.dart](lib/src/chat/scheduler_directory.dart) finds others and tries them.
 - [lib/src/media_metadata.dart](lib/src/media_metadata.dart): takes out of a photo or a film what its camera wrote beside it.
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.

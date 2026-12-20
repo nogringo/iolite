@@ -25,6 +25,7 @@ import 'new_chat_dialog.dart';
 import 'npub_dialog.dart';
 import 'profile_widgets.dart';
 import 'removal.dart';
+import 'scheduled_messages.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
@@ -725,14 +726,17 @@ class _ConversationTile extends StatelessWidget {
     final others = conversation.othersThan(chat.me).toList();
     final last = chat.lastOf(conversation);
     final waiting = chat.pendingFilesOf(conversation).lastOrNull;
-    final at = last?.createdAt ?? waiting?.createdAt;
+    final next = chat.nextIn(conversation);
+    final at = last?.createdAt ?? waiting?.createdAt ?? next?.at;
     final unread = chat.unreadOf(conversation);
     final draft = chat.draft(conversation.id);
     final String preview;
     if (last == null) {
-      preview = waiting == null
-          ? ''
-          : l10n.ownMessagePreview(fileLabel(l10n, waiting.file));
+      preview = waiting != null
+          ? l10n.ownMessagePreview(fileLabel(l10n, waiting.file))
+          : next != null
+          ? l10n.scheduledPreview(scheduledExcerpt(l10n, chat, next))
+          : '';
     } else if (chat.isGroup(conversation) && last.onlyNames) {
       preview = last.subject!.isEmpty
           ? l10n.groupNameRemoved

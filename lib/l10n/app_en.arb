@@ -859,5 +859,100 @@
   "microphoneRefused": "iolite has no access to the microphone. Allow it in the settings of this device.",
   "notRecorded": "The recording did not work.",
   "fileWaiting": "No file server answers. It will be sent once one does.",
-  "metadataKept": "iolite could not remove where and when it was taken."
+  "metadataKept": "iolite could not remove where and when it was taken.",
+
+  "sendLater": "Send later",
+  "schedule": "Schedule",
+  "@schedule": {
+    "description": "Button that leaves a message to be sent later"
+  },
+  "date": "Date",
+  "time": "Time",
+  "scheduleNote": "{count, plural, =1{A scheduler keeps it encrypted until then, and sends it even if your devices are off. It knows who it is for and when, not who writes it nor what it says.} other{The schedulers keep it encrypted until then, and send it even if your devices are off. They know who it is for and when, not who writes it nor what it says.}}",
+  "@scheduleNote": {
+    "description": "A scheduler is a service on the network that sends a message at the time it is told",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "scheduleNoteToSelf": "It shows up then in this conversation, on all your devices.",
+  "schedulePast": "This time has passed. Pick a later one.",
+  "scheduleNowhere": "iolite could not find where to send it. Try again later.",
+  "schedulerUnreachable": "No scheduler answered. Try again later.",
+  "schedulerRefused": "The scheduler refused it: {reason}",
+  "@schedulerRefused": {
+    "placeholders": {
+      "reason": { "type": "String" }
+    }
+  },
+  "notScheduled": "Not scheduled: {error}",
+  "@notScheduled": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "scheduledFor": "Goes out {date} at {time}",
+  "@scheduledFor": {
+    "placeholders": {
+      "date": { "type": "String", "example": "Mon, Dec 21" },
+      "time": { "type": "String", "example": "9:00 AM" }
+    }
+  },
+  "scheduledWithout": "{count, plural, =1{Scheduled, but {names} did not take it.} other{Scheduled, but these did not take it: {names}.}}",
+  "@scheduledWithout": {
+    "description": "When only some of the schedulers the user picked have the message",
+    "placeholders": {
+      "count": { "type": "int" },
+      "names": { "type": "String" }
+    }
+  },
+  "scheduledCount": "{count, plural, =1{1 scheduled message} other{{count} scheduled messages}}",
+  "@scheduledCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "scheduledMessages": "Scheduled messages",
+  "scheduledPreview": "Scheduled: {text}",
+  "@scheduledPreview": {
+    "description": "In the list of conversations, where nothing was sent yet",
+    "placeholders": {
+      "text": { "type": "String" }
+    }
+  },
+  "scheduleTakingBack": "Being cancelled, waiting for {names}",
+  "@scheduleTakingBack": {
+    "description": "In place of the time of a scheduled message, until each scheduler confirms that it will not send it",
+    "placeholders": {
+      "names": { "type": "String" }
+    }
+  },
+  "scheduleDropped": "The scheduler will not send it.",
+  "scheduleDroppedBecause": "The scheduler will not send it: {reason}",
+  "@scheduleDroppedBecause": {
+    "placeholders": {
+      "reason": { "type": "String" }
+    }
+  },
+  "schedulers": "{count, plural, =1{Scheduler} other{Schedulers}}",
+  "@schedulers": {
+    "description": "The services that hold the messages to send later, on the dialog that picks them and on the row that opens it",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "schedulersHelper": "With several of them, {max} at most, a message goes out even if one is down. Each learns who your scheduled messages are for and when, so pick only services you trust. iolite tries them before using them.",
+  "@schedulersHelper": {
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "schedulerProposed": "Proposed by iolite",
+  "schedulersLookedFor": "Looking for other schedulers",
+  "schedulerOther": "Another one (npub or nprofile)",
+  "schedulerUse": "Use this scheduler",
+  "schedulerNotAnAddress": "This is neither an npub nor an nprofile.",
+  "schedulerNowhere": "No relay says where this scheduler takes its requests.",
+  "schedulerSilent": "It did not answer the try: it is off, or it is not a scheduler iolite can use.",
+  "scheduleTooLate": "Too late to cancel: it was already sent."
 }
