@@ -30,6 +30,10 @@ const schedulerPubkey =
     '25c75b8453b318c591ac8a09455fcdf96d9582d1636e4c0df87c5d43963f26d4';
 const schedulerRelay = 'wss://scheduler.nmail.li';
 
+/// How someone runs a scheduler of their own.
+const schedulerGuide =
+    'https://github.com/nogringo/scheduler-dvm#a-dvm-for-yourself';
+
 const nostrConnectRelays = [
   'wss://promenade.fiatjaf.com',
   'wss://relay.ditto.pub',

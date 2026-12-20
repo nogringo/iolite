@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_service.dart';
 import '../chat/scheduler_client.dart';
 import '../chat/scheduler_directory.dart';
+import '../config.dart';
 import '../profiles.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'link_text.dart';
 
 String scheduleProblemText(AppLocalizations l10n, ScheduleException e) =>
     switch (e.problem) {
@@ -132,6 +134,12 @@ class _SchedulersDialogState extends State<_SchedulersDialog> {
     });
   }
 
+  Future<void> _openGuide() async {
+    final l10n = context.l10n;
+    final opened = await openLink(Uri.parse(schedulerGuide));
+    if (mounted) setState(() => _error = opened ? null : l10n.linkNotOpened);
+  }
+
   void _addTyped() {
     final typed = _typed.text.trim();
     if (typed.isEmpty || _trying != null) return;
@@ -254,7 +262,13 @@ class _SchedulersDialogState extends State<_SchedulersDialog> {
           ],
         ),
       ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
+        TextButton.icon(
+          onPressed: _openGuide,
+          icon: const Icon(Icons.open_in_new, size: 18),
+          label: Text(l10n.schedulerHostOwn),
+        ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.close),

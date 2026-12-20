@@ -259,7 +259,7 @@ Scheduling costs the identity what sending costs, one encryption and one signatu
 
 The choice is kept under the data keys, so it holds on each device of the user. It goes for the next messages: each `job` names the scheduler that has it, and the ones already scheduled stay where they are, where they can still be cancelled.
 
-iolite lists the schedulers that announce themselves with a kind 31990 that has both `["k", "5905"]` and `["t", "scheduler"]`, read from the indexer relays. Other services use kind 5905 for something else, and the `t` tag tells them apart. The user can also type the npub or the nprofile of one that is not listed.
+iolite lists the schedulers that announce themselves with a kind 31990 that has both `["k", "5905"]` and `["t", "scheduler"]`, read from the indexer relays. Other services use kind 5905 for something else, and the `t` tag tells them apart. The user can also type the npub or the nprofile of one that is not listed. A link opens the [guide to run one's own](https://github.com/nogringo/scheduler-dvm#a-dvm-for-yourself), which works best without an announcement and is then reached by its nprofile.
 
 The spec does not say where a scheduler takes its requests and answers them. iolite looks at its relay list (kind 10002): the relays it both reads and writes first, then the others it reads, after those of the nprofile. It tries four of them at once and keeps the first in that order where the scheduler answers.
 

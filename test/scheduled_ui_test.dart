@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/config.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
@@ -339,6 +340,18 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
     }
+
+    final opened = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/url_launcher'),
+      (call) async {
+        opened.add((call.arguments as Map)['url']);
+        return true;
+      },
+    );
+    await tester.tap(find.text('Host your own'));
+    await tester.pump();
+    expect(opened, [schedulerGuide]);
 
     await type('not an address');
     expect(find.textContaining('neither an npub'), findsOneWidget);

@@ -951,6 +951,10 @@
   "schedulersLookedFor": "Looking for other schedulers",
   "schedulerOther": "Another one (npub or nprofile)",
   "schedulerUse": "Use this scheduler",
+  "schedulerHostOwn": "Host your own",
+  "@schedulerHostOwn": {
+    "description": "Opens a web page that explains how to run a scheduler"
+  },
   "schedulerNotAnAddress": "This is neither an npub nor an nprofile.",
   "schedulerNowhere": "No relay says where this scheduler takes its requests.",
   "schedulerSilent": "It did not answer the try: it is off, or it is not a scheduler iolite can use.",

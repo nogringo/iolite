@@ -390,6 +390,7 @@
   "schedulersLookedFor": "Recherche d'autres planificateurs",
   "schedulerOther": "Un autre (npub ou nprofile)",
   "schedulerUse": "Utiliser ce planificateur",
+  "schedulerHostOwn": "Héberger le vôtre",
   "schedulerNotAnAddress": "Ce n'est ni un npub ni un nprofile.",
   "schedulerNowhere": "Aucun relais ne dit où ce planificateur reçoit ses demandes.",
   "schedulerSilent": "Il n'a pas répondu à l'essai : il est arrêté, ou iolite ne peut pas l'utiliser.",
