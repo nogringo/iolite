@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. iolite shows none of it until it is built with the addresses of a server, which wait for the [domain](#open-points): see its [README](../README.md#run).
+Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. iolite shows none of it until it is built with the addresses of a server: see its [README](../README.md#run). The server of iolite will be at `inbox.iolite.uid.ovh`, where nothing runs yet.
 
 ## Principles
 
@@ -408,7 +408,7 @@ Each step is useful without the next.
 
 ## Open points
 
-1. **The domain.** One name for everything, under `nmail.li` as the scheduler, or a domain of iolite. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them.
+1. **The domain.** `inbox.iolite.uid.ovh`, one name for everything: `uid.ovh` carries no mail, whose reputation a file server could hurt, and `iolite.uid.ovh` stays free for the web app. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them. Until a public build names it, only test identities do, and a domain of iolite's own can still take its place.
 2. **The limits.** The figures of this document are first guesses, to set again with real use.
 3. **The size of the scheduler.** One address can schedule 100 MB a day, up to a year ahead, and nothing limits all of them together. The store of scheduler-dvm needs a limit in bytes, as the relay and the files have.
 4. **Scheduled files.** With the scheduler and the files in one place, a file could be kept until four weeks after its message goes out. The server would have to learn which file goes with which request.
