@@ -405,6 +405,7 @@ class _ChatViewState extends State<ChatView> {
   VoiceRecorder? _recorder;
   bool _openingMicrophone = false;
   late final void Function() _stopPastedFiles;
+  late final AppLifecycleListener _lifecycle;
 
   ChatService get _chat => widget.chat;
   Conversation get _conversation => widget.conversation;
@@ -414,7 +415,8 @@ class _ChatViewState extends State<ChatView> {
     super.initState();
     _newestAtOpen = _chat.messagesOf(_conversation).lastOrNull?.id;
     _chat.addListener(_onChat);
-    _chat.markRead(_conversation);
+    _markRead();
+    _lifecycle = AppLifecycleListener(onShow: _markRead);
     unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
     _stopPastedFiles = listenForPastedFiles(
       accepts: () => _focus.hasFocus && _chat.canWrite && !_sendingFile,
@@ -427,6 +429,18 @@ class _ChatViewState extends State<ChatView> {
   }
 
   static const _screenful = 20;
+
+  /// What comes while the app is out of sight stays unread.
+  void _markRead() {
+    switch (WidgetsBinding.instance.lifecycleState) {
+      case AppLifecycleState.hidden ||
+          AppLifecycleState.paused ||
+          AppLifecycleState.detached:
+        return;
+      case AppLifecycleState.resumed || AppLifecycleState.inactive || null:
+        _chat.markRead(_conversation);
+    }
+  }
 
   @override
   void didUpdateWidget(ChatView oldWidget) {
@@ -461,6 +475,7 @@ class _ChatViewState extends State<ChatView> {
   @override
   void dispose() {
     _chat.removeListener(_onChat);
+    _lifecycle.dispose();
     _stopPastedFiles();
     _recorder?.dispose();
     _input.dispose();
@@ -491,7 +506,7 @@ class _ChatViewState extends State<ChatView> {
 
   void _onChat() {
     if (!mounted) return;
-    _chat.markRead(_conversation);
+    _markRead();
     // a draft written on another device, while nothing is typed here
     final draft = _chat.draft(_conversation.id);
     if (!_focus.hasFocus && _input.text != draft) _input.text = draft;
