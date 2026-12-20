@@ -13,6 +13,7 @@ import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 import 'fake_blossom.dart';
@@ -51,8 +52,10 @@ class NoDoubts implements MessageRelayChecks {
 Future<(ChatService, Future<void> Function())> openChat(
   MockRelay relay, {
   FakeBlossom? blossom,
+  NostrSigner? identity,
+  LocalStore? store,
 }) async {
-  final identity = _factory.createWithNewKeyPair();
+  identity ??= _factory.createWithNewKeyPair();
   final dataKey = _factory.createWithNewKeyPair();
   final relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
@@ -106,13 +109,14 @@ Future<(ChatService, Future<void> Function())> openChat(
       eventVerifier: Bip340EventVerifier(),
       signerFactory: _factory,
     ),
+    relayManager: relayManager,
     reqs: reqs,
     queue: queue,
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(httpClient: (blossom ?? FakeBlossom(const [])).client),
     blossomServers: blossomServers,
     defaultFileServers: [...?blossom?.blobs.keys],
-    store: ChatStore(SqliteLocalStore.inMemory()),
+    store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list: DataKeyList(
       keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],
     ),

@@ -8,6 +8,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/home_screen.dart';
@@ -80,7 +81,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: HomeScreen(session: session),
+        home: HomeScreen(session: session, links: NostrLinks()),
       ),
     );
     await tester.pump();
@@ -177,7 +178,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: HomeScreen(session: session),
+        home: HomeScreen(session: session, links: NostrLinks()),
       ),
     );
     await tester.pump();
@@ -202,7 +203,20 @@ void main() {
 
     await tester.tap(find.text('Message requests'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('hello stranger'));
+    await tester.tap(find.text('Delete all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this request?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await until(() => find.text('hello stranger').evaluate().isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Message requests'), findsNothing);
+    expect(find.text('You: a note'), findsOneWidget);
+
+    await tester.runAsync(() => bob.send({chat.me}, 'me again'));
+    await until(() => find.text('1 request').evaluate().isNotEmpty);
+    await tester.tap(find.text('Message requests'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('me again'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
     await tester.pumpAndSettle();
@@ -210,7 +224,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Message requests'), findsNothing);
     expect(find.text('You: a note'), findsOneWidget);
-    expect(find.text('hello stranger'), findsOneWidget);
+    expect(find.text('me again'), findsOneWidget);
 
     await tester.longPress(find.text('You: a note'));
     await tester.pumpAndSettle();

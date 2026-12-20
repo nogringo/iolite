@@ -22,4 +22,8 @@ class MemoryEventCache implements ReplaceableEventCache {
     // a lookup that started before a newer version was saved may end after
     if (held == null || event.createdAt >= held.createdAt) _events[key] = event;
   }
+
+  /// Forgets what [pubkey] published.
+  void forget(String pubkey) =>
+      _events.removeWhere((_, event) => event.pubkey == pubkey);
 }

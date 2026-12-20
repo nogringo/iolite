@@ -84,7 +84,10 @@ class _Root extends StatelessWidget {
           ),
           SessionStatus.needsDataKey => SetupScreen(session: session),
           SessionStatus.needsDataRelays => DataRelaysScreen(session: session),
-          SessionStatus.ready => HomeScreen(session: session),
+          SessionStatus.ready => HomeScreen(
+            session: session,
+            links: services.links,
+          ),
         },
       );
     },

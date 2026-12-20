@@ -72,6 +72,18 @@ class Profiles extends ChangeNotifier {
   }
 }
 
+final _address = RegExp(r'n(?:pub|profile)1[02-9ac-hj-np-z]+');
+
+/// Who the first npub or nprofile in [text] names: alone, in a `nostr:` link
+/// (NIP-21) or in the link of a web client. Null without one.
+String? pubkeyIn(String text) {
+  final address = _address.firstMatch(text.toLowerCase())?[0];
+  return switch (address == null ? null : Nip19Entity.tryDecode(address)) {
+    Npub(:final pubkey) || Nprofile(:final pubkey) => pubkey,
+    _ => null,
+  };
+}
+
 String shortNpub(String pubkey) {
   final npub = Npub(pubkey).encode();
   return '${npub.substring(0, 10)}...${npub.substring(npub.length - 4)}';

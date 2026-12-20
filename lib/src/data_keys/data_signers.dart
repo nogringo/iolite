@@ -25,7 +25,11 @@ class DataSigners {
     required this.cache,
   });
 
-  String get _key => 'iolite_data_signers_$identityPubkey';
+  String get _key => keyOf(identityPubkey);
+
+  /// Where secure storage keeps those of an identity.
+  static String keyOf(String identityPubkey) =>
+      'iolite_data_signers_$identityPubkey';
 
   Iterable<NostrSigner> get all => _signers.values;
 
@@ -58,6 +62,13 @@ class DataSigners {
   Future<void> remove(String pubkey) async {
     await _signers.remove(pubkey)?.dispose();
     await _save();
+  }
+
+  /// The signers, for the caller to end.
+  List<NostrSigner> release() {
+    final signers = [for (final cached in _signers.values) cached.signer];
+    _signers.clear();
+    return signers;
   }
 
   Future<void> dispose() async {

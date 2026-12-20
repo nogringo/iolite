@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/private_relays.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
@@ -21,6 +22,7 @@ import 'package:iolite/src/services.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
+import 'package:iolite/src/vanish.dart';
 
 import 'fake_blossom.dart';
 import 'local_chat.dart';
@@ -38,6 +40,12 @@ class _Services implements Services {
     relayManager: relayManager,
     eventVerifier: Bip340EventVerifier(),
   );
+  @override
+  late final RelayPublishes publishes = RelayPublishes(
+    relayManager: relayManager,
+  );
+  @override
+  final lists = MemoryEventCache();
   @override
   late final Nip65Fetcher nip65;
   @override
@@ -99,6 +107,10 @@ class _Kept implements LocalStore {
   Future<String?> read(String table, String key) => store.read(table, key);
 
   @override
+  Future<Map<String, String>> readMany(String table, Iterable<String> keys) =>
+      store.readMany(table, keys);
+
+  @override
   Future<Map<String, String>> readAll(String table) => store.readAll(table);
 
   @override
@@ -132,6 +144,7 @@ void main() {
   late NostrSigner alice, aliceData;
   late _Kept store;
   final opened = <(Session, _Services)>[];
+  final deletedStores = <String>[];
 
   Future<Session> open({
     List<NostrSigner> dataKeys = const [],
@@ -142,6 +155,7 @@ void main() {
       services,
       _factory.create((alice as Bip340Signer).privateKey!),
       openStore: (_) async => store,
+      deleteStore: (name) async => deletedStores.add(name),
     );
     opened.add((session, services));
     await session.open(dataKeys: dataKeys, isNew: isNew);
@@ -197,6 +211,7 @@ void main() {
     HttpOverrides.global = LocalOnly();
     FlutterSecureStorage.setMockInitialValues({});
     store = _Kept();
+    deletedStores.clear();
     alice = _factory.createWithNewKeyPair();
     aliceData = _factory.createWithNewKeyPair();
     relay = MockRelay();
@@ -411,5 +426,92 @@ void main() {
       again.setDataRelays([data.url]),
       throwsA(isA<RelayListNotReadException>()),
     );
+  });
+
+  group('an account that is deleted', () {
+    Future<Session> ready() async {
+      relay.publish(
+        await privateRelays([
+          ['relay', data.url],
+        ]),
+      );
+      final session = await open();
+      await _until(() => session.status == SessionStatus.needsDataKey);
+      await session.addDataKey(aliceData);
+      await _until(() => session.status == SessionStatus.ready);
+      return session;
+    }
+
+    List<Nip01Event> requestsOn(MockRelay relay) =>
+        relay.matchingEvents(Filter(kinds: [kVanishKind]));
+
+    test('leaves neither keys, messages, nor what waited to be sent', () async {
+      final session = await ready();
+      final services = opened.last.$2;
+      await relay.stop();
+      await session.chat!.send({alice.publicKey}, 'a note');
+      expect(
+        (await services.queue.listAll()).map((queued) => queued.account),
+        contains(alice.publicKey),
+      );
+      expect(await services.secureStorage.readAll(), isNotEmpty);
+
+      opened.removeLast();
+      final left = await session.close(erases: true);
+      expect(left.single.publicKey, aliceData.publicKey);
+      expect(await services.secureStorage.readAll(), isEmpty);
+      expect(await services.queue.listAll(), isEmpty);
+      expect(deletedStores, ['iolite_${alice.publicKey}']);
+      await services.close();
+    });
+
+    test('asks its relays to forget it, and the relays of its data to '
+        'forget the data key', () async {
+      final session = await ready();
+      final services = opened.last.$2;
+      final requests = await session.signVanishRequests();
+      expect(requestsOn(relay), isEmpty);
+
+      expect(await session.vanish(requests), 1);
+      final own = requestsOn(relay).single;
+      expect(own.pubkey, alice.publicKey);
+      expect(own.tags, [
+        ['relay', 'ALL_RELAYS'],
+      ]);
+      final ofData = requestsOn(data).single;
+      expect(ofData.pubkey, aliceData.publicKey);
+      expect(ofData.tags, [
+        ['relay', data.url],
+      ]);
+
+      session.chat!.setDraft('any', 'written after the request');
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(
+        dataOn(data).where((event) => event.createdAt >= own.createdAt),
+        isEmpty,
+      );
+
+      // the relays that did not answer are asked again without the account
+      await services.queue.clearLocalAccountData(account: alice.publicKey);
+      final again = (await services.queue.listAll()).single;
+      expect(again.id, own.id);
+      expect(again.relays, isNot(contains(relay.url)));
+    });
+
+    test('stays as it was when no relay answers', () async {
+      final session = await ready();
+      final services = opened.last.$2;
+      final requests = await session.signVanishRequests();
+      await relay.stop();
+      expect(await session.vanish(requests), 0);
+      expect(requestsOn(data), isEmpty);
+      expect(session.chat!.dataRelays, [data.url]);
+      expect(
+        (await services.queue.listAll()).where(
+          (queued) => queued.event.kind == kVanishKind,
+        ),
+        isEmpty,
+      );
+    });
   });
 }

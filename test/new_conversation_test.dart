@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
@@ -10,15 +12,18 @@ import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_zxing/scanner.dart' show BarcodeScanner;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr/qr.dart';
 
 import 'local_chat.dart';
 
@@ -56,6 +61,105 @@ class _Services implements Services {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Films the codes the test shows it.
+class _Camera extends CameraPlatform {
+  final _started = StreamController<CameraInitializedEvent>.broadcast();
+  final _frames = StreamController<CameraImageData>.broadcast();
+  final _errors = StreamController<CameraErrorEvent>.broadcast();
+  var isRefused = false;
+
+  void see(String code) {
+    final qr = QrImage(
+      QrCode(
+        payload: QrPayload.fromString(code),
+        errorCorrectLevel: QrErrorCorrectLevel.low,
+      ),
+    );
+    const dot = 6, margin = 4;
+    final side = (qr.moduleCount + 2 * margin) * dot;
+    final luminance = Uint8List(side * side)..fillRange(0, side * side, 255);
+    for (var y = 0; y < qr.moduleCount * dot; y++) {
+      for (var x = 0; x < qr.moduleCount * dot; x++) {
+        if (qr.isDark(y ~/ dot, x ~/ dot)) {
+          luminance[(y + margin * dot) * side + x + margin * dot] = 0;
+        }
+      }
+    }
+    _frames.add(
+      CameraImageData(
+        format: const CameraImageFormat(ImageFormatGroup.yuv420, raw: 35),
+        planes: [CameraImagePlane(bytes: luminance, bytesPerRow: side)],
+        width: side,
+        height: side,
+      ),
+    );
+  }
+
+  @override
+  Future<List<CameraDescription>> availableCameras() async => const [
+    CameraDescription(
+      name: 'back',
+      lensDirection: CameraLensDirection.back,
+      sensorOrientation: 90,
+    ),
+  ];
+
+  @override
+  Future<int> createCameraWithSettings(
+    CameraDescription cameraDescription,
+    MediaSettings mediaSettings,
+  ) async =>
+      isRefused ? throw CameraException('CameraAccessDenied', 'refused') : 1;
+
+  @override
+  Future<void> initializeCamera(
+    int cameraId, {
+    ImageFormatGroup imageFormatGroup = ImageFormatGroup.unknown,
+  }) async => _started.add(
+    CameraInitializedEvent(
+      cameraId,
+      640,
+      480,
+      ExposureMode.auto,
+      true,
+      FocusMode.auto,
+      true,
+    ),
+  );
+
+  @override
+  Stream<CameraInitializedEvent> onCameraInitialized(int cameraId) =>
+      _started.stream;
+
+  @override
+  Stream<CameraErrorEvent> onCameraError(int cameraId) => _errors.stream;
+
+  @override
+  Stream<DeviceOrientationChangedEvent> onDeviceOrientationChanged() =>
+      const Stream.empty();
+
+  @override
+  bool supportsImageStreaming() => true;
+
+  @override
+  Stream<CameraImageData> onStreamedFrameAvailable(
+    int cameraId, {
+    CameraImageStreamOptions? options,
+  }) => _frames.stream;
+
+  @override
+  Future<double> getMinZoomLevel(int cameraId) async => 1;
+
+  @override
+  Future<double> getMaxZoomLevel(int cameraId) async => 1;
+
+  @override
+  Widget buildPreview(int cameraId) => const SizedBox();
+
+  @override
+  Future<void> dispose(int cameraId) async {}
+}
+
 void main() {
   String newPubkey() =>
       const Bip340SignerFactory().createWithNewKeyPair().publicKey;
@@ -68,10 +172,12 @@ void main() {
   late Future<void> Function() close;
   late Future<http.Response> Function(Uri url) answer;
   late List<Uri> asked;
+  late NostrLinks links;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     asked = [];
+    links = NostrLinks();
     answer = (_) async => http.Response(
       jsonEncode({
         'names': {'bob': bob},
@@ -123,6 +229,7 @@ void main() {
         home: HomeScreen(
           session: Session(_Services(nip05, profiles), chat.identity)
             ..chat = chat,
+          links: links,
         ),
       ),
     );
@@ -199,6 +306,117 @@ void main() {
     expect(closed, isTrue);
     await tester.runAsync(relay.stop);
   }
+
+  testWidgets('the QR code of someone adds them', (tester) async {
+    final camera = _Camera();
+    CameraPlatform.instance = camera;
+    await openDialog(tester);
+    final scan = find.byTooltip('Scan a QR code');
+    // the codes are read outside of the clock of the test
+    Future<void> until(bool Function() isSo) async {
+      for (var i = 0; i < 200 && !isSo(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(isSo(), isTrue);
+    }
+
+    final refusal = find.textContaining('may not use the camera');
+    final filming = find.byWidgetPredicate(
+      (widget) =>
+          widget is BarcodeScanner && widget.controller!.value.isScanning,
+    );
+
+    camera.isRefused = true;
+    await tester.tap(scan);
+    await until(() => refusal.evaluate().isNotEmpty);
+    camera.isRefused = false;
+    await tester.tap(find.text('Try again'));
+    await until(() => filming.evaluate().isNotEmpty);
+    expect(refusal, findsNothing);
+
+    camera.see('https://example.com');
+    await until(
+      () => find
+          .text('This code is not the one of a Nostr profile.')
+          .evaluate()
+          .isNotEmpty,
+    );
+
+    // someone else comes in view before the screen is gone
+    final screen = tester.widget<BarcodeScanner>(filming);
+    camera.see('nostr:${Npub(bob).encode()}');
+    await until(() => find.byType(InputChip).evaluate().isNotEmpty);
+    expect(filming, findsOneWidget);
+    var isCarolSeen = false;
+    screen.controller!.barcodes.first.then((_) => isCarolSeen = true);
+    camera.see('nostr:${Npub(carol).encode()}');
+    await until(() => isCarolSeen);
+    await until(() => filming.evaluate().isEmpty);
+    expect(scan, findsOneWidget);
+    expect(find.byType(InputChip), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(openedWith(tester), {bob});
+    await finish(tester);
+  });
+
+  testWidgets('a link opens the conversation with whom it names', (
+    tester,
+  ) async {
+    // the app was opened by it
+    links.value = 'nostr:${Nprofile(pubkey: bob, relays: const []).encode()}';
+    await openDialog(tester);
+    // the chat was opened outside of the clock of the test
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+    }
+
+    await settle();
+    expect(openedWith(tester), {bob});
+
+    links.value = 'nostr:${Npub(carol).encode()}';
+    await settle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(openedWith(tester), {carol});
+
+    links.value = 'nostr:${Note('a' * 64).encode()}';
+    await settle();
+    expect(
+      find.text('iolite opens the Nostr links of people only.'),
+      findsOneWidget,
+    );
+    expect(openedWith(tester), {carol});
+    expect(links.value, isNull);
+    await finish(tester);
+  });
+
+  test('a pubkey is read in a link, a code or the page of a client', () {
+    final npub = Npub(bob).encode();
+    for (final text in [
+      npub,
+      'nostr:$npub',
+      'nostr://$npub',
+      'NOSTR:${npub.toUpperCase()}',
+      'https://njump.me/$npub?from=qr',
+      'nostr:${Nprofile(pubkey: bob, relays: [RelayUrl.parse('wss://relay.test')]).encode()}',
+    ]) {
+      expect(pubkeyIn(text), bob, reason: text);
+    }
+    for (final text in [
+      '',
+      'hello',
+      '${npub}q',
+      'nostr:${Note('a' * 64).encode()}',
+      const Bip340SignerFactory().generateKeyPair().privateKey,
+    ]) {
+      expect(pubkeyIn(text), isNull, reason: text);
+    }
+  });
 
   testWidgets('a name@domain address opens the conversation with its key', (
     tester,

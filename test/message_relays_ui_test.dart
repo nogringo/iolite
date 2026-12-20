@@ -7,6 +7,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/links.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
@@ -179,7 +180,11 @@ void main() {
       'until it does', (tester) async {
     safe.onMessage = null;
     safe.closeRequestsWith = 'restricted: members only';
-    await show(tester, () => HomeScreen(session: session), on: [safe]);
+    await show(
+      tester,
+      () => HomeScreen(session: session, links: NostrLinks()),
+      on: [safe],
+    );
     final notice = find.text(
       'One of your message relays does not give you your messages.',
     );

@@ -137,20 +137,20 @@
   "@publishRelays": {
     "description": "Button that publishes the default relays as where the identity receives messages",
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "messageRelaysRefuseNotice": "{count, plural, =1{One of your message relays does} other{{count} of your message relays do}} not give you your messages.",
   "@messageRelaysRefuseNotice": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "dataRelaysUnreadNotice": "Your data relays could not be read. What you write for yourself stays on this device for now.",
   "dataRelaysRefuseNotice": "{count, plural, =1{One of your data relays refuses} other{{count} of your data relays refuse}} your data key.",
   "@dataRelaysRefuseNotice": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "seeRelays": "See relays",
@@ -177,7 +177,7 @@
   "@unreadCount": {
     "description": "Screen reader label of the count of unread messages of a conversation",
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "noConversations": "No conversations yet.",
@@ -309,7 +309,7 @@
     "description": "Screen reader label of an emoji under a message and of how many gave it",
     "placeholders": {
       "emoji": {"type": "String"},
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "youReacted": "yours included",
@@ -415,7 +415,7 @@
   "kilobytes": "{count} kB",
   "@kilobytes": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "megabytes": "{count} MB",
@@ -454,25 +454,25 @@
   "minutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
   "@minutes": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "hours": "{count, plural, =1{1 hour} other{{count} hours}}",
   "@hours": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "days": "{count, plural, =1{1 day} other{{count} days}}",
   "@days": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "weeks": "{count, plural, =1{1 week} other{{count} weeks}}",
   "@weeks": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "nameGroup": "Name the group",
@@ -556,6 +556,30 @@
   "notBackedUpTitle": "This account is not backed up",
   "notBackedUpBody": "If you log out now, its keys may be lost, and nobody can give you the account and its messages back.",
   "logOutAnyway": "Log out anyway",
+  "deleteAccount": "Delete the account",
+  "deleteAccountTitle": "Delete this account?",
+  "deleteFromDevice": "From this device",
+  "deleteFromDeviceBody": "Its keys and its messages are erased here. Nothing changes on Nostr, and its key opens it again.",
+  "deleteFromNostr": "From this device and from Nostr",
+  "deleteFromNostrBody": "Relays are also asked to erase all that this account published in every Nostr app: profile, posts, messages. People keep the messages they received from it, and so do your other devices until you delete the account there.",
+  "deletionUnderstood": "I understand that nobody can undo this",
+  "deleteNotBackedUp": "This account is not backed up. Without its keys, nobody can open it again.",
+  "noRelayDeleted": "No relay accepted the request, so the account is still here. Check your connection and try again.",
+  "accountDeleted": "Account deleted",
+  "relaysAcceptedDeletion": "{accepted, plural, =1{1 relay accepted the request} other{{accepted} relays accepted the request}}, out of the {asked} that were asked.",
+  "@relaysAcceptedDeletion": {
+    "placeholders": {
+      "accepted": { "type": "int" },
+      "asked": { "type": "int" }
+    }
+  },
+  "silentRelaysAskedAgain": "iolite asks again those that did not answer.",
+  "notAllDeleted": "Something stayed on this device: {error}. Open the account here again, then delete it again.",
+  "@notAllDeleted": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
 
   "identity": "Identity",
   "identityRole": "Signs the messages you send, opens the ones you receive, and publishes your relay and key lists.",
@@ -711,13 +735,13 @@
   "identitySignerWaiting": "{count, plural, =1{Your identity signer has 1 request waiting} other{Your identity signer has {count} requests waiting}}",
   "@identitySignerWaiting": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
   "dataSignerWaiting": "{count, plural, =1{Your data key signer has 1 request waiting} other{Your data key signer has {count} requests waiting}}",
   "@dataSignerWaiting": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": { "type": "int" }
     }
   },
 
@@ -776,6 +800,17 @@
   "deleteConversationTitle": "Delete this conversation?",
   "deleteConversationBody": "All its messages leave your devices and your message relays. The others keep them. It comes back if someone writes there again.",
   "deleteNotesBody": "All it holds leaves your devices and your data relays.",
+  "scanQrCode": "Scan a QR code",
+  "scanHelper": "Show the camera the QR code of a Nostr profile.",
+  "codeNamesNobody": "This code is not the one of a Nostr profile.",
+  "cameraRefused": "iolite may not use the camera. Allow it in the settings of your device, then try again.",
+  "cameraFailed": "The camera did not start: {error}",
+  "@cameraFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "linkNamesNobody": "iolite opens the Nostr links of people only.",
   "messageRequests": "Message requests",
   "requestCount": "{count, plural, =1{1 request} other{{count} requests}}",
   "@requestCount": {
@@ -783,6 +818,14 @@
       "count": { "type": "int" }
     }
   },
+  "deleteRequests": "Delete all",
+  "deleteRequestsTitle": "{count, plural, =1{Delete this request?} other{Delete these {count} requests?}}",
+  "@deleteRequestsTitle": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "deleteRequestsBody": "All their messages leave your devices and your message relays. A request comes back if someone writes there again.",
   "requestFromPerson": "You do not follow this person and never wrote to them. Answering accepts the conversation.",
   "requestFromGroup": "You do not follow the people who write here and never wrote to them. Answering accepts the conversation.",
   "accept": "Accept",

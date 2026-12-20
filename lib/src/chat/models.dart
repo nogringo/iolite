@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart' show lowerBound;
 import 'package:crypto/crypto.dart';
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
@@ -312,31 +313,160 @@ class Reaction {
   };
 }
 
+/// What iolite holds in memory of every message: enough to sort, count and
+/// name the conversations without reading what each one says.
+class MessageHeader {
+  final String id;
+  final String conversationId;
+  final String sender;
+  final int createdAt;
+
+  /// See [ChatMessage.subject].
+  final String? subject;
+
+  /// See [ChatMessage.expiresAt].
+  final int? expiresAt;
+
+  const MessageHeader({
+    required this.id,
+    required this.conversationId,
+    required this.sender,
+    required this.createdAt,
+    this.subject,
+    this.expiresAt,
+  });
+
+  MessageHeader.of(ChatMessage message)
+    : this(
+        id: message.id,
+        conversationId: message.conversationId,
+        sender: message.sender,
+        createdAt: message.createdAt,
+        subject: message.subject,
+        expiresAt: message.expiresAt,
+      );
+
+  /// On one line, the subject last since it may hold spaces.
+  String encode() =>
+      '$conversationId $createdAt $sender${subject == null ? '' : ' $subject'}';
+
+  /// [shared] holds one copy of the keys that every message repeats.
+  static MessageHeader? tryDecode(
+    String id,
+    String line, {
+    int? expiresAt,
+    required Map<String, String> shared,
+  }) {
+    final dateAt = line.indexOf(' ') + 1;
+    final senderAt = line.indexOf(' ', dateAt) + 1;
+    if (dateAt == 0 || senderAt == 0) return null;
+    final createdAt = int.tryParse(line.substring(dateAt, senderAt - 1));
+    if (createdAt == null) return null;
+    final subjectAt = line.indexOf(' ', senderAt);
+    String share(String key) => shared.putIfAbsent(key, () => key);
+    return MessageHeader(
+      id: id,
+      conversationId: share(line.substring(0, dateAt - 1)),
+      sender: share(
+        line.substring(senderAt, subjectAt < 0 ? line.length : subjectAt),
+      ),
+      createdAt: createdAt,
+      subject: subjectAt < 0 ? null : share(line.substring(subjectAt + 1)),
+      expiresAt: expiresAt,
+    );
+  }
+
+  int compareTo(MessageHeader other) {
+    final byTime = createdAt.compareTo(other.createdAt);
+    return byTime != 0 ? byTime : id.compareTo(other.id);
+  }
+}
+
 class Conversation {
   final String id;
   final Set<String> participants;
+
+  /// Those of all its messages, the oldest first.
+  final List<MessageHeader> headers = [];
+
+  /// The latest of its messages, as far back as they were read.
   final List<ChatMessage> messages = [];
+
+  /// How many messages each member wrote.
+  final Map<String, int> _writtenBy = {};
+
+  /// Over that, an older message that comes in waits to be read.
+  static const _readAtMost = 200;
 
   Conversation(this.id, this.participants);
 
-  ChatMessage? get last => messages.isEmpty ? null : messages.last;
+  ChatMessage? get last => messages.lastOrNull;
+
+  Iterable<String> get senders => _writtenBy.keys;
+
+  bool get isWhole => messages.length == headers.length;
+
+  /// Where the messages that were read start in [headers].
+  int get readFrom => headers.length - messages.length;
 
   Set<String> othersThan(String me) {
     final others = participants.difference({me});
     return others.isEmpty ? {me} : others;
   }
 
-  void add(ChatMessage message) {
-    var index = messages.length;
-    while (index > 0 && _isAfter(messages[index - 1], message)) {
-      index--;
-    }
-    messages.insert(index, message);
+  /// Adds a message, and says whether it is among those that were read.
+  bool add(MessageHeader header, ChatMessage message) {
+    final from = readFrom;
+    final index = lowerBound(
+      headers,
+      header,
+      compare: (a, b) => a.compareTo(b),
+    );
+    headers.insert(index, header);
+    _writtenBy.update(header.sender, (n) => n + 1, ifAbsent: () => 1);
+    final isRead =
+        index > from || index == from && messages.length < _readAtMost;
+    if (isRead) messages.insert(index - from, message);
+    return isRead;
   }
 
-  static bool _isAfter(ChatMessage a, ChatMessage b) =>
-      a.createdAt > b.createdAt ||
-      (a.createdAt == b.createdAt && a.id.compareTo(b.id) > 0);
+  /// Adds the headers the store had, around the messages that came meanwhile.
+  void addHeaders(List<MessageHeader> stored) {
+    headers
+      ..addAll(stored)
+      ..sort((a, b) => a.compareTo(b));
+    for (final header in stored) {
+      _writtenBy.update(header.sender, (n) => n + 1, ifAbsent: () => 1);
+    }
+    final read = {for (final message in messages) message.id: message};
+    messages.clear();
+    readBack(read);
+  }
+
+  /// Puts in front of [messages] those of [read] that come right before them,
+  /// and gives them.
+  List<ChatMessage> readBack(Map<String, ChatMessage> read) {
+    final older = <ChatMessage>[];
+    for (var at = readFrom - 1; at >= 0; at--) {
+      final message = read[headers[at].id];
+      if (message == null) break;
+      older.add(message);
+    }
+    messages.insertAll(0, older.reversed);
+    return older;
+  }
+
+  void removeAll(Set<String> ids) {
+    headers.removeWhere((header) {
+      if (!ids.contains(header.id)) return false;
+      final left = _writtenBy[header.sender]! - 1;
+      left == 0
+          ? _writtenBy.remove(header.sender)
+          : _writtenBy[header.sender] = left;
+      return true;
+    });
+    messages.removeWhere((message) => ids.contains(message.id));
+  }
 }
 
 String readMarkerOf(String conversationId) => 'iolite:read:$conversationId';

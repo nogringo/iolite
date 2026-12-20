@@ -15,7 +15,7 @@ Future<bool> confirmRemoveMessage(
   context,
   title: context.l10n.deleteMessageTitle,
   body: context.l10n.removeMessageBody,
-  remove: () => chat.removeMessages([message]),
+  remove: () => chat.removeMessages([message.id]),
 );
 
 /// The same for all there is in [conversation]. True once it is gone.
@@ -30,6 +30,20 @@ Future<bool> confirmRemoveConversation(
       ? context.l10n.deleteNotesBody
       : context.l10n.deleteConversationBody,
   remove: () => chat.removeConversation(conversation),
+);
+
+/// The same for all the [requests] at once, but for those the user accepted
+/// since, on another device.
+Future<bool> confirmRemoveRequests(
+  BuildContext context,
+  ChatService chat,
+  List<Conversation> requests,
+) => _confirm(
+  context,
+  title: context.l10n.deleteRequestsTitle(requests.length),
+  body: context.l10n.deleteRequestsBody,
+  remove: () =>
+      chat.removeConversations(requests.where(chat.isRequest).toList()),
 );
 
 Future<bool> _confirm(

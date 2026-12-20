@@ -186,6 +186,8 @@ Accepting writes `accepted` in the settings of the conversation, so it is state 
 
 iolite reads the follow list at each launch and keeps it on the device. It never writes it.
 
+The requests can be removed all at once, as [a conversation is](#removing-for-oneself): one signature of the identity for 400 messages, however many strangers wrote them.
+
 ### Replies
 
 A message answers another one of its conversation, as NIP-17 describes: the rumor of the answer, a kind 14 or a kind 15, carries an `e` tag with the id of the rumor it answers. iolite writes `["e", "<id>", "", "reply"]` on both kinds. The relay hint is empty, since the message lives in wraps no relay can be asked for by that id.
@@ -320,6 +322,8 @@ The same way for the message relays, with the gift wraps of the identity, and fo
 
 A page a relay does not give is asked again later, and the date is not kept until then. What a signer did not open is kept on the device and tried at the next launch.
 
+A subscription that ends because the relay is out of reach opens again, after 2 seconds, then twice as long each time, up to 64. It opens at once when the app comes back in front, where the system may have cut its sockets. The last kind 10050 of the identity is kept on the device, so a launch without a network knows which relays to listen to. Its lookup goes on until a relay answers.
+
 ### Rotation
 
 1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.
@@ -328,6 +332,20 @@ A page a relay does not give is asked again later, and the date is not kept unti
 4. Remove the old key from the list.
 
 Rotation protects what comes next. Someone who held the old key keeps what they already downloaded.
+
+### Deleting the account
+
+The user picks what is deleted.
+
+From this device: iolite closes the session, then deletes the key of the identity and those of the data keys from the secure storage, the local database, and what the publish queue still had to send for the account. A bunker is told that its session ends. Nothing is asked of a relay, and the key opens the account again.
+
+From Nostr too, with NIP-62, before the device forgets the keys:
+
+1. The identity signs one request for `ALL_RELAYS`. It goes to its relay list (kind 10002), its message relays (kind 10050), the indexers and the default relays. The relays delete all it ever published, in every app, and the gift wraps addressed to it.
+2. If no relay accepts it, nothing else happens and the account stays.
+3. Each data key this device holds signs its own, which names the private relays alone. No relay gets a request that names both the identity and a data key.
+
+A relay that did not answer is asked again by the publish queue, after the account is gone from the device. One that only takes authenticated events may refuse it then. The other devices of the user keep the account until it is deleted there, and the recipients keep their messages.
 
 ### Failed writes
 
@@ -343,9 +361,17 @@ The identity and the data keys are plain `NostrSigner`s, saved to secure storage
 
 Incoming messages cost the identity two decryptions each, once per device: the store keeps the opened rumors and the ids of the wraps they came in. A `CachedNostrSigner` with a persistent `DecryptionCache` does the same for the lists. Messages and state do not go through it, since the cache would keep the text of what was deleted or expired.
 
+The store holds each message twice over: the whole rumor, and a header with its conversation, its author and its dates. All the headers are read at launch, so the list, the unread counts and the order are right at once. The content is read for the 500 latest messages and for the last one of each conversation, then 50 at a time as the user scrolls up. A search, or the quote of an old message, reads further back.
+
 The store is not encrypted. On Android it is left out of the backups and of the copy to a new phone, and on iOS out of the backups, in iCloud or on a computer. The keys are not in it: iOS keeps them in its keychain, which its backups encrypt.
 
 On both, the screen is covered as soon as another app takes over, so the app switcher and the picture it keeps show no message. In split screen on Android, the messages stay readable.
+
+### Links and QR codes
+
+iolite takes the `nostr:` links (NIP-21) of people, `npub` and `nprofile`, on Android, iOS and macOS. Android only offers it those. The two others give it every `nostr:` link, and it says so for one it cannot open.
+
+A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp), which is open source and the same on every platform. iolite uses nothing of ML Kit nor of Google Play services, on purpose: ML Kit is proprietary and reports its use to Google. On the web, the reader is served with iolite and not by a CDN, whose script could read the keys the page holds.
 
 ## Open points
 
@@ -367,6 +393,7 @@ On both, the screen is covered as soon as another app takes over, so the app swi
 - **Deletion and edit, past the first version.** A file is deleted but not edited. When iolite follows the deletion of a sender, it leaves the wrap on the message relays, though the recipient may delete it there as they do for what they remove: that would cost the identity one signature. A wrap that was opened before iolite kept which message each one holds may stay there too when its message is removed. A message the user sent is taken back for everyone, or removed with its conversation, but not removed alone for oneself. A client that does not read the wrapped kind 5 keeps the message.
 - **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A film is not played on Windows and Linux, where `video_player` has nothing: it is saved. A film that some action cameras made holds a track of positions, which stays in it.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
-- **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes. They can be deleted one by one only.
-- **Backups of iOS.** The store goes to iCloud with the rest of the app.
+- **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes, alone or with all the others.
+- **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself, and the picture of the profile. A data key that another device holds alone asks nothing. When the private relays could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.
+- **Links, past the first version.** Windows, Linux and the web do not give iolite the `nostr:` links.
 - **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

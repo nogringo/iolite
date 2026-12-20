@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/config.dart';
+import 'package:iolite/src/links.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
@@ -157,7 +158,7 @@ void main() {
 
   testWidgets('a relay that refuses the data key shows on both screens, '
       'until it takes it', (tester) async {
-    await show(tester, () => HomeScreen(session: session));
+    await show(tester, () => HomeScreen(session: session, links: NostrLinks()));
     final notice = find.text('One of your data relays refuses your data key.');
     expect(notice, findsNothing);
 

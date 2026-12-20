@@ -113,18 +113,39 @@ class SearchResults {
   bool get isEmpty => conversations.isEmpty && messages.isEmpty;
 }
 
+/// The messages whose text holds [query] among those that were not read yet,
+/// the latest first, a few at a time. A blocked account may be in.
+Stream<List<ChatMessage>> searchOlder(ChatService chat, SearchQuery query) =>
+    chat
+        .pagesOf(where: (header) => !chat.isRead(header.id))
+        .map(
+          (messages) => [
+            for (final message in messages)
+              if (_isFound(chat, query, message)) message,
+          ],
+        );
+
+bool _isFound(ChatService chat, SearchQuery query, ChatMessage message) =>
+    message.file == null && query.matches(chat.textOf(message));
+
 /// The conversations [query] names, by the name of their group, of a member
-/// or by an npub, and the messages whose text holds it. [nameOf] gives the
-/// name of an account when this device knows it. What a blocked account
-/// wrote stays hidden.
+/// or by an npub, and the messages whose text holds it: those that were read,
+/// and those of [older], which [searchOlder] gave. [nameOf] gives the name of
+/// an account when this device knows it. What a blocked account wrote stays
+/// hidden.
 SearchResults search(
   ChatService chat,
   SearchQuery query, {
   required String? Function(String pubkey) nameOf,
+  Iterable<ChatMessage> older = const [],
 }) {
   if (query.isEmpty) return const SearchResults();
   final conversations = <Conversation>[];
-  final messages = <ChatMessage>[];
+  final messages = {
+    for (final message in older)
+      if (chat.holds(message.id) && !chat.isBlocked(message.sender))
+        message.id: message,
+  };
   for (final conversation in chat.conversations) {
     final others = conversation.othersThan(chat.me);
     final names = [
@@ -133,13 +154,15 @@ SearchResults search(
     ];
     if (query.matchesPeople(names, others)) conversations.add(conversation);
     for (final message in chat.messagesOf(conversation)) {
-      if (message.file != null) continue;
-      if (query.matches(chat.textOf(message))) messages.add(message);
+      if (_isFound(chat, query, message)) messages[message.id] = message;
     }
   }
-  messages.sort((a, b) {
-    final byTime = b.createdAt.compareTo(a.createdAt);
-    return byTime != 0 ? byTime : b.id.compareTo(a.id);
-  });
-  return SearchResults(conversations: conversations, messages: messages);
+  return SearchResults(
+    conversations: conversations,
+    messages: messages.values.toList()
+      ..sort((a, b) {
+        final byTime = b.createdAt.compareTo(a.createdAt);
+        return byTime != 0 ? byTime : b.id.compareTo(a.id);
+      }),
+  );
 }

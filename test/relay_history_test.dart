@@ -42,6 +42,7 @@ void main() {
 
   RelayHistory open() {
     final history = RelayHistory(
+      relayManager: relayManager,
       reqs: RelayReqs(
         relayManager: relayManager,
         eventVerifier: Bip340EventVerifier(),
@@ -167,5 +168,46 @@ void main() {
     final old = await event(_now() - 400 * _day);
     relay.publish(old);
     await _until(() => received.contains(old.id));
+  });
+
+  test('a relay that did not answer at first is listened to once it '
+      'does', () async {
+    await relay.stop();
+    open();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await relay.start();
+    final late = await event(_now());
+    relay.publish(late);
+    await _until(() => received.contains(late.id));
+  });
+
+  test('a relay that was given up is listened to once it is back', () async {
+    await relayManager.dispose();
+    relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+      reconnectGiveUpAfter: const Duration(seconds: 1),
+    );
+    open();
+    await _until(() => timesRead == 1);
+    await relay.stop();
+    await Future<void>.delayed(const Duration(seconds: 3));
+    await relay.start();
+    final late = await event(_now());
+    relay.publish(late);
+    await _until(() => received.contains(late.id));
+  });
+
+  test('a retry does not wait for its turn', () async {
+    await relay.stop();
+    final history = open();
+    // the fourth attempt is 16 seconds after the third
+    await Future<void>.delayed(const Duration(seconds: 15));
+    await relay.start();
+    final late = await event(_now());
+    relay.publish(late);
+    history.retryNow();
+    final waited = Stopwatch()..start();
+    await _until(() => received.contains(late.id));
+    expect(waited.elapsed, lessThan(const Duration(seconds: 5)));
   });
 }

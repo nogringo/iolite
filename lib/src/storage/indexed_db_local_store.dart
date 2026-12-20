@@ -7,7 +7,7 @@ import 'local_store.dart';
 
 class IndexedDbLocalStore implements LocalStore {
   // to bump when [Tables.all] gets a table
-  static const _version = 7;
+  static const _version = 8;
 
   final web.IDBDatabase _db;
 
@@ -24,12 +24,45 @@ class IndexedDbLocalStore implements LocalStore {
     return IndexedDbLocalStore._(await _result(request) as web.IDBDatabase);
   }
 
+  /// Deletes the database [name]. The browser waits for the other tabs that
+  /// have it open, and this does not.
+  static Future<void> drop(String name) {
+    final request = web.window.indexedDB.deleteDatabase(name);
+    final completer = Completer<void>();
+    void done(web.Event _) {
+      if (!completer.isCompleted) completer.complete();
+    }
+
+    request.onsuccess = done.toJS;
+    request.onblocked = done.toJS;
+    request.onerror = ((web.Event _) => completer.completeError(
+      StateError('IndexedDB: ${request.error?.message}'),
+    )).toJS;
+    return completer.future;
+  }
+
   @override
   Future<String?> read(String table, String key) async {
     final value = await _result(
       _db.transaction(table.toJS).objectStore(table).get(key.toJS),
     );
     return (value as JSString?)?.toDart;
+  }
+
+  @override
+  Future<Map<String, String>> readMany(
+    String table,
+    Iterable<String> keys,
+  ) async {
+    final wanted = keys.toList();
+    final store = _db.transaction(table.toJS).objectStore(table);
+    final values = await Future.wait([
+      for (final key in wanted) _result(store.get(key.toJS)),
+    ]);
+    return {
+      for (final (index, key) in wanted.indexed)
+        key: ?(values[index] as JSString?)?.toDart,
+    };
   }
 
   @override

@@ -9,6 +9,7 @@ import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'chat/chat_service.dart';
@@ -19,6 +20,7 @@ import 'data_keys/data_signers.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
 import 'language.dart';
+import 'links.dart';
 import 'message_relay_checks.dart';
 import 'platform.dart';
 import 'private_relays.dart';
@@ -32,6 +34,7 @@ import 'storage/local_decryption_cache.dart';
 import 'storage/local_publish_queue_store.dart';
 import 'storage/local_store.dart';
 import 'storage/open_local_store.dart';
+import 'vanish.dart';
 
 const clientMetadata = Nip46ClientMetadata(name: appName);
 
@@ -54,7 +57,12 @@ class Services {
   final GiftWrap giftWrap;
   final Language language;
 
+  /// The relay lists found since the app started.
+  final MemoryEventCache lists;
+
   final _bunkerAuthUrls = StreamController<String>.broadcast();
+
+  final links = NostrLinks();
 
   /// The session of the logged identity, null when logged out.
   final session = ValueNotifier<Session?>(null);
@@ -81,6 +89,7 @@ class Services {
     required this.queue,
     required this.giftWrap,
     required this.language,
+    required this.lists,
   });
 
   /// The https urls where a bunker asks the user to approve a request.
@@ -173,9 +182,20 @@ class Services {
         signerFactory: signerFactory,
       ),
       language: language,
+      lists: cache,
     );
     await services._restore();
+    AppLifecycleListener(onResume: services.wake);
+    services.links.listen();
     return services;
+  }
+
+  /// The app is in front again: the system may have cut its sockets, and the
+  /// network may be back.
+  void wake() {
+    unawaited(relayManager.reconnectClosedConnections());
+    unawaited(queue.retryNow());
+    session.value?.wake();
   }
 
   Future<void> _restore() async {
@@ -236,14 +256,27 @@ class Services {
     await _show(await _saved.remove(current.pubkey), endBunkerSession: true);
   }
 
+  /// Logs out, and deletes all this device keeps of the logged identity: its
+  /// data keys, its messages, and what still waits to be sent.
+  Future<void> eraseAccount() async {
+    final current = session.value;
+    if (current == null) return;
+    await _show(
+      await _saved.remove(current.pubkey),
+      endBunkerSession: true,
+      erases: true,
+    );
+  }
+
   /// Shows the session of [signer] at once, and opens it when the one before
-  /// is closed. Sessions change one after the other, so two never hold the
-  /// same local database.
+  /// is closed, and erased with [erases]. Sessions change one after the other,
+  /// so two never hold the same local database.
   Future<void> _show(
     NostrSigner? signer, {
     List<NostrSigner> dataKeys = const [],
     bool isNew = false,
     bool endBunkerSession = false,
+    bool erases = false,
   }) {
     final previous = session.value;
     final next = session.value = signer == null ? null : Session(this, signer);
@@ -253,11 +286,16 @@ class Services {
       try {
         await before;
       } catch (_) {}
-      await previous?.close();
-      await next?.open(dataKeys: dataKeys, isNew: isNew);
-      final left = previous?.account;
-      if (endBunkerSession && left is Nip46Signer) await left.logout();
-      await left?.dispose();
+      final left = [?previous?.account];
+      try {
+        left.addAll(await previous?.close(erases: erases) ?? const []);
+      } finally {
+        await next?.open(dataKeys: dataKeys, isNew: isNew);
+        for (final signer in left) {
+          if (endBunkerSession && signer is Nip46Signer) await signer.logout();
+          await signer.dispose();
+        }
+      }
     }();
   }
 
@@ -340,8 +378,17 @@ class Session extends ChangeNotifier {
   /// Opens the local database of the identity.
   final Future<LocalStore> Function(String name) openStore;
 
-  Session(this.services, this.account, {this.openStore = openLocalStore})
-    : pubkey = account.publicKey;
+  /// Deletes that database once closed.
+  final Future<void> Function(String name) deleteStore;
+
+  Session(
+    this.services,
+    this.account, {
+    this.openStore = openLocalStore,
+    this.deleteStore = deleteLocalStore,
+  }) : pubkey = account.publicKey;
+
+  String get _storeName => 'iolite_$pubkey';
 
   DataKeyList get list => _list;
 
@@ -351,7 +398,7 @@ class Session extends ChangeNotifier {
     List<NostrSigner> dataKeys = const [],
     bool isNew = false,
   }) async {
-    final store = _store = await openStore('iolite_$pubkey');
+    final store = _store = await openStore(_storeName);
     final cache = LocalDecryptionCache(store);
     final identity = this.identity = CachedNostrSigner(account, cache: cache);
     final metadata = MetadataFetcher(
@@ -449,6 +496,15 @@ class Session extends ChangeNotifier {
     await _store!.delete(Tables.dataKeyList, [_backupDueKey]);
   }
 
+  /// Tries again what the relays did not answer. Nothing that would ask the
+  /// signer once more.
+  void wake() {
+    chat?.reconnect();
+    if ((problem ?? relaysProblem)?.problem == SelfListProblem.relaysNotRead) {
+      unawaited(refresh());
+    }
+  }
+
   /// Reads the data keys and the private relays again from the relays.
   Future<void> refresh() async {
     final lists = _lists;
@@ -529,6 +585,7 @@ class Session extends ChangeNotifier {
         identity: identity!,
         dataSigners: dataSigners!,
         giftWrap: services.giftWrap,
+        relayManager: services.relayManager,
         reqs: services.reqs,
         queue: services.queue,
         dmRelaysFetcher: services.dmRelays,
@@ -600,24 +657,66 @@ class Session extends ChangeNotifier {
 
     final relays = service.dataRelays;
     if (relays.isNotEmpty) {
-      final vanish = await oldSigner.sign(
-        Nip01Event(
-          pubkey: oldPubkey,
-          kind: 62,
-          tags: [
-            for (final relay in relays) ['relay', relay],
-          ],
-          content: '',
-        ),
+      final (:event, signer: _, relays: _) = await signVanishRequest(
+        oldSigner,
+        relays,
       );
       await services.queue.publish(
-        vanish,
+        event,
         relaySet: UrlSet.explicit(relays),
         account: pubkey,
       );
     }
     await _publish(_list.withoutKey(oldPubkey, kDmScope));
     await dataSigners!.remove(oldPubkey);
+  }
+
+  /// The requests to vanish (NIP-62) of the identity, first, and of the data
+  /// keys of this device. Each key has its own: one that named two keys would
+  /// tell the relays that they go together.
+  Future<List<VanishRequest>> signVanishRequests() async {
+    final (nip65, dmRelays) = await (
+      services.nip65.lookup(pubkey),
+      services.dmRelays.lookup(pubkey),
+    ).wait;
+    final dataRelays = _privateRelays?.relays ?? const <RelayUrl>[];
+    return [
+      await signVanishRequest(
+        account,
+        {
+          if (nip65 is EventFound) ...allRelaysOf(nip65.event),
+          if (dmRelays is EventFound) ...dmRelaysOf(dmRelays.event),
+          ...defaultIndexerRelays,
+          ...fallbackRelays.map(RelayUrl.parse),
+        }.toList(),
+        everywhere: true,
+      ),
+      if (dataRelays.isNotEmpty)
+        for (final signer in [...?dataSigners?.all])
+          await signVanishRequest(signer, dataRelays),
+    ];
+  }
+
+  /// Sends [requests]. How many relays accepted the one of the identity: when
+  /// none did, the data keys ask nothing and the account goes on.
+  Future<int> vanish(List<VanishRequest> requests) async {
+    Future<int> send(VanishRequest request) => sendVanishRequest(
+      request,
+      relayManager: services.relayManager,
+      publishes: services.publishes,
+      queue: services.queue,
+    );
+
+    // what a data key signs after its request would stay on the relays
+    chat?.setDataRelays(const []);
+    final accepted = await send(requests.first);
+    if (accepted == 0) {
+      _useDataRelays();
+      return 0;
+    }
+    await Future.wait(requests.skip(1).map(send));
+    services.lists.forget(pubkey);
+    return accepted;
   }
 
   Future<void> _publish(DataKeyList list) async {
@@ -632,11 +731,20 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> close() async {
+  /// With [erases], also deletes all this device keeps of the identity. The
+  /// signers of its data keys are then left for the caller to end.
+  Future<List<NostrSigner>> close({bool erases = false}) async {
     _closed = true;
     await chat?.close();
+    final left = erases ? dataSigners?.release() : null;
     await dataSigners?.dispose();
     await _store?.close();
     dispose();
+    if (erases) {
+      await services.secureStorage.delete(key: DataSigners.keyOf(pubkey));
+      await services.queue.clearLocalAccountData(account: pubkey);
+      await deleteStore(_storeName);
+    }
+    return left ?? const [];
   }
 }

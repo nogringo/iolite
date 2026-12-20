@@ -7,8 +7,8 @@ import '../storage/local_store.dart';
 import 'models.dart';
 import 'pending_file.dart';
 
-/// What the chat keeps on this device: opened rumors, when those that
-/// disappear do, where the copies of those the user sent are, what was taken
+/// What the chat keeps on this device: opened rumors and their headers, when
+/// those that disappear do, where the copies of those the user sent are, what was taken
 /// back, the events already opened, how far each relay was read, the files
 /// that wait to be sent, and the latest version of each piece of state.
 class ChatStore {
@@ -21,6 +21,42 @@ class ChatStore {
       ?Nip01Event.tryFromJson(jsonDecode(rumor)),
   ];
 
+  /// Those of [ids] this device has, by id.
+  Future<Map<String, Nip01Event>> messagesOf(Iterable<String> ids) async => {
+    for (final MapEntry(key: id, value: rumor) in (await store.readMany(
+      Tables.messages,
+      ids,
+    )).entries)
+      id: ?Nip01Event.tryFromJson(jsonDecode(rumor)),
+  };
+
+  /// What tells every message from the others. A device that kept messages
+  /// before they had headers writes them the first time.
+  Future<List<MessageHeader>> headers() async {
+    final expirations = await this.expirations();
+    if (await store.read(Tables.readRelays, _headedKey) == null) {
+      await store.write(Tables.headers, {
+        for (final rumor in await messages())
+          rumor.id: MessageHeader.of(ChatMessage.fromRumor(rumor)).encode(),
+      });
+      await store.write(Tables.readRelays, {_headedKey: ''});
+    }
+    final shared = <String, String>{};
+    return [
+      for (final MapEntry(key: id, value: line) in (await store.readAll(
+        Tables.headers,
+      )).entries)
+        ?MessageHeader.tryDecode(
+          id,
+          line,
+          expiresAt: expirations[id],
+          shared: shared,
+        ),
+    ];
+  }
+
+  static const _headedKey = 'messages have headers';
+
   /// When each message that disappears does, in seconds, by rumor id.
   Future<Map<String, int>> expirations() async => {
     for (final MapEntry(key: id, :value) in (await store.readAll(
@@ -29,16 +65,22 @@ class ChatStore {
       id: ?int.tryParse(value),
   };
 
-  /// The expiration goes first: a message cut off from it would stay.
-  Future<void> putMessage(Nip01Event rumor, {int? expiresAt}) async {
-    if (expiresAt != null) {
-      await store.write(Tables.expirations, {rumor.id: '$expiresAt'});
+  /// The expiration goes first: a message cut off from it would stay. The
+  /// header goes last: without its message, it would show nothing.
+  Future<void> putMessage(ChatMessage message) async {
+    final header = MessageHeader.of(message);
+    if (message.expiresAt case final expiresAt?) {
+      await store.write(Tables.expirations, {message.id: '$expiresAt'});
     }
-    await store.write(Tables.messages, {rumor.id: rumor.toJsonString()});
+    await store.write(Tables.messages, {
+      message.id: message.rumor.toJsonString(),
+    });
+    await store.write(Tables.headers, {message.id: header.encode()});
   }
 
   Future<void> deleteMessages(Iterable<String> ids) async {
     await store.delete(Tables.messages, ids);
+    await store.delete(Tables.headers, ids);
     await store.delete(Tables.expirations, ids);
     await store.delete(Tables.copies, ids);
   }
@@ -115,6 +157,18 @@ class ChatStore {
   }) => store.write(Tables.readRelays, {
     '$lane $relay': jsonEncode({'at': at, 'wholeAt': wholeAt}),
   });
+
+  /// The kind 10050 of the identity, as the relays last gave it.
+  Future<Nip01Event?> messageRelays() async =>
+      switch (await store.read(Tables.readRelays, _messageRelaysKey)) {
+        final event? => Nip01Event.tryFromJson(jsonDecode(event)),
+        null => null,
+      };
+
+  Future<void> putMessageRelays(Nip01Event event) =>
+      store.write(Tables.readRelays, {_messageRelaysKey: event.toJsonString()});
+
+  static const _messageRelaysKey = 'message relays';
 
   /// False on a device whose signers kept the text of what they opened.
   Future<bool> isCacheClean() async =>

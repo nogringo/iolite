@@ -12,8 +12,9 @@ typedef RelayOutcomes = Map<RelayUrl, RelayRequestOutcome>;
 /// only so many at once.
 ///
 /// What a relay gave is not asked again at the next launch, but for the last
-/// [_overlap].
+/// [_overlap]. One that is out of reach is tried until it answers.
 class RelayHistory {
+  final RelayManager relayManager;
   final RelayReqs reqs;
   final ChatStore store;
 
@@ -36,6 +37,7 @@ class RelayHistory {
   final int pageSize;
 
   RelayHistory({
+    required this.relayManager,
     required this.reqs,
     required this.store,
     required this.lane,
@@ -55,7 +57,11 @@ class RelayHistory {
   /// For what was offline for longer than that.
   static const _readWholeEvery = 30 * 24 * 60 * 60;
 
-  late final RelayReq _live;
+  final _live = <RelayUrl, RelayReq>{};
+
+  /// The relays that are not listened to, until they can be reached.
+  final _lost = <RelayUrl, Timer>{};
+  final _attempts = <RelayUrl, int>{};
   final _pages = <RelayReq>{};
   final _caughtUp = <RelayUrl>{};
   final _reading = <RelayUrl>{};
@@ -66,29 +72,63 @@ class RelayHistory {
   final _retries = <RelayUrl, Timer>{};
   var _closed = false;
 
-  void open() {
-    _live = reqs.req(
+  void open() => relays.forEach(_listenTo);
+
+  void _listenTo(RelayUrl relay) {
+    final req = _live[relay] = reqs.req(
+      // the pages give the rest. No `since`: what is new to the relay may
+      // have any date
       relays: {
-        // the pages give the rest. No `since`: what is new to the relay may
-        // have any date
-        for (final relay in relays) relay: [filter.clone()..limit = 1],
+        relay: [filter.clone()..limit = 1],
       },
       closeOnEose: false,
       auth: auth,
     );
-    _live.events.listen((received) => onEvent(received.event));
-    _live.outcomesStream.listen((outcomes) {
+    req.events.listen((received) => onEvent(received.event));
+    req.outcomesStream.listen((outcomes) {
       if (_closed) return;
-      for (final MapEntry(key: relay, value: outcome) in outcomes.entries) {
-        if (outcome.status != RelayRequestStatus.eose) {
-          _caughtUp.remove(relay);
-        } else if (_caughtUp.add(relay)) {
-          // the first time, and each time its connection comes back
-          _read(relay);
-        }
+      if (outcomes[relay]?.status != RelayRequestStatus.eose) {
+        _caughtUp.remove(relay);
+      } else if (_caughtUp.add(relay)) {
+        _attempts.remove(relay);
+        // the first time, and each time its connection comes back
+        _read(relay);
       }
       onOutcomes(outcomes);
     });
+    unawaited(
+      req.done.then((outcomes) {
+        if (_closed) return;
+        switch (outcomes[relay]?.status) {
+          case RelayRequestStatus.notSent || RelayRequestStatus.disconnected:
+            _listenLater(relay);
+          default:
+          // it refused, and would again
+        }
+      }),
+    );
+  }
+
+  void _listenLater(RelayUrl relay) {
+    final attempts = _attempts.update(relay, (n) => n + 1, ifAbsent: () => 0);
+    _lost[relay] = Timer(
+      Duration(seconds: 2 << min(attempts, 5)),
+      () => _reach(relay),
+    );
+  }
+
+  Future<void> _reach(RelayUrl relay) async {
+    _lost.remove(relay)?.cancel();
+    // a REQ alone leaves a relay that just failed alone for a minute
+    final (:connected, failure: _) = await relayManager.connectRelay(relay);
+    if (_closed) return;
+    connected ? _listenTo(relay) : _listenLater(relay);
+  }
+
+  /// Tries now the relays that were out of reach.
+  void retryNow() {
+    _attempts.clear();
+    _lost.keys.toList().forEach(_reach);
   }
 
   Future<void> _read(RelayUrl relay) async {
@@ -177,10 +217,9 @@ class RelayHistory {
 
   Future<void> close() async {
     _closed = true;
-    for (final retry in _retries.values) {
+    for (final retry in [..._retries.values, ..._lost.values]) {
       retry.cancel();
     }
-    await _live.close();
-    await Future.wait(_pages.toList().map((page) => page.close()));
+    await Future.wait([..._live.values, ..._pages].map((req) => req.close()));
   }
 }

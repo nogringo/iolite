@@ -65,6 +65,7 @@ ChatService _chat(FakeBlossom blossom) {
       eventVerifier: Bip340EventVerifier(),
       signerFactory: _factory,
     ),
+    relayManager: relayManager,
     reqs: reqs,
     queue: PublishQueue.withDostr(
       relayManager,

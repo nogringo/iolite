@@ -382,7 +382,10 @@ class _ChatViewState extends State<ChatView> {
   final _focus = FocusNode();
   final _scroll = ScrollController();
   final _fromTarget = GlobalKey();
-  late MessageTarget? _target = widget.target;
+  MessageTarget? _target;
+
+  /// The one the conversation goes to once it is read back that far.
+  MessageTarget? _sought;
   String? _newestAtOpen;
   String? _error;
   Attachment? _attachment;
@@ -410,15 +413,42 @@ class _ChatViewState extends State<ChatView> {
       accepts: () => _focus.hasFocus && _chat.canWrite && !_sendingFile,
       onFile: (name, bytes) => _attach(() => attachmentOf(name, bytes)),
     );
-    if (_target != null) _fillAboveTarget();
+    _goToTarget(widget.target);
+    if (_conversation.messages.length < _screenful) {
+      unawaited(_chat.readOlder(_conversation));
+    }
   }
+
+  static const _screenful = 20;
 
   @override
   void didUpdateWidget(ChatView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(widget.target, oldWidget.target)) return;
-    _target = widget.target;
-    if (_target != null) _fillAboveTarget();
+    _goToTarget(widget.target);
+  }
+
+  /// Shows [target], or the latest message when it is null. Called where a
+  /// build follows.
+  void _goToTarget(MessageTarget? target) {
+    if (target != null && !_chat.isRead(target.id) && _chat.holds(target.id)) {
+      _sought = target;
+      unawaited(_seek(target));
+      return;
+    }
+    _sought = null;
+    _target = target;
+    if (target != null) _fillAboveTarget();
+  }
+
+  Future<void> _seek(MessageTarget target) async {
+    await _chat.readBackTo(_conversation, target.id);
+    if (!mounted || !identical(_sought, target)) return;
+    setState(() {
+      _sought = null;
+      _target = target;
+    });
+    _fillAboveTarget();
   }
 
   @override
@@ -444,14 +474,12 @@ class _ChatViewState extends State<ChatView> {
     if (empty > 0) _scroll.jumpTo(max(position.minScrollExtent, -empty));
   });
 
-  void _goTo(ChatMessage message) {
-    setState(() => _target = MessageTarget(message.id));
-    _fillAboveTarget();
-  }
+  void _goTo(ChatMessage message) =>
+      setState(() => _goToTarget(MessageTarget(message.id)));
 
   /// Back to the latest message, where what the user sends shows.
   void _showLatest() {
-    if (_target != null) setState(() => _target = null);
+    if ((_target ?? _sought) != null) setState(() => _goToTarget(null));
   }
 
   void _onChat() {
@@ -685,7 +713,9 @@ class _ChatViewState extends State<ChatView> {
     final others = _conversation.othersThan(_chat.me).toList();
     final messages = _chat.messagesOf(_conversation);
     final isGroup = others.length > 1;
-    final renames = isGroup ? _renamesIn(messages) : const <String>{};
+    final renames = isGroup
+        ? _renamesIn(messages, after: _chat.subjectBefore(_conversation))
+        : const <String>{};
     // the server of an image learns who reads it, so one from a stranger waits
     final accepted = _chat.isAccepted(_conversation);
     final pending = _chat.pendingFilesOf(_conversation);
@@ -707,6 +737,7 @@ class _ChatViewState extends State<ChatView> {
     final upTo = target < 0 ? messages.length : target + 1;
     final after = messages.length - upTo;
     Widget item(int at) {
+      if (at < _screenful) unawaited(_chat.readOlder(_conversation));
       final message = messages[at];
       // a bubble under the line of a new name starts over
       final previous = at > 0 && hasBubble(messages[at - 1])
@@ -841,7 +872,13 @@ class _ChatViewState extends State<ChatView> {
           ),
         ),
         Expanded(
-          child: messages.isEmpty
+          child: _sought != null
+              ? Center(
+                  child: CircularProgressIndicator(
+                    semanticsLabel: l10n.loading,
+                  ),
+                )
+              : messages.isEmpty
               ? Center(
                   child: Text(
                     l10n.noMessages,
@@ -1113,10 +1150,11 @@ class _ChatViewState extends State<ChatView> {
   );
 }
 
-/// The messages that give the group another name than it had.
-Set<String> _renamesIn(List<ChatMessage> messages) {
+/// The messages that give the group another name than it had [after] those
+/// that came before.
+Set<String> _renamesIn(List<ChatMessage> messages, {String? after}) {
   final renames = <String>{};
-  var current = '';
+  var current = after ?? '';
   for (final message in messages) {
     final subject = message.subject;
     if (subject == null || subject == current) continue;

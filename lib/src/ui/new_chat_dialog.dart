@@ -7,6 +7,7 @@ import '../chat/search.dart';
 import '../profiles.dart';
 import 'l10n.dart';
 import 'profile_widgets.dart';
+import 'scan_screen.dart';
 
 /// Has the user pick who a conversation is with: the people they already talk
 /// to are offered, anyone else is added by their key or their address. Gives
@@ -142,6 +143,15 @@ class _NewChatDialogState extends State<_NewChatDialog> {
       _setTyped('');
     });
     _focus.requestFocus();
+  }
+
+  Future<void> _scan() async {
+    final pubkey = await scanPubkey(context);
+    if (pubkey == null || !mounted) return;
+    setState(() {
+      _picked.add(pubkey);
+      _error = null;
+    });
   }
 
   void _remove(String pubkey) {
@@ -319,7 +329,11 @@ class _NewChatDialogState extends State<_NewChatDialog> {
                 icon: const Icon(Icons.add),
                 onPressed: _addTyped,
               )
-            : null,
+            : IconButton(
+                tooltip: l10n.scanQrCode,
+                icon: const Icon(Icons.qr_code_scanner),
+                onPressed: _scan,
+              ),
         helperText: l10n.recipientsHelper,
         helperMaxLines: 3,
         errorText: _error,

@@ -11,12 +11,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/backup.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/login_screen.dart';
+import 'package:iolite/src/vanish.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
@@ -38,6 +40,7 @@ class _Services implements Services {
   Exception? failure;
   (NostrSigner, List<NostrSigner>)? loggedIn;
   var loggedOut = false;
+  var erased = false;
 
   @override
   Future<void> createIdentity() async {
@@ -55,6 +58,9 @@ class _Services implements Services {
   Future<void> logout() async => loggedOut = true;
 
   @override
+  Future<void> eraseAccount() async => erased = true;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -65,6 +71,9 @@ class _NewSession extends Session {
   @override
   var backupDue = true;
 
+  /// How many of three relays accept the request to vanish.
+  var accepting = 0;
+
   _NewSession(Services services, this._chat) : super(services, _chat.identity) {
     chat = _chat;
     dataSigners = _chat.dataSigners;
@@ -72,6 +81,17 @@ class _NewSession extends Session {
 
   @override
   DataKeyList get list => _chat.list;
+
+  @override
+  Future<List<VanishRequest>> signVanishRequests() async => [
+    await signVanishRequest(account, [
+      for (final name in ['one', 'two', 'three'])
+        RelayUrl.parse('wss://$name.test'),
+    ], everywhere: true),
+  ];
+
+  @override
+  Future<int> vanish(List<VanishRequest> requests) async => accepting;
 
   @override
   Future<void> backupSaved() async {
@@ -184,7 +204,8 @@ void main() {
         _app(
           ListenableBuilder(
             listenable: session,
-            builder: (_, _) => HomeScreen(session: session),
+            builder: (_, _) =>
+                HomeScreen(session: session, links: NostrLinks()),
           ),
         ),
       );
@@ -273,6 +294,74 @@ void main() {
       await session.backupSaved();
       await logOut();
       expect(services.loggedOut, isTrue);
+      await close(tester);
+    });
+
+    testWidgets('is deleted from the device, or from Nostr too', (
+      tester,
+    ) async {
+      await open(tester);
+      Future<void> openDialog() async {
+        await tester.tap(find.byTooltip('Account'));
+        await settle(tester);
+        await tester.tap(find.text('Delete the account'));
+        await settle(tester);
+      }
+
+      // what plays leaves files, which are deleted for real
+      Future<void> pumpUntil(bool Function() done) async {
+        for (var i = 0; i < 100 && !done(); i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await settle(tester);
+        }
+      }
+
+      final delete = find.widgetWithText(FilledButton, 'Delete');
+      bool canDelete() => tester.widget<FilledButton>(delete).enabled;
+
+      await openDialog();
+      expect(
+        find.textContaining('This account is not backed up'),
+        findsOneWidget,
+      );
+      expect(canDelete(), isTrue);
+
+      await tester.tap(find.text('From this device and from Nostr'));
+      await settle(tester);
+      expect(canDelete(), isFalse);
+      final understood = find.text('I understand that nobody can undo this');
+      await tester.ensureVisible(understood);
+      await settle(tester);
+      await tester.tap(understood);
+      await settle(tester);
+      await tester.tap(delete);
+      await settle(tester);
+      expect(find.textContaining('No relay accepted'), findsOneWidget);
+      expect(services.erased, isFalse);
+
+      session.accepting = 2;
+      await tester.tap(delete);
+      await pumpUntil(() => delete.evaluate().isEmpty);
+      expect(services.erased, isTrue);
+      expect(
+        find.text(
+          '2 relays accepted the request, out of the 3 that were asked. '
+          'iolite asks again those that did not answer.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await settle(tester);
+
+      services.erased = false;
+      await openDialog();
+      await tester.tap(delete);
+      await pumpUntil(() => delete.evaluate().isEmpty);
+      expect(services.erased, isTrue);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
       await close(tester);
     });
   });

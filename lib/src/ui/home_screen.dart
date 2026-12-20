@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,7 @@ import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../chat/search.dart';
 import '../config.dart';
+import '../links.dart';
 import '../profiles.dart';
 import '../services.dart';
 import 'backup_dialog.dart';
@@ -27,14 +30,18 @@ import 'theme.dart';
 
 class HomeScreen extends StatefulWidget {
   final Session session;
+  final NostrLinks links;
 
-  const HomeScreen({super.key, required this.session});
+  const HomeScreen({super.key, required this.session, required this.links});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  /// The width that shows a conversation next to the list.
+  static const _wideFrom = 840;
+
   String? _openId;
   MessageTarget? _target;
 
@@ -43,18 +50,43 @@ class _HomeScreenState extends State<HomeScreen> {
   final _search = TextEditingController();
   String _query = '';
 
+  /// What the search found in the messages that were not read yet.
+  final _found = <ChatMessage>[];
+  StreamSubscription<List<ChatMessage>>? _searching;
+
   ChatService get _chat => widget.session.chat!;
   Profiles get _profiles => widget.session.services.profiles;
 
   @override
+  void initState() {
+    super.initState();
+    widget.links.addListener(_openLink);
+    if (widget.links.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openLink());
+    }
+  }
+
+  @override
   void dispose() {
+    widget.links.removeListener(_openLink);
+    _searching?.cancel();
     _search.dispose();
     super.dispose();
   }
 
   void _searchFor(String query) {
     if (_query.isEmpty && query.isNotEmpty) _loadNames();
-    setState(() => _query = query);
+    _searching?.cancel();
+    setState(() {
+      _query = query;
+      _found.clear();
+      final words = SearchQuery(query);
+      _searching = words.isEmpty || !_chat.hasUnreadBack
+          ? null
+          : searchOlder(_chat, words).listen((found) {
+              if (found.isNotEmpty) setState(() => _found.addAll(found));
+            }, onDone: () => setState(() => _searching = null));
+    });
   }
 
   void _clearSearch() {
@@ -107,6 +139,25 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Opens the conversation with whom the link names.
+  Future<void> _openLink() async {
+    final link = widget.links.take();
+    if (link == null) return;
+    final pubkey = pubkeyIn(link);
+    if (pubkey == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.linkNamesNobody)));
+      return;
+    }
+    await _chat.opened;
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _open(
+      _chat.conversationWith({pubkey}),
+      wide: MediaQuery.sizeOf(context).width >= _wideFrom,
+    );
+  }
+
   Future<void> _newChat({required bool wide}) async {
     final others = await showNewChatDialog(
       context,
@@ -117,6 +168,18 @@ class _HomeScreenState extends State<HomeScreen> {
     if (others == null || !mounted) return;
     _open(_chat.conversationWith(others), wide: wide);
   }
+
+  Future<void> _removeRequests(List<Conversation> requests) async {
+    if (!await confirmRemoveRequests(context, _chat, requests)) return;
+    if (mounted && requests.any((request) => request.id == _openId)) {
+      setState(() => _openId = null);
+    }
+  }
+
+  Widget _deleteRequests(List<Conversation> requests) => TextButton(
+    onPressed: _chat.canWrite ? () => _removeRequests(requests) : null,
+    child: Text(context.l10n.deleteRequests),
+  );
 
   void _openProfile() => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -139,7 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 840;
+      final wide = constraints.maxWidth >= _wideFrom;
       return ListenableBuilder(
         listenable: _chat,
         builder: (context, _) {
@@ -285,7 +348,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           Expanded(
             child: !query.isEmpty
-                ? _found(query, wide)
+                ? _results(query, wide)
                 : conversations.isEmpty
                 ? _Empty(
                     me: _chat.me,
@@ -301,7 +364,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       if (requests.isEmpty) return _tile(shown[index], wide);
                       if (index > 0) return _tile(shown[index - 1], wide);
                       return others.isEmpty
-                          ? _SectionTitle(l10n.messageRequests)
+                          ? _SectionTitle(
+                              l10n.messageRequests,
+                              action: _deleteRequests(requests),
+                            )
                           : _RequestsTile(
                               count: requests.length,
                               onTap: () => setState(() => _inRequests = true),
@@ -325,6 +391,7 @@ class _HomeScreenState extends State<HomeScreen> {
           onPressed: () => setState(() => _inRequests = false),
         ),
         title: Text(context.l10n.messageRequests),
+        actions: [_deleteRequests(requests), const SizedBox(width: 8)],
       ),
       body: ListView.builder(
         itemCount: requests.length,
@@ -344,14 +411,20 @@ class _HomeScreenState extends State<HomeScreen> {
     },
   );
 
-  Widget _found(SearchQuery query, bool wide) {
+  Widget _results(SearchQuery query, bool wide) {
     final l10n = context.l10n;
     final SearchResults(:conversations, :messages) = search(
       _chat,
       query,
       nameOf: (pubkey) => _profiles.known(pubkey)?.name,
+      older: _found,
     );
     if (conversations.isEmpty && messages.isEmpty) {
+      if (_searching != null) {
+        return Center(
+          child: CircularProgressIndicator(semanticsLabel: l10n.working),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
@@ -421,22 +494,36 @@ class _RequestsTile extends StatelessWidget {
 
 class _SectionTitle extends StatelessWidget {
   final String title;
+  final Widget? action;
 
-  const _SectionTitle(this.title);
+  const _SectionTitle(this.title, {this.action});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Semantics(
-        header: true,
-        child: Text(
-          title,
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+    final action = this.action;
+    final header = Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
         ),
+      ),
+    );
+    if (action == null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: header,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+      child: Row(
+        children: [
+          Expanded(child: header),
+          action,
+        ],
       ),
     );
   }

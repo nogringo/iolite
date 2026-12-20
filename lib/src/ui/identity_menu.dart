@@ -2,14 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
 import 'backup_dialog.dart';
+import 'delete_account_dialog.dart';
 import 'l10n.dart';
 import 'language_dialog.dart';
 import 'login_screen.dart';
 import 'profile_widgets.dart';
 
 /// The avatar of the logged identity. It opens the identities this device
-/// keeps, the way to add one, the [actions] of the screen, the language, and
-/// log out.
+/// keeps, the way to add one, the [actions] of the screen, the language, log
+/// out and delete the account.
 class IdentityMenu extends StatelessWidget {
   final Session session;
   final List<PopupMenuEntry<VoidCallback>> actions;
@@ -69,6 +70,10 @@ class IdentityMenu extends StatelessWidget {
         PopupMenuItem(
           value: () => _logOut(context),
           child: Text(context.l10n.logOut),
+        ),
+        PopupMenuItem(
+          value: () => showDeleteAccountDialog(context, session),
+          child: Text(context.l10n.deleteAccount),
         ),
       ],
       child: SizedBox.square(

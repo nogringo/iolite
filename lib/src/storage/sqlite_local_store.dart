@@ -12,6 +12,10 @@ class SqliteLocalStore implements LocalStore {
     'DELETE FROM records WHERE tbl = ? AND key = ?',
   );
 
+  late final _read = _db.prepare(
+    'SELECT value FROM records WHERE tbl = ? AND key = ?',
+  );
+
   SqliteLocalStore._(this._db) {
     _db.execute('PRAGMA journal_mode = WAL');
     // a draft or a key list that was replaced must not stay in the free pages
@@ -33,12 +37,16 @@ class SqliteLocalStore implements LocalStore {
       SqliteLocalStore._(sqlite3.openInMemory());
 
   @override
-  Future<String?> read(String table, String key) async =>
-      _db.select('SELECT value FROM records WHERE tbl = ? AND key = ?', [
-            table,
-            key,
-          ]).firstOrNull?['value']
-          as String?;
+  Future<String?> read(String table, String key) async => _valueOf(table, key);
+
+  String? _valueOf(String table, String key) =>
+      _read.select([table, key]).firstOrNull?['value'] as String?;
+
+  @override
+  Future<Map<String, String>> readMany(
+    String table,
+    Iterable<String> keys,
+  ) async => {for (final key in keys) key: ?_valueOf(table, key)};
 
   @override
   Future<Map<String, String>> readAll(String table) async => {
@@ -83,6 +91,7 @@ class SqliteLocalStore implements LocalStore {
 
   @override
   Future<void> close() async {
+    _read.close();
     _put.close();
     _delete.close();
     _db.close();

@@ -177,6 +177,7 @@ Future<_Device> _device(
       eventVerifier: Bip340EventVerifier(),
       signerFactory: _factory,
     ),
+    relayManager: relayManager,
     reqs: reqs,
     queue: queue,
     dmRelaysFetcher: dmRelays,
@@ -2424,7 +2425,7 @@ void main() {
       expect(wraps, hasLength(2));
 
       await b.chat.removeMessages([
-        named(b.chat.conversations.single, 'remove'),
+        named(b.chat.conversations.single, 'remove').id,
       ]);
       expect(contentsOf(b), ['keep']);
       await _until(() => contentsOf(other).length == 1);
@@ -2493,8 +2494,9 @@ void main() {
       () async {
         final a = await open(identity: alice, dataKeys: [aliceData]);
         final other = await open(identity: alice, dataKeys: [aliceData]);
-        Future<void> sendNotes() async {
-          await a.chat.send({alice.publicKey}, 'a note');
+        // the same words in the same second would be the message just removed
+        Future<void> sendNotes(String text) async {
+          await a.chat.send({alice.publicKey}, text);
           await a.chat.sendFile(
             {alice.publicKey},
             Uint8List.fromList(List.generate(100, (i) => i)),
@@ -2504,16 +2506,19 @@ void main() {
           expect(blossom.blobs[_serverOne], isNotEmpty);
         }
 
-        await sendNotes();
+        await sendNotes('a note');
         final notes = a.chat.conversations.single;
-        await a.chat.deleteMessage(notes.last!);
+        // the two may have the same second, and then either is the last
+        await a.chat.deleteMessage(
+          notes.messages.singleWhere((message) => message.file != null),
+        );
         await _until(() => blossom.blobs[_serverOne]!.isEmpty);
         await _until(() => contentsOf(other).length == 1);
 
         await a.chat.removeConversation(notes);
         await _until(() => other.chat.conversations.isEmpty);
 
-        await sendNotes();
+        await sendNotes('another note');
         await a.chat.removeConversation(a.chat.conversations.single);
         await _until(() => other.chat.conversations.isEmpty);
         await _until(() => blossom.blobs[_serverOne]!.isEmpty);
@@ -2528,7 +2533,7 @@ void main() {
       await _until(() => contentsOf(b).isNotEmpty);
       identity.refuses = true;
       await expectLater(
-        b.chat.removeMessages(b.chat.conversations.single.messages),
+        b.chat.removeMessages([b.chat.conversations.single.last!.id]),
         throwsA(isA<SignerRequestRejectedException>()),
       );
       expect(contentsOf(b), ['hello']);
@@ -2665,6 +2670,43 @@ void main() {
       relay.answerRequests = true;
     });
 
+    test('all of them go at once, for one signature of the identity', () async {
+      final senders = [
+        alice,
+        _factory.createWithNewKeyPair(),
+        _factory.createWithNewKeyPair(),
+      ];
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      final other = await open(identity: bob, dataKeys: [bobData]);
+      for (final sender in senders) {
+        for (final list in await _relayLists(relay, sender)) {
+          relay.publish(list);
+        }
+        final device = await open(
+          identity: sender,
+          dataKeys: [_factory.createWithNewKeyPair()],
+        );
+        await device.chat.send({bob.publicKey}, 'hello');
+      }
+      await _until(() => contentsOf(b).length == 3);
+      await _until(() => contentsOf(other).length == 3);
+      b.chat.accept(b.chat.conversationWith({alice.publicKey}));
+      await b.chat.removeConversations(
+        b.chat.conversations.where(b.chat.isRequest).toList(),
+      );
+      expect(b.chat.conversations.single.othersThan(bob.publicKey), [
+        alice.publicKey,
+      ]);
+      await _until(() => other.chat.conversations.length == 1);
+      await _until(() => _wrapsFor(relay, bob.publicKey).length == 1);
+      expect(
+        relay.events.where(
+          (event) => event.kind == 5 && event.pubkey == bob.publicKey,
+        ),
+        hasLength(1),
+      );
+    });
+
     test('a conversation stays accepted once the messages of the user '
         'disappeared', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
@@ -2763,6 +2805,254 @@ void main() {
       await a.chat.retryFile(waiting);
       expect(a.chat.pendingFilesOf(conversation), isEmpty);
       expect(conversation.last!.file, isNotNull);
+    });
+  });
+
+  group('without a network at launch', () {
+    Future<void> writesTo(NostrSigner recipient) async {
+      final wrap =
+          await GiftWrap(
+            signer: () => bob,
+            eventVerifier: Bip340EventVerifier(),
+            signerFactory: _factory,
+          ).toGiftWrap(
+            rumor: Nip01Event(
+              pubkey: bob.publicKey,
+              kind: kChatMessageKind,
+              tags: [
+                ['p', recipient.publicKey],
+              ],
+              content: 'are you there?',
+            ),
+            recipientPubkey: recipient.publicKey,
+          );
+      relay.publish(wrap);
+    }
+
+    test('what comes is received once it is back', () async {
+      await relay.stop();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      expect(a.chat.identityRelays, isEmpty);
+      await relay.start();
+      await writesTo(alice);
+      a.chat.reconnect();
+      await _until(() => contentsOf(a).length == 1);
+      expect(a.chat.hasDmRelays, isTrue);
+    });
+
+    test('the message relays of the last launch are used', () async {
+      final store = newStore();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      expect(a.chat.identityRelays, [relay.url]);
+      await a.close();
+      devices.remove(a);
+
+      await relay.stop();
+      final again = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      expect(again.chat.identityRelays, [relay.url]);
+      await relay.start();
+      await writesTo(alice);
+      await _until(() => contentsOf(again).length == 1);
+    });
+  });
+
+  group('a long history', () {
+    const day = 24 * 60 * 60;
+    final start = DateTime.utc(2026).millisecondsSinceEpoch ~/ 1000;
+
+    Nip01Event text(
+      NostrSigner from,
+      NostrSigner to,
+      int at, {
+      String? content,
+      List<List<String>> tags = const [],
+    }) => Nip01Event(
+      pubkey: from.publicKey,
+      kind: kChatMessageKind,
+      tags: [
+        ['p', to.publicKey],
+        ...tags,
+      ],
+      content: content ?? 'message $at',
+      createdAt: start + at * 60,
+    );
+
+    /// A store as iolite wrote it before messages had headers.
+    Future<LocalStore> storeWith(Iterable<Nip01Event> rumors) async {
+      final store = newStore();
+      await store.write(Tables.messages, {
+        for (final rumor in rumors) rumor.id: rumor.toJsonString(),
+      });
+      return store;
+    }
+
+    Future<_Device> openWith(Iterable<Nip01Event> rumors) async => open(
+      identity: alice,
+      dataKeys: [aliceData],
+      dataRelays: const [],
+      store: await storeWith(rumors),
+    );
+
+    test('only its latest messages are read, and the rest a page at a '
+        'time', () async {
+      final a = await openWith([
+        for (var at = 0; at < 700; at++) text(bob, alice, at),
+      ]);
+      final conversation = a.chat.conversations.single;
+      expect(conversation.headers, hasLength(700));
+      expect(conversation.messages, hasLength(500));
+      expect(conversation.messages.first.content, 'message 200');
+      expect(a.chat.lastOf(conversation)!.content, 'message 699');
+      expect(a.chat.unreadOf(conversation), 700);
+
+      await a.chat.readOlder(conversation);
+      expect(conversation.messages, hasLength(550));
+      expect(conversation.messages.first.content, 'message 150');
+
+      await a.chat.readBackTo(conversation, conversation.headers[3].id);
+      expect(conversation.messages.first.content, 'message 0');
+      expect(conversation.isWhole, isTrue);
+      expect(
+        [for (final message in conversation.messages) message.id],
+        [for (final header in conversation.headers) header.id],
+      );
+    });
+
+    test('a conversation left long ago still shows its last message, and '
+        'whether the user wrote there', () async {
+      final carol = _factory.createWithNewKeyPair();
+      final a = await openWith([
+        text(alice, carol, 0, content: 'first'),
+        text(carol, alice, 1, content: 'last'),
+        for (var at = 0; at < 600; at++) text(bob, alice, at + day),
+      ]);
+      final [recent, old] = a.chat.conversations;
+      expect(a.chat.lastOf(old)!.content, 'last');
+      expect(old.messages, hasLength(1));
+      expect(a.chat.isRequest(old), isFalse);
+      expect(a.chat.isRequest(recent), isTrue);
+    });
+
+    test('a search reads what was not', () async {
+      final a = await openWith([
+        text(bob, alice, 0, content: 'the needle'),
+        for (var at = 1; at < 600; at++) text(bob, alice, at),
+      ]);
+      final query = SearchQuery('needle');
+      SearchResults found(List<ChatMessage> older) =>
+          search(a.chat, query, nameOf: (_) => null, older: older);
+      expect(found(const []).messages, isEmpty);
+
+      final older = [
+        await for (final some in searchOlder(a.chat, query)) ...some,
+      ];
+      expect(found(older).messages.single.content, 'the needle');
+      // it was not brought back in memory
+      expect(a.chat.conversations.single.messages, hasLength(500));
+
+      a.chat.setBlocked(bob.publicKey, true);
+      expect(found(older).messages, isEmpty);
+    });
+
+    test('an answer quotes a message that is further back', () async {
+      final question = text(bob, alice, 0, content: 'how are you?');
+      final a = await openWith([
+        question,
+        for (var at = 1; at < 600; at++) text(bob, alice, at),
+        text(
+          alice,
+          bob,
+          day,
+          content: 'fine',
+          tags: [
+            ['e', question.id, '', 'reply'],
+          ],
+        ),
+      ]);
+      final conversation = a.chat.conversations.single;
+      final answer = conversation.last!;
+      expect(a.chat.isRead(question.id), isFalse);
+      expect(a.chat.repliedTo(answer)!.content, 'how are you?');
+    });
+
+    test('an older message that comes in waits to be read, and is in its '
+        'place', () async {
+      final a = await openWith([
+        for (var at = 1; at < 600; at++) text(bob, alice, at),
+      ]);
+      final conversation = a.chat.conversations.single;
+      final wrap =
+          await GiftWrap(
+            signer: () => bob,
+            eventVerifier: Bip340EventVerifier(),
+            signerFactory: _factory,
+          ).toGiftWrap(
+            rumor: text(bob, alice, 0, content: 'the first'),
+            recipientPubkey: alice.publicKey,
+          );
+      relay.publish(wrap);
+      await _until(() => conversation.headers.length == 600);
+      expect(conversation.messages, hasLength(500));
+      await a.chat.readBackTo(conversation, conversation.headers.first.id);
+      expect(conversation.messages.first.content, 'the first');
+    });
+
+    test('a deletion reaches a message that was not read, and the one before '
+        'the last shows when all that was read is gone', () async {
+      final rumors = [for (var at = 0; at < 510; at++) text(bob, alice, at)];
+      final a = await openWith(rumors);
+      final conversation = a.chat.conversations.single;
+      await a.chat.removeMessages([rumors.first.id]);
+      expect(conversation.headers, hasLength(509));
+      expect(await a.chat.store.messages(), hasLength(509));
+
+      await a.chat.removeMessages([
+        for (final message in conversation.messages) message.id,
+      ]);
+      expect(conversation.headers, hasLength(9));
+      expect(a.chat.lastOf(conversation)!.content, 'message 9');
+    });
+
+    test('blocking who wrote last in a group shows the one before', () async {
+      final carol = _factory.createWithNewKeyPair();
+      Nip01Event inGroup(NostrSigner from, NostrSigner other, int at) => text(
+        from,
+        alice,
+        at,
+        tags: [
+          ['p', other.publicKey],
+        ],
+      );
+      final a = await openWith([
+        inGroup(carol, bob, 0),
+        for (var at = 1; at < 600; at++) inGroup(bob, carol, at),
+      ]);
+      final group = a.chat.conversations.single;
+      a.chat.setBlocked(bob.publicKey, true);
+      await _until(() => a.chat.lastOf(group) != null);
+      expect(a.chat.lastOf(group)!.content, 'message 0');
+      expect(a.chat.unreadOf(group), 1);
+    });
+
+    test('a rotation copies what was not read too', () async {
+      final store = await storeWith([
+        for (var at = 0; at < 520; at++) text(alice, bob, at),
+      ]);
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await _until(() => _dataOf(relay, aliceData.publicKey).length == 520);
+      expect(a.chat.conversations.single.messages, hasLength(500));
     });
   });
 

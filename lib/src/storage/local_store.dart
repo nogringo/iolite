@@ -4,6 +4,9 @@
 abstract interface class LocalStore {
   Future<String?> read(String table, String key);
 
+  /// The records of those of [keys] that [table] has.
+  Future<Map<String, String>> readMany(String table, Iterable<String> keys);
+
   Future<Map<String, String>> readAll(String table);
 
   Future<void> write(String table, Map<String, String> records);
@@ -17,6 +20,7 @@ abstract interface class LocalStore {
 
 abstract final class Tables {
   static const messages = 'messages';
+  static const headers = 'headers';
   static const expirations = 'expirations';
   static const copies = 'copies';
   static const deliveries = 'deliveries';
@@ -37,6 +41,7 @@ abstract final class Tables {
 
   static const all = [
     messages,
+    headers,
     expirations,
     copies,
     deliveries,
