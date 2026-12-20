@@ -56,6 +56,7 @@ void main() {
     NostrSigner identity, {
     NostrSigner? dataKey,
     LocalStore? store,
+    String? fileServer,
   }) async {
     final (chat, close) = await openChat(
       relay,
@@ -64,6 +65,7 @@ void main() {
       dataKey: dataKey,
       store: store,
       scheduler: scheduler.address,
+      fileServer: fileServer,
     );
     closes.add(close);
     await chat.start();
@@ -517,6 +519,19 @@ void main() {
       expect(await b.openFile(received), bytes);
       await _until(() => contentsOf(a).isNotEmpty);
       expect(a.openedFile(a.conversations.single.last!), bytes);
+    });
+
+    test('skips the server of iolite, which may forget it before', () async {
+      const ofIolite = 'https://iolite.test';
+      blossom = FakeBlossom([_server, ofIolite]);
+      final a = await open(
+        alice,
+        dataKey: _factory.create((aliceData as Bip340Signer).privateKey!),
+        fileServer: ofIolite,
+      );
+      await schedule(a, tomorrow());
+      expect(blossom.blobs[ofIolite], isEmpty);
+      expect(blossom.blobs[_server], hasLength(1));
     });
 
     test('leaves its servers when it is taken back', () async {

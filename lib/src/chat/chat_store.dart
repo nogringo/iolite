@@ -11,8 +11,8 @@ import 'scheduled.dart';
 /// What the chat keeps on this device: opened rumors and their headers, when
 /// those that disappear do, where the copies of those the user sent are, what was taken
 /// back, the events already opened, how far each relay was read, the files
-/// that wait to be sent, the messages to send later, and the latest version of
-/// each piece of state.
+/// that were opened and those that wait to be sent, the messages to send
+/// later, and the latest version of each piece of state.
 class ChatStore {
   final LocalStore store;
 
@@ -85,7 +85,45 @@ class ChatStore {
     await store.delete(Tables.headers, ids);
     await store.delete(Tables.expirations, ids);
     await store.delete(Tables.copies, ids);
+    await deleteFiles(ids);
   }
+
+  /// The file of the message [id], decrypted, once a device opened or sent
+  /// it.
+  Future<Uint8List?> file(String id) async =>
+      switch (await store.read(Tables.files, id)) {
+        final file? => base64.decode(file),
+        null => null,
+      };
+
+  Future<void> putFile(String id, Uint8List bytes) =>
+      store.write(Tables.files, {id: base64.encode(bytes)});
+
+  Future<void> deleteFiles(Iterable<String> ids) async {
+    await store.delete(Tables.files, ids);
+    await store.delete(Tables.fileKeys, ids);
+  }
+
+  /// The private key that uploaded the file of each message, by its id.
+  Future<Map<String, String>> fileKeys() => store.readAll(Tables.fileKeys);
+
+  Future<void> putFileKey(String id, String privateKey) =>
+      store.write(Tables.fileKeys, {id: privateKey});
+
+  /// What the identity opened that the data keys still have to copy: the
+  /// record of each copy, by rumor id.
+  Future<Map<String, Map<String, Object?>>> uncopied() async => {
+    for (final MapEntry(key: id, :value) in (await store.readAll(
+      Tables.uncopied,
+    )).entries)
+      id: jsonDecode(value) as Map<String, Object?>,
+  };
+
+  Future<void> putUncopied(String id, Map<String, Object?> record) =>
+      store.write(Tables.uncopied, {id: jsonEncode(record)});
+
+  Future<void> deleteUncopied(Iterable<String> ids) =>
+      store.delete(Tables.uncopied, ids);
 
   Future<List<Nip01Event>> reactions() async => [
     for (final rumor in (await store.readAll(Tables.reactions)).values)
@@ -172,6 +210,13 @@ class ChatStore {
 
   static const _messageRelaysKey = 'message relays';
 
+  /// What the identity signed to read the files sent to it on [origin].
+  Future<String?> readToken(String origin) =>
+      store.read(Tables.readRelays, 'read token $origin');
+
+  Future<void> putReadToken(String origin, String token) =>
+      store.write(Tables.readRelays, {'read token $origin': token});
+
   /// False on a device whose signers kept the text of what they opened.
   Future<bool> isCacheClean() async =>
       await store.read(Tables.readRelays, _cleanKey) != null;
@@ -191,9 +236,14 @@ class ChatStore {
     await store.write(Tables.follows, {for (final key in pubkeys) key: ''});
   }
 
-  Future<List<PendingFile>> pendingFiles() async => [
+  Future<List<PendingFile>> pendingFiles({
+    required String Function() newKey,
+  }) async => [
     for (final file in (await store.readAll(Tables.pendingFiles)).values)
-      PendingFile.fromMap(jsonDecode(file) as Map<String, Object?>),
+      PendingFile.fromMap(
+        jsonDecode(file) as Map<String, Object?>,
+        newKey: newKey,
+      ),
   ];
 
   /// [encrypted] goes first: a file without it could never be sent.

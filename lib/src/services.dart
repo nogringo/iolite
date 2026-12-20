@@ -20,11 +20,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../l10n/app_localizations.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
+import 'chat/file_servers.dart';
 import 'config.dart';
 import 'data_keys/data_key_list.dart';
 import 'data_keys/data_signers.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
+import 'inbox_servers.dart';
 import 'language.dart';
 import 'links.dart';
 import 'message_relay_checks.dart';
@@ -59,6 +61,9 @@ class Services {
   final Nip65Fetcher nip65;
   final DmRelaysFetcher dmRelays;
   final BlossomServersFetcher blossomServers;
+
+  /// Where people receive the files sent to them (kind 11708).
+  final OutboxFetcher inboxServers;
   final Blossom blossom;
   final Profiles profiles;
   final Nip05Resolver nip05;
@@ -102,6 +107,7 @@ class Services {
     required this.nip65,
     required this.dmRelays,
     required this.blossomServers,
+    required this.inboxServers,
     required this.blossom,
     required this.profiles,
     required this.nip05,
@@ -182,6 +188,14 @@ class Services {
       nip65: nip65,
       dmRelays: dmRelays,
       blossomServers: blossomServers,
+      inboxServers: OutboxFetcher(
+        reqs: reqs,
+        kind: kInboxServersKind,
+        nip65Fetcher: nip65,
+        cache: cache,
+        checks: checks,
+        name: 'inbox-servers',
+      ),
       blossom: Blossom(
         getUserServerList: (pubkey) async {
           final lookup = await blossomServers.lookup(pubkey);
@@ -396,6 +410,7 @@ class Services {
       signer: signer,
       relays: fallbackRelays.map(RelayUrl.parse).toList(),
       messageRelays: defaultMessageRelays.map(RelayUrl.parse).toList(),
+      inboxServers: [if (fileServer != '') fileServer],
       indexers: defaultIndexerRelays,
     );
     await _saved.add(signer);
@@ -533,6 +548,7 @@ class Session extends ChangeNotifier {
   ChatService? chat;
   ProfileEditor? profile;
   RelayListEditor? relayList;
+  InboxServersEditor? inboxServers;
   late final messageRelayChecks = MessageRelayChecks(
     relayManager: services.relayManager,
     reqs: services.reqs,
@@ -623,6 +639,7 @@ class Session extends ChangeNotifier {
     dmRelaysFetcher: services.dmRelays,
     blossom: services.blossom,
     blossomServers: services.blossomServers,
+    inboxServersFetcher: services.inboxServers,
     followsFetcher: OutboxFetcher(
       reqs: services.reqs,
       kind: kFollowListKind,
@@ -684,9 +701,21 @@ class Session extends ChangeNotifier {
         metadata,
         services.dmRelays,
         services.blossomServers,
+        services.inboxServers,
         lists.fetcher,
         privateRelays.fetcher,
       ],
+    );
+    inboxServers = InboxServersEditor(
+      identity: identity,
+      fetcher: OutboxFetcher(
+        reqs: services.reqs,
+        kind: kInboxServersKind,
+        nip65Fetcher: services.nip65,
+        cache: services.inboxServers.cache,
+        maxAge: Duration.zero,
+      ),
+      queue: services.queue,
     );
 
     if (isNew) {

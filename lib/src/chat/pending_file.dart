@@ -12,6 +12,9 @@ class PendingFile {
   final List<String>? replyTag;
   final int createdAt;
 
+  /// The private key made to upload it, the same at each try.
+  final String fileKey;
+
   /// Why it will not be tried again on its own: what the servers or the
   /// signer answered. Null while it waits for a server to answer.
   Object? refusal;
@@ -21,6 +24,7 @@ class PendingFile {
     required this.others,
     required this.file,
     required this.createdAt,
+    required this.fileKey,
     this.replyTag,
   });
 
@@ -30,9 +34,14 @@ class PendingFile {
     'tags': file.toTags(),
     'replyTag': replyTag,
     'createdAt': createdAt,
+    'fileKey': fileKey,
   };
 
-  factory PendingFile.fromMap(Map<String, Object?> map) => PendingFile(
+  /// One kept before files had a key of their own gets one.
+  factory PendingFile.fromMap(
+    Map<String, Object?> map, {
+    required String Function() newKey,
+  }) => PendingFile(
     id: map['id']! as String,
     others: (map['others']! as List).cast<String>().toSet(),
     file: ChatFile.fromTags([
@@ -40,5 +49,6 @@ class PendingFile {
     ])!,
     replyTag: (map['replyTag'] as List?)?.cast<String>(),
     createdAt: map['createdAt']! as int,
+    fileKey: map['fileKey'] as String? ?? newKey(),
   );
 }

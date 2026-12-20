@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_service.dart';
 import '../config.dart';
 import '../data_keys/data_key_list.dart';
+import '../inbox_servers.dart';
 import '../message_relay_checks.dart';
 import '../profiles.dart';
 import '../relay_list_editor.dart';
@@ -167,6 +168,8 @@ class KeysScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 _MessageRelays(chat: chat, checks: session.messageRelayChecks),
               ],
+              if (session.inboxServers case final editor?)
+                _InboxServers(editor: editor),
               if (session.relayList case final editor?) ...[
                 const SizedBox(height: 20),
                 _ProfileRelays(
@@ -663,6 +666,135 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
               text: l10n.relayListNotRead(notRead),
               onRetry: _load,
             ),
+    );
+  }
+}
+
+/// Where the identity receives the files sent to it (kind 11708), read when
+/// the screen opens. Shown once there is a server to offer or to take off.
+class _InboxServers extends StatefulWidget {
+  final InboxServersEditor editor;
+
+  const _InboxServers({required this.editor});
+
+  @override
+  State<_InboxServers> createState() => _InboxServersState();
+}
+
+class _InboxServersState extends State<_InboxServers> {
+  Nip01Event? _current;
+  var _loading = true;
+  var _saving = false;
+
+  /// Why the list was not read. Nothing is saved then.
+  String? _notRead;
+  String? _failure;
+
+  /// It stays once it showed a server, which the user may have taken off.
+  var _isShown = false;
+
+  static final _offered = fileServer == '' ? null : Uri.parse(fileServer);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _notRead = null;
+    });
+    try {
+      final current = await widget.editor.read();
+      if (!mounted) return;
+      _current = current;
+    } on InboxServersNotReadException catch (e) {
+      _notRead = e.reason;
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _save(List<String> servers) async {
+    final l10n = context.l10n;
+    setState(() {
+      _saving = true;
+      _failure = null;
+    });
+    try {
+      final saved = await widget.editor.save(
+        current: _current,
+        servers: servers,
+      );
+      if (mounted) _current = saved;
+    } on SignerRequestException catch (e) {
+      _failure = l10n.signerDidNotAnswer('$e');
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final servers = inboxServersIn(_current);
+    final offered = _offered;
+    final canOffer =
+        offered != null && !servers.contains(offered.origin) && !_loading;
+    _isShown |= servers.isNotEmpty || offered != null;
+    if (!_isShown) return const SizedBox.shrink();
+    final notRead = _notRead;
+    final canEdit = !_loading && !_saving && notRead == null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              l10n.inboxServers,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          Text(l10n.inboxServersBody),
+          const SizedBox(height: 8),
+          if (_loading)
+            LinearProgressIndicator(semanticsLabel: l10n.loading)
+          else if (notRead != null)
+            _RelaysProblem(
+              text: l10n.inboxServersNotRead(notRead),
+              onRetry: _load,
+            )
+          else if (servers.isEmpty)
+            Text(l10n.inboxServersNone),
+          for (final server in servers)
+            Row(
+              children: [
+                Expanded(child: Text(server)),
+                IconButton(
+                  tooltip: l10n.removeRelay(server),
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: canEdit
+                      ? () => _save([...servers]..remove(server))
+                      : null,
+                ),
+              ],
+            ),
+          if (canOffer && notRead == null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(l10n.receiveFilesOn(offered.host)),
+                onPressed: canEdit
+                    ? () => _save([...servers, offered.origin])
+                    : null,
+              ),
+            ),
+          if (_failure case final failure?) ErrorText(failure),
+        ],
+      ),
     );
   }
 }

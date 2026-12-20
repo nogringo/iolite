@@ -39,6 +39,7 @@ String fileProblemText(
   ChatFileProblem.tooLarge => l10n.fileTooLarge(kMaxFileBytes ~/ 1000000),
   ChatFileProblem.notUploaded => l10n.fileNotUploaded(details ?? ''),
   ChatFileProblem.notFound => l10n.fileNotFound,
+  ChatFileProblem.gone => l10n.fileGone,
   ChatFileProblem.damaged => l10n.fileDamaged,
 };
 

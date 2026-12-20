@@ -17,6 +17,7 @@ import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/chat/deliveries.dart';
 import 'package:iolite/src/chat/file_cipher.dart';
+import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/search.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
@@ -33,6 +34,12 @@ import 'moody_signer.dart';
 const _factory = Bip340SignerFactory();
 const _serverOne = 'https://one.blossom.test';
 const _serverTwo = 'https://two.blossom.test';
+
+/// Where iolite-server keeps files.
+const _serverOfIolite = 'https://iolite.test';
+
+/// Where Bob receives the files sent to him.
+const _inboxOfBob = 'https://inbox.bob.test';
 
 class _Device {
   final RelayManager relayManager;
@@ -74,6 +81,8 @@ Future<_Device> _device(
   DataKeyList? list,
   LocalStore? store,
   List<RelayUrl>? dataRelays,
+  String? fileServer,
+  Duration copyWait = const Duration(minutes: 1),
 }) async {
   final relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
@@ -154,7 +163,16 @@ Future<_Device> _device(
     ),
     blossomServers: blossomServers,
     followsFetcher: follows,
+    inboxServersFetcher: OutboxFetcher(
+      reqs: reqs,
+      kind: kInboxServersKind,
+      nip65Fetcher: nip65,
+      relays: [relay.url],
+    ),
+    proposedFileServer: fileServer,
     defaultFileServers: const [_serverOne, _serverTwo],
+    httpClient: blossom.client,
+    copyWait: copyWait,
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list:
         list ??
@@ -235,6 +253,8 @@ void main() {
     DataKeyList? list,
     LocalStore? store,
     List<RelayUrl>? dataRelays,
+    String? fileServer,
+    Duration copyWait = const Duration(minutes: 1),
   }) async {
     final device = await _device(
       relay,
@@ -244,6 +264,8 @@ void main() {
       list: list,
       store: store,
       dataRelays: dataRelays,
+      fileServer: fileServer,
+      copyWait: copyWait,
     );
     devices.add(device);
     return device;
@@ -2231,7 +2253,7 @@ void main() {
           ),
         );
 
-    test('a file is uploaded encrypted, by the data key', () async {
+    test('a file is uploaded encrypted, by a key made for it', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: bob, dataKeys: [bobData]);
 
@@ -2258,7 +2280,10 @@ void main() {
       expect(stored.length, photo.length + 16);
       expect(stored.sublist(0, photo.length), isNot(photo));
       expect(file.size, stored.length);
-      expect(blossom.uploaders[file.sha256], aliceData.publicKey);
+      expect(
+        blossom.uploaders[file.sha256],
+        isNot(anyOf(alice.publicKey, aliceData.publicKey)),
+      );
     });
 
     test('another device opens a sent file with the data key alone', () async {
@@ -2445,6 +2470,256 @@ void main() {
             blossom.blobs[_serverOne]!.isEmpty &&
             blossom.blobs[_serverTwo]!.isEmpty,
       );
+    });
+  });
+
+  group('files kept and sent for their readers', () {
+    final photo = Uint8List.fromList(List.generate(5000, (i) => i % 251));
+    final other = Uint8List.fromList(List.generate(3000, (i) => i % 97));
+
+    Future<void> receiveFilesOn(NostrSigner user, String server) async =>
+        relay.publish(
+          await user.sign(
+            Nip01Event(
+              pubkey: user.publicKey,
+              kind: kInboxServersKind,
+              tags: [
+                ['server', server],
+              ],
+              content: '',
+            ),
+          ),
+        );
+
+    setUp(() {
+      blossom = FakeBlossom([_serverOne, _serverTwo, _serverOfIolite]);
+    });
+
+    test('an opened file stays on the device, and leaves with its '
+        'message', () async {
+      final store = newStore();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      var b = await open(identity: bob, dataKeys: [bobData], store: store);
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await _until(() => b.chat.conversations.isNotEmpty);
+      expect(await b.chat.openFile(b.chat.conversations.single.last!), photo);
+      await devices.removeLast().close();
+
+      for (final blobs in blossom.blobs.values) {
+        blobs.clear();
+      }
+      blossom.requests.clear();
+      b = await open(identity: bob, dataKeys: [bobData], store: store);
+      final received = b.chat.conversations.single.last!;
+      expect(b.chat.openedFile(received), isNull);
+      expect(await b.chat.openFile(received), photo);
+      expect(blossom.requests, isEmpty);
+
+      await a.chat.deleteMessage(a.chat.conversations.single.last!);
+      await _until(() => b.chat.conversations.isEmpty);
+      await _until(() async => (await store.readAll(Tables.files)).isEmpty);
+    });
+
+    test('without servers of its own, a file goes to the one of iolite, by a '
+        'key made for it, then to the others when it refuses', () async {
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        fileServer: _serverOfIolite,
+      );
+      final conversation = a.chat.conversationWith({bob.publicKey});
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      final first = conversation.last!.file!;
+      expect(first.url, '$_serverOfIolite/${first.sha256}');
+      expect(first.fallbacks, isEmpty);
+      expect(
+        blossom.uploaders[first.sha256],
+        isNot(anyOf(alice.publicKey, aliceData.publicKey)),
+      );
+
+      blossom.refusing.add(_serverOfIolite);
+      await a.chat.sendFile({bob.publicKey}, other, mimeType: 'image/png');
+      final second = conversation.messages
+          .singleWhere((m) => m.file!.sha256 != first.sha256)
+          .file!;
+      expect(second.url, '$_serverOne/${second.sha256}');
+      expect(second.fallbacks, ['$_serverTwo/${second.sha256}']);
+    });
+
+    test('between two people, a file goes to the inbox servers of the '
+        'recipient, for them and the other devices of the sender', () async {
+      blossom = FakeBlossom([_serverOne, _serverTwo, _inboxOfBob]);
+      await receiveFilesOn(bob, _inboxOfBob);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendFile({bob.publicKey}, other, mimeType: 'image/png');
+      final file = a.chat.conversations.single.messages.first.file!;
+      expect(file.url, '$_inboxOfBob/${file.sha256}');
+      expect(blossom.blobs[_serverOne], isEmpty);
+      expect(blossom.readers[_inboxOfBob]![file.sha256], hasLength(2));
+      final anyone = await blossom.client.get(Uri.parse(file.url));
+      expect(anyone.statusCode, 404);
+
+      await _until(
+        () => b.chat.conversations.firstOrNull?.messages.length == 2,
+      );
+      final received = b.chat.conversations.single.messages;
+      expect(
+        {for (final m in received) await b.chat.openFile(m)},
+        {photo, other},
+      );
+      final asBob = {
+        for (final event in blossom.authorizations)
+          if (event['pubkey'] == bob.publicKey) event['id']: event,
+      };
+      expect(asBob, hasLength(1), reason: 'one token reads every file');
+      final token = [
+        for (final tag in asBob.values.single['tags']! as List)
+          (tag as List).first,
+      ];
+      expect(token, containsAll(['t', 'server', 'expiration']));
+      expect(token, isNot(contains('x')));
+
+      final again = await open(identity: alice, dataKeys: [aliceData]);
+      await _until(
+        () => again.chat.conversations.firstOrNull?.messages.length == 2,
+      );
+      final copies = again.chat.conversations.single.messages;
+      expect(
+        {for (final m in copies) await again.chat.openFile(m)},
+        {photo, other},
+      );
+    });
+
+    test('a file for a group goes by link', () async {
+      blossom = FakeBlossom([_serverOne, _serverTwo, _inboxOfBob]);
+      await receiveFilesOn(bob, _inboxOfBob);
+      final carol = _factory.createWithNewKeyPair();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.sendFile(
+        {bob.publicKey, carol.publicKey},
+        photo,
+        mimeType: 'image/png',
+      );
+      final file = a.chat.conversations.single.last!.file!;
+      expect(file.url, '$_serverOne/${file.sha256}');
+      expect(blossom.blobs[_inboxOfBob], isEmpty);
+    });
+
+    test('another device deletes a file with the key made for it', () async {
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        fileServer: _serverOfIolite,
+      );
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      expect(blossom.blobs[_serverOfIolite], isNotEmpty);
+
+      final again = await open(identity: alice, dataKeys: [aliceData]);
+      await _until(() => again.chat.conversations.isNotEmpty);
+      await again.chat.deleteMessage(again.chat.conversations.single.last!);
+      await _until(() => blossom.blobs[_serverOfIolite]!.isEmpty);
+    });
+  });
+
+  group('copies of what the identity opened', () {
+    void forgetMessages() =>
+        relay.events.removeWhere((e) => e.kind == GiftWrap.kGiftWrapEventKind);
+
+    List<Nip01Event> copiesOf(String dataPubkey) => [
+      for (final event in _dataOf(relay, dataPubkey))
+        if (event.kind == kDataRecordKind) event,
+    ];
+
+    test('a new device reads them once the message relays forgot', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(
+        identity: bob,
+        dataKeys: [bobData],
+        copyWait: Duration.zero,
+      );
+      await a.chat.send({bob.publicKey}, 'hello bob');
+      await _until(() => b.chat.conversations.isNotEmpty);
+      final received = b.chat.conversations.single.last!;
+      await b.chat.toggleReaction(received, '👍');
+      await a.chat.toggleReaction(a.chat.conversations.single.last!, '🎉');
+      await _until(() => copiesOf(bobData.publicKey).length == 3);
+      expect(_wrapsFor(relay, bob.publicKey), isNotEmpty);
+
+      forgetMessages();
+      final later = await open(identity: bob, dataKeys: [bobData]);
+      await _until(() => later.chat.conversations.isNotEmpty);
+      final copy = later.chat.conversations.single.last!;
+      expect(copy.content, 'hello bob');
+      expect(copy.sender, alice.publicKey);
+      await _until(() => later.chat.reactionsOf(copy).length == 2);
+    });
+
+    test('two devices that copy one message at once leave one copy', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final one = await open(
+        identity: bob,
+        dataKeys: [bobData],
+        copyWait: Duration.zero,
+      );
+      final two = await open(
+        identity: bob,
+        dataKeys: [bobData],
+        copyWait: Duration.zero,
+      );
+      await a.chat.send({bob.publicKey}, 'twice opened');
+      await _until(
+        () =>
+            one.chat.conversations.isNotEmpty &&
+            two.chat.conversations.isNotEmpty,
+      );
+      await _until(() => copiesOf(bobData.publicKey).isNotEmpty);
+      await Future<void>.delayed(const Duration(seconds: 6));
+      expect(copiesOf(bobData.publicKey), hasLength(1));
+    });
+
+    test('a message its sender takes back leaves them', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(
+        identity: bob,
+        dataKeys: [bobData],
+        copyWait: Duration.zero,
+      );
+      await a.chat.send({bob.publicKey}, 'oops');
+      await _until(() => copiesOf(bobData.publicKey).length == 1);
+
+      await a.chat.deleteMessage(a.chat.conversations.single.last!);
+      await _until(() => b.chat.conversations.isEmpty);
+      final copied = copiesOf(bobData.publicKey);
+      await _until(() => copiesOf(bobData.publicKey).length == 1);
+      expect(copiesOf(bobData.publicKey), isNot(contains(copied.first)));
+
+      forgetMessages();
+      final later = await open(identity: bob, dataKeys: [bobData]);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(later.chat.conversations, isEmpty);
+    });
+
+    test('a message removed for oneself leaves them', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(
+        identity: bob,
+        dataKeys: [bobData],
+        copyWait: Duration.zero,
+      );
+      await a.chat.send({bob.publicKey}, 'not for long');
+      await _until(() => copiesOf(bobData.publicKey).length == 1);
+      final copy = copiesOf(bobData.publicKey).single;
+
+      await b.chat.removeConversation(b.chat.conversations.single);
+      await _until(() => !copiesOf(bobData.publicKey).contains(copy));
+
+      forgetMessages();
+      final later = await open(identity: bob, dataKeys: [bobData]);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(later.chat.conversations, isEmpty);
     });
   });
 
@@ -2818,7 +3093,7 @@ void main() {
       final conversation = a.chat.conversations.single;
       await a.chat.cancelFile(a.chat.pendingFilesOf(conversation).single);
       expect(a.chat.conversations, isEmpty);
-      expect(await a.chat.store.pendingFiles(), isEmpty);
+      expect(await a.chat.store.pendingFiles(newKey: () => ""), isEmpty);
     });
 
     test('one every server refuses since says why, until it is tried '

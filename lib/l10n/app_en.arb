@@ -409,6 +409,7 @@
     }
   },
   "fileNotFound": "This file is no longer on its servers.",
+  "fileGone": "This file is no longer on its servers: some keep files for four weeks only.",
   "fileDamaged": "This file is damaged and cannot be opened.",
   "fileNotRead": "This file could not be read.",
   "fileNotSaved": "This file could not be saved.",
@@ -598,6 +599,26 @@
   "secondKeyBody": "Every write then goes under both keys. If one is lost or overwritten, the other copy remains.",
   "messageRelays": "Message relays",
   "messageRelaysBody": "Where others send you their messages. One to three are enough, and the best ones show them to nobody else.",
+  "inboxServers": "Files sent to you",
+  "inboxServersBody": "Where others put the files they send you. Nobody else can download them there, but the server learns who they are for.",
+  "inboxServersNone": "None. The files sent to you go by link: whoever has it can download them, encrypted.",
+  "receiveFilesOn": "Receive files on {server}",
+  "@receiveFilesOn": {
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "files.example.com"
+      }
+    }
+  },
+  "inboxServersNotRead": "Your list of file servers could not be read, so iolite will not rewrite it: {detail}",
+  "@inboxServersNotRead": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "checkingRelays": "Checking the relays",
   "relayProtectsMessages": "Protects your messages",
   "relayExposesMessages": "Lets anyone see that you receive messages, and when, but not what they say",

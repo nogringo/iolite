@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the server is written, with its four services and its web admin. So is what iolite changes for the relay and for push on Android. iolite shows none of it until it is built with the addresses of a server, which wait for the [domain](#open-points). What iolite changes for the scheduler, the files and the history is not written: steps 3 to 6 of the [order](#order).
+Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. iolite shows none of it until it is built with the addresses of a server, which wait for the [domain](#open-points): see its [README](../README.md#run).
 
 ## Principles
 
@@ -292,27 +292,26 @@ For each identity, iolite registers one UnifiedPush instance under a random name
 
 ### For the scheduler
 
-The default scheduler becomes the one of this server: its address and its key. Messages already scheduled stay where they are, and iolite keeps reading both until the last one has gone.
+The default scheduler becomes the one of this server: its address and its key, which iolite is built with as the `nprofile` the server logs at its start. Messages already scheduled stay where they are, and iolite keeps reading both until the last one has gone: each job names the scheduler that holds it. A user who picked the old one next to others keeps it.
 
 ### For files
 
-1. **The device keeps the files.** An opened file is stored, as the messages are, and leaves with its message. This comes before the file server: today iolite downloads it again after a restart.
-2. **One key per file.** On this server, each upload is signed by a key made for it, kept under the data keys with the copy of the message, to delete the file from any device. A data key would be seen from the same address as the identity on the relay. The servers the user lists themselves (kind 10063) still get the data key, which they may have allowed.
+1. **The device keeps the files.** An opened file is stored, as the messages are, and leaves with its message. So is a file the user sends or schedules.
+2. **One key per file.** On this server, each upload is signed by a key made for it, kept under the data keys with the copy of the message, to delete the file from any device. A data key would be seen from the same address as the identity on the relay. The public servers get that key too: `blossom.primal.net` has the same operator as `relay.primal.net`. The servers the user lists themselves (kind 10063) still get the data key, which they may have allowed.
 3. **Where a file goes.** In this order:
     1. In a conversation between two people, when the recipient has a kind 11708: to the servers it lists, for the recipient and the key made for the file. With that key, the other devices of the sender can read the file too.
-    2. Otherwise by link: to the servers of the user's kind 10063 when there are some, or else to this one, and to the public ones of today when it does not answer.
+    2. Otherwise by link: to the servers of the user's kind 10063 when there are some, or else to this one, and to the public ones of today when it does not take it.
 4. **A file for a group goes by link.** The token of the upload would list the members of the group to the server. Between two people it names one recipient, as the gift wrap does on the relay.
-5. **A new identity lists this server in its kind 11708**, next to its kind 10050. An existing one is offered it.
+5. **A new identity lists this server in its kind 11708**, next to its kind 10050. An existing one is offered it on the screen of its keys and relays, where it also takes a server off.
 6. **Reading a file sent to the user's inbox server** needs a token signed by the identity. One token without an `x` tag serves every file of a server for a day, and iolite asks for it when the user opens a file, not before. This adds an entry to the list of what the identity signs in [data-keys.md](data-keys.md#who-signs-what).
 7. **Scheduled files go to the public servers of today.** They may leave up to a year later, and this one would have deleted them.
 8. **The profile picture stays where it is**, on servers that keep it.
 
 ### For the history
 
-Today a new device reads the messages others sent from the message relays. With four weeks of retention, it would miss the older ones. Two steps:
+A new device used to read the messages others sent from the message relays. With four weeks of retention, it would miss the older ones. So iolite copies each message, reaction and deletion it opens under the data keys, as [data-keys.md](data-keys.md#copy-of-a-received-message) describes. It costs the identity nothing: the copy is signed by the data key, and the inbox empties by itself. A new identity then has this relay alone in its kind 10050: `wss://nostr.oxtr.dev`, which showed to anyone who receives messages and when, is no longer needed. An existing identity keeps the relays it has.
 
-1. The second relay of the kind 10050 stays, `wss://nostr.oxtr.dev`, which still gives the messages of a year ago. It shows to anyone who receives messages and when, as it does today.
-2. iolite copies each message it opens under the data keys (open point 4 of [data-keys.md](data-keys.md#open-points)). It costs the identity nothing: the copy is signed by the data key, and the inbox empties by itself. The second relay is then no longer needed, and the metadata is no longer public.
+What a device opened before it made copies is copied only when a data key is replaced.
 
 Files older than four weeks are not on a new device. That is the price of the retention, and iolite says it in place of the file.
 

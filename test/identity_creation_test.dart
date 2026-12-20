@@ -1,7 +1,9 @@
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/identity_creation.dart';
 
@@ -33,6 +35,45 @@ void main() {
       expect(event.pubkey, signer.publicKey);
       expect(await Bip340EventVerifier().verify(event), isTrue);
     }
+  });
+
+  test('a new identity receives files where it is told to', () async {
+    final signer = const Bip340SignerFactory().createWithNewKeyPair();
+    final lists = await newIdentityLists(
+      signer: signer,
+      relays: [own],
+      messageRelays: [inbox],
+      indexers: [indexer],
+    );
+    expect(lists, hasLength(2), reason: 'no inbox server, no list');
+
+    final [_, _, inboxServers] = await newIdentityLists(
+      signer: signer,
+      relays: [own],
+      messageRelays: [inbox],
+      inboxServers: ['https://files.example.com'],
+      indexers: [indexer],
+    );
+    expect(inboxServers.event.kind, kInboxServersKind);
+    expect(inboxServers.event.tags, [
+      ['server', 'https://files.example.com'],
+    ]);
+    expect(inboxServers.relays, [own, indexer]);
+  });
+
+  test('the scheduler of a server is read from the nprofile it logs', () {
+    const pubkey =
+        '25c75b8453b318c591ac8a09455fcdf96d9582d1636e4c0df87c5d43963f26d4';
+    final nprofile = Nprofile(
+      pubkey: pubkey,
+      relays: ['wss://files.example.com/scheduler'],
+    ).encode();
+    expect(schedulerIn(nprofile), (
+      pubkey: pubkey,
+      relay: RelayUrl.parse('wss://files.example.com/scheduler'),
+    ));
+    expect(schedulerIn(Npub(pubkey).encode()), isNull);
+    expect(schedulerIn(''), isNull);
   });
 
   test('no relay gets both the messages and the data by default', () {

@@ -32,6 +32,9 @@ abstract final class Tables {
   static const follows = 'follows';
   static const pendingFiles = 'pending_files';
   static const pendingBlobs = 'pending_blobs';
+  static const files = 'files';
+  static const fileKeys = 'file_keys';
+  static const uncopied = 'uncopied';
   static const scheduled = 'scheduled';
   static const state = 'state';
   static const dataEvents = 'data_events';
@@ -56,6 +59,9 @@ abstract final class Tables {
     follows,
     pendingFiles,
     pendingBlobs,
+    files,
+    fileKeys,
+    uncopied,
     scheduled,
     state,
     dataEvents,

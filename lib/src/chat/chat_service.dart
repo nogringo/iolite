@@ -12,6 +12,7 @@ import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import '../blossom_uploads.dart';
 import '../config.dart';
@@ -19,9 +20,11 @@ import '../data_keys/data_events.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_outbox.dart';
 import '../data_keys/data_signers.dart';
+import '../inbox_servers.dart';
 import 'chat_store.dart';
 import 'deliveries.dart';
 import 'file_cipher.dart';
+import 'file_servers.dart';
 import 'models.dart';
 import 'pending_file.dart';
 import 'relay_history.dart';
@@ -41,6 +44,9 @@ enum ChatFileProblem {
 
   /// No server gave the file.
   notFound,
+
+  /// No server gave the file of a message older than some keep files.
+  gone,
 
   /// What came is not the file the message names, or does not decrypt.
   damaged,
@@ -87,8 +93,26 @@ class ChatService extends ChangeNotifier {
   /// Finds who the identity follows (kind 3), null where it does not matter.
   final ReplaceableFetcher? followsFetcher;
 
-  /// Where a file goes when the identity lists no Blossom server.
+  /// Finds where people receive the files sent to them (kind 11708), null to
+  /// send every file by link.
+  final ReplaceableFetcher? inboxServersFetcher;
+
+  /// Where a file goes when the identity lists no Blossom server, unless it is
+  /// sent later: it keeps files four weeks. Null to go to
+  /// [defaultFileServers] at once.
+  final String? proposedFileServer;
+
+  /// Where a file goes when the identity lists no Blossom server, and
+  /// [proposedFileServer] does not take it.
   final List<String> defaultFileServers;
+
+  /// For what dostr_blossom does not ask a file server. Null to make one,
+  /// closed with this.
+  final http.Client? httpClient;
+  http.Client? _ownHttpClient;
+  late final _fileRequests = FileServerRequests(
+    httpClient ?? (_ownHttpClient = http.Client()),
+  );
   final ChatStore store;
 
   /// Where the data keys keep what they sign: the private relays of the
@@ -127,6 +151,10 @@ class ChatService extends ChangeNotifier {
 
   /// Where the schedulers are looked for, null for the usual relays.
   final List<RelayUrl>? schedulerIndexers;
+
+  /// The longest the copy of what the identity opened waits for those of the
+  /// other devices, see [_toCopy].
+  final Duration copyWait;
 
   late final scheduled = ScheduledMessages(
     store: store,
@@ -231,6 +259,18 @@ class ChatService extends ChangeNotifier {
   /// The rumor each opened gift wrap holds, by their ids.
   final _rumorIn = <String, String>{};
 
+  /// What the identity opened that the data keys have yet to copy, as the
+  /// content of the copy, by rumor id.
+  final _uncopied = <String, Map<String, Object?>>{};
+  Timer? _copyTimer;
+
+  /// Whether the data relays gave what they hold: the copies other devices
+  /// made of what the identity opened.
+  var _dataRead = false;
+
+  /// The data keys whose relays did not give it yet.
+  final _dataUnread = <String>{};
+
   /// Those of the store that no signer opened yet, by id.
   final _unopened = <String>{};
   final _state = <String, StateEntry>{};
@@ -247,6 +287,14 @@ class ChatService extends ChangeNotifier {
   final _openingFiles = <String, Future<Uint8List>>{};
   var _filesInMemory = 0;
   static const _maxFilesInMemory = 64 * 1024 * 1024;
+
+  /// The private key that uploaded the file of a message the user sent, when
+  /// it was made for that file, by rumor id.
+  final _fileKeys = <String, String>{};
+
+  /// What the identity signed to read the files of each of its inbox servers,
+  /// by origin.
+  final _readTokens = <String, ({String header, int expiresAt})>{};
 
   final _pendingFiles = <String, PendingFile>{};
 
@@ -286,15 +334,19 @@ class ChatService extends ChangeNotifier {
     required this.blossom,
     required this.blossomServers,
     this.followsFetcher,
+    this.inboxServersFetcher,
+    String? proposedFileServer,
     this.defaultFileServers = defaultBlossomServers,
+    this.httpClient,
     required this.store,
     required this.list,
     List<RelayUrl> dataRelays = const [],
     Scheduler? defaultScheduler,
     this.schedulerIndexers,
-  }) : defaultScheduler =
-           defaultScheduler ??
-           (pubkey: schedulerPubkey, relay: RelayUrl.parse(schedulerRelay)) {
+    this.copyWait = const Duration(minutes: 1),
+  }) : defaultScheduler = defaultScheduler ?? proposedScheduler,
+       proposedFileServer =
+           proposedFileServer ?? (fileServer == '' ? null : fileServer) {
     outbox.relays = dataRelays;
   }
 
@@ -609,7 +661,7 @@ class ChatService extends ChangeNotifier {
       if (rumorId.isNotEmpty) _rumorIn[eventId] = rumorId;
     }
     _follows = await store.follows();
-    for (final file in await store.pendingFiles()) {
+    for (final file in await store.pendingFiles(newKey: _newFileKey)) {
       _pendingFiles[file.id] = file;
       _waitingFiles.add(file.id);
       conversationWith(file.others);
@@ -617,6 +669,8 @@ class ChatService extends ChangeNotifier {
     if (_knownEvents.isEmpty) await store.markCacheClean();
     _state.addAll(await store.state());
     _copies.addAll(await store.copies());
+    _fileKeys.addAll(await store.fileKeys());
+    _uncopied.addAll(await store.uncopied());
     _deleted.addAll(await store.deletions());
     for (final rumor in await store.reactions()) {
       final reaction = Reaction.tryFromRumor(rumor);
@@ -1041,6 +1095,8 @@ class ChatService extends ChangeNotifier {
     _unread.clear();
     _unreadMessages.clear();
     _serving.clear();
+    _dataUnread.clear();
+    _dataRead = false;
     if (_closing) return;
 
     if (_identityRelays.isNotEmpty) {
@@ -1057,6 +1113,7 @@ class ChatService extends ChangeNotifier {
     for (final pubkey in list.trustedPubkeysOf(kDmScope)) {
       final signer = dataSigners.signerOf(pubkey);
       if (signer == null) continue;
+      _dataUnread.add(pubkey);
       _listen(
         lane: pubkey,
         relays: dataRelays,
@@ -1066,6 +1123,7 @@ class ChatService extends ChangeNotifier {
         ),
         auth: AuthPolicy.allow(signer),
         onOutcomes: _onDataOutcomes,
+        onRead: () => _onDataRead(pubkey),
       );
     }
   }
@@ -1097,6 +1155,12 @@ class ChatService extends ChangeNotifier {
     // the network is back, if it was gone
     if (_lookupTimer != null) unawaited(_lookUp());
     unawaited(_sendWaitingFiles());
+  }
+
+  void _onDataRead(String pubkey) {
+    if (!_dataUnread.remove(pubkey) || _dataUnread.isNotEmpty) return;
+    _dataRead = true;
+    _copyLater();
   }
 
   void _onDataOutcomes(Map<RelayUrl, RelayRequestOutcome> outcomes) {
@@ -1221,14 +1285,83 @@ class ChatService extends ChangeNotifier {
     );
     if (_disposed || !opened.isPubkeyMatch) return null;
     final rumor = opened.rumor;
+    final expiresAt = _expirationOf(opened);
     await _writing(switch (rumor.kind) {
       kChatMessageKind ||
-      kFileMessageKind => _keepMessage(rumor, expiresAt: _expirationOf(opened)),
-      kReactionKind => _keepReaction(rumor, expiresAt: _expirationOf(opened)),
+      kFileMessageKind => _keepMessage(rumor, expiresAt: expiresAt),
+      kReactionKind => _keepReaction(rumor, expiresAt: expiresAt),
       kDeletionKind => _applyDeletion(rumor),
       _ => Future.value(),
     });
+    if (!_disposed) await _writing(_toCopy(rumor, expiresAt));
     return rumor.id;
+  }
+
+  /// Has the data keys copy [rumor], which the identity opened, so that the
+  /// next devices find it once the message relays forgot it. It waits for
+  /// the copies of the other devices of the user, then a while more, so
+  /// that two of them open at once rarely copy it both.
+  Future<void> _toCopy(Nip01Event rumor, int? expiresAt) async {
+    if (!_isCopied(rumor) || _copies[rumor.id] != null) return;
+    final record = {
+      'rumor': rumor.withoutSig().toJson(),
+      'expiration': ?expiresAt,
+    };
+    _uncopied[rumor.id] = record;
+    await store.putUncopied(rumor.id, record);
+    _copyLater();
+  }
+
+  /// Those a new device needs: the messages, the reactions, and what takes
+  /// some back.
+  bool _isCopied(Nip01Event rumor) => switch (rumor.kind) {
+    kChatMessageKind || kFileMessageKind => holds(rumor.id),
+    kReactionKind => _reactions.containsKey(rumor.id),
+    kDeletionKind => true,
+    _ => false,
+  };
+
+  void _copyLater() {
+    if (!_dataRead || _copyTimer != null || _uncopied.isEmpty || _closing) {
+      return;
+    }
+    final most = copyWait.inMilliseconds;
+    final least = most ~/ 12;
+    final wait = least + _random.nextInt(most - least + 1);
+    _copyTimer = Timer(
+      Duration(milliseconds: wait),
+      () => _writing(_copyOpened()),
+    );
+  }
+
+  Future<void> _copyOpened() async {
+    _copyTimer = null;
+    final keys = writableKeys;
+    // a device that reaches a data key later copies them
+    if (keys.isEmpty) return;
+    for (final MapEntry(key: id, value: record) in _uncopied.entries.toList()) {
+      if (_disposed) return;
+      final rumor = Nip01Event.tryFromJson(record['rumor']);
+      final expiresAt = _expirationIn(record);
+      if (rumor != null && _isCopied(rumor) && !_isPast(expiresAt)) {
+        try {
+          for (final key in keys) {
+            if (_copies[id]?[key.publicKey] != null) continue;
+            final copy = await _copy(rumor, key, expiresAt);
+            if (_disposed) return;
+            await _publishData(copy);
+            if (rumor.kind != kDeletionKind && _isCopied(rumor)) {
+              await _keepCopies(id, {key.publicKey: copy.id});
+            }
+          }
+        } on SignerRequestException {
+          // at the next launch
+          return;
+        }
+      }
+      _uncopied.remove(id);
+      await store.deleteUncopied([id]);
+    }
   }
 
   Future<void> _writing(Future<void> write) {
@@ -1260,16 +1393,19 @@ class ChatService extends ChangeNotifier {
           d: event.dTag ?? '',
           dataPubkey: dataPubkey,
         );
+      // what the user sent, or what the identity opened: a data key of the
+      // user vouches for it
       case (kDataRecordKind, {'rumor': final json} && final record):
         final rumor = Nip01Event.tryFromJson(json);
-        if (rumor == null || !rumor.hasValidId || rumor.pubkey != me) return;
+        if (rumor == null || !rumor.hasValidId) return;
         final expiresAt = _expirationIn(record);
         if (_isPast(expiresAt)) return;
         await outbox.keep(event);
-        final copies = {dataPubkey: event.id};
+        final copies = _oneCopyOf(rumor.id, dataPubkey, event.id);
         switch (rumor.kind) {
           case kChatMessageKind || kFileMessageKind:
             await _keepMessage(rumor, expiresAt: expiresAt, copies: copies);
+            await _keepFileKey(rumor, record);
           case kReactionKind:
             await _keepReaction(rumor, expiresAt: expiresAt, copies: copies);
           case kDeletionKind:
@@ -1291,8 +1427,38 @@ class ChatService extends ChangeNotifier {
           ),
           {dataPubkey: event.id},
         );
+        await _keepFileKey(rumor, record);
     }
   }
+
+  /// [copyId] for the copy of the rumor [id] under [dataPubkey]. Two devices
+  /// that opened a message at once may both have copied it: the copy with
+  /// the lowest id stays, as on each of them.
+  Map<String, String> _oneCopyOf(String id, String dataPubkey, String copyId) {
+    final known = _copies[id]?[dataPubkey];
+    if (known == null || known == copyId) return {dataPubkey: copyId};
+    final (kept, extra) = known.compareTo(copyId) < 0
+        ? (known, copyId)
+        : (copyId, known);
+    _deleteLater(dataPubkey, extra);
+    return {dataPubkey: kept};
+  }
+
+  /// The key made to upload the file of [rumor], which the user sent, when
+  /// its copy [record] holds one.
+  Future<void> _keepFileKey(
+    Nip01Event rumor,
+    Map<String, Object?> record,
+  ) async {
+    final fileKey = record['fileKey'];
+    if (fileKey is! String || !_isPrivateKey.hasMatch(fileKey)) return;
+    if (rumor.pubkey != me || _fileKeys[rumor.id] == fileKey) return;
+    if (!holds(rumor.id) && !scheduled.has(rumor.id)) return;
+    _fileKeys[rumor.id] = fileKey;
+    await store.putFileKey(rumor.id, fileKey);
+  }
+
+  static final _isPrivateKey = RegExp(r'^[0-9a-f]{64}$');
 
   static int? _expirationIn(Map<String, Object?> record) =>
       switch (record['expiration']) {
@@ -1462,6 +1628,7 @@ class ChatService extends ChangeNotifier {
             : messages.values,
       ),
     );
+    left.forEach(_fileKeys.remove);
     await _readLasts();
   }
 
@@ -1931,7 +2098,14 @@ class ChatService extends ChangeNotifier {
       height: height,
     );
     final relays = await _findRelaysOf(others.difference({me}));
-    final results = await _upload(file, encrypted);
+    final key = _newFileKey();
+    final (:results, :byFileKey) = await _upload(
+      file,
+      encrypted,
+      others: others,
+      fileKey: key,
+      later: true,
+    );
     final urls = uploadedUrls(results, file.sha256!);
     if (urls.isEmpty) {
       throw ChatFileException(
@@ -1940,6 +2114,7 @@ class ChatService extends ChangeNotifier {
       );
     }
     final uploaded = file.at(urls);
+    final fileKey = byFileKey ? key : null;
     final Nip01Event rumor;
     final List<Scheduler> missing;
     try {
@@ -1950,12 +2125,18 @@ class ChatService extends ChangeNotifier {
         content: uploaded.url,
         tags: [?replyTag, ...uploaded.toTags()],
         at: at,
+        fileKey: fileKey,
       );
     } catch (_) {
-      unawaited(_deleteFile(uploaded));
+      unawaited(_deleteFile(uploaded, fileKey: fileKey));
       rethrow;
     }
-    if (scheduled.has(rumor.id)) _keepFile(rumor.id, bytes);
+    if (!scheduled.has(rumor.id)) {
+      _fileKeys.remove(rumor.id);
+      return missing;
+    }
+    if (fileKey != null) await store.putFileKey(rumor.id, fileKey);
+    await _keepFile(rumor.id, bytes);
     return missing;
   }
 
@@ -1966,6 +2147,7 @@ class ChatService extends ChangeNotifier {
     required String content,
     required List<List<String>> tags,
     required DateTime at,
+    String? fileKey,
   }) async {
     final keys = writableKeys;
     if (keys.isEmpty) {
@@ -1979,6 +2161,8 @@ class ChatService extends ChangeNotifier {
       createdAt: at.millisecondsSinceEpoch ~/ 1000,
     );
     if (scheduled.has(rumor.id)) return (rumor, const <Scheduler>[]);
+    // in memory first: the copies hold it
+    if (fileKey != null) _fileKeys[rumor.id] = fileKey;
     final schedulers = this.schedulers;
     final timer = disappearAfter(conversationIdOf({me, ...others}));
     final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
@@ -2069,6 +2253,7 @@ class ChatService extends ChangeNotifier {
         {
           'scheduled': entry.message.rumor.withoutSig().toJson(),
           'jobs': [for (final job in entry.jobs) job.toMap()],
+          'fileKey': ?_fileKeys[entry.id],
         },
         expiresAt: entry.message.expiresAt,
         // a relay does not take an event of the days to come
@@ -2151,10 +2336,15 @@ class ChatService extends ChangeNotifier {
     for (final id in gone) {
       _deleteCopiesOf(id);
       _forgetCopies(id);
+    }
+    final left = ids.whereNot(holds).toList();
+    for (final id in left) {
       _filesInMemory -= _files.remove(id)?.length ?? 0;
+      _fileKeys.remove(id);
     }
     await store.deleteMessages(gone);
-    await scheduled.forget(ids.where((id) => !holds(id)));
+    await store.deleteFiles(left);
+    await scheduled.forget(left);
     if (gone.isNotEmpty) _changed();
   }
 
@@ -2171,8 +2361,8 @@ class ChatService extends ChangeNotifier {
   }
 
   /// Sends a file to [others], as a NIP-17 kind 15. It is encrypted with a
-  /// key only the message carries, and a data key uploads it: the servers do
-  /// not learn the identity, which signs no more than for a text. It answers
+  /// key only the message carries, and uploaded where [_upload] says, never
+  /// by the identity, which signs no more than for a text. It answers
   /// [replyTo] as a text does.
   ///
   /// When no server answers, the file waits on this device and is sent once
@@ -2204,6 +2394,7 @@ class ChatService extends ChangeNotifier {
       file: encryptedFile,
       replyTag: replyTag,
       createdAt: _now(),
+      fileKey: _newFileKey(),
     );
     _pendingFiles[file.id] = file;
     await store.putPendingFile(file, encrypted);
@@ -2254,22 +2445,93 @@ class ChatService extends ChangeNotifier {
     return (file, encrypted);
   }
 
-  /// What each server answers to [encrypted], the bytes of [file].
-  Future<List<BlobUploadResult>> _upload(
+  String _newFileKey() => signerFactory.generateKeyPair().privateKey;
+
+  /// Puts [encrypted], the bytes of [file], where docs/services.md says, and
+  /// gives what each server answered, and whether [fileKey] signed the uploads
+  /// that worked.
+  ///
+  /// Between two people it goes to the inbox servers of the recipient (kind
+  /// 11708), for them and for [fileKey], which the other devices of the user
+  /// read it with. Otherwise, or when none of those takes it, it goes by link:
+  /// to the servers the identity lists (kind 10063), uploaded by a data key
+  /// they may have allowed, or else by [fileKey] to [proposedFileServer], then
+  /// to [defaultFileServers] when it does not take it. A file sent [later]
+  /// goes by link alone, and not to [proposedFileServer]: they may forget it
+  /// before it goes out.
+  Future<({List<BlobUploadResult> results, bool byFileKey})> _upload(
+    ChatFile file,
+    Uint8List encrypted, {
+    required Set<String> others,
+    required String fileKey,
+    bool later = false,
+  }) async {
+    final hash = file.sha256!;
+    final key = signerFactory.create(fileKey);
+    final results = <BlobUploadResult>[];
+    final recipients = others.difference({me});
+    if (!later && recipients.length == 1) {
+      final readers = [recipients.single, key.publicKey];
+      for (final server in await _inboxServersOf(recipients.single)) {
+        final String authorization;
+        try {
+          authorization = await blossomAuthorization(
+            key,
+            verb: 'upload',
+            server: server,
+            hash: hash,
+            readers: readers,
+          );
+        } on Exception catch (e) {
+          throw ChatFileException(ChatFileProblem.notUploaded, '$e');
+        }
+        results.add(
+          await _fileRequests.upload(
+            server,
+            encrypted,
+            hash: hash,
+            authorization: authorization,
+          ),
+        );
+      }
+      if (results.any((result) => result.success)) {
+        return (results: results, byFileKey: true);
+      }
+    }
+    final listed = await blossomServersFor(blossomServers, me, fallback: []);
+    if (listed.isNotEmpty) {
+      results.addAll(
+        await _uploadByLink(file, encrypted, listed, writableKeys.first),
+      );
+      return (results: results, byFileKey: false);
+    }
+    if (proposedFileServer case final server? when !later) {
+      results.addAll(await _uploadByLink(file, encrypted, [server], key));
+      if (results.any((result) => result.success)) {
+        return (results: results, byFileKey: true);
+      }
+    }
+    results.addAll(
+      await _uploadByLink(file, encrypted, defaultFileServers, key),
+    );
+    return (results: results, byFileKey: true);
+  }
+
+  /// What each of [servers] answers to [encrypted] when [signer] uploads it.
+  Future<List<BlobUploadResult>> _uploadByLink(
     ChatFile file,
     Uint8List encrypted,
+    List<String> servers,
+    NostrSigner signer,
   ) async {
+    if (servers.isEmpty) return const [];
     try {
       return await blossom
           .uploadBlob(
             data: encrypted,
-            serverUrls: await blossomServersFor(
-              blossomServers,
-              me,
-              fallback: defaultFileServers,
-            ),
+            serverUrls: servers,
             contentType: 'application/octet-stream',
-            auth: AuthPolicy.require(writableKeys.first),
+            auth: AuthPolicy.require(signer),
             precomputedSha256: file.sha256!,
           )
           .done;
@@ -2277,6 +2539,18 @@ class ChatService extends ChangeNotifier {
       throw ChatFileException(ChatFileProblem.notUploaded, '$e');
     }
   }
+
+  /// The inbox servers [pubkey] lists, as origins: the first few.
+  Future<List<String>> _inboxServersOf(String pubkey) async =>
+      switch (await inboxServersFetcher?.lookup(pubkey)) {
+        EventFound(:final event) => inboxServersIn(
+          event,
+        ).take(_maxInboxServers).toList(),
+        _ => const [],
+      };
+
+  /// Uploads to more would be a way to have the sender's device fill servers.
+  static const _maxInboxServers = 3;
 
   /// The files of [conversation] that no server answered for yet, or that
   /// were refused since.
@@ -2347,7 +2621,12 @@ class ChatService extends ChangeNotifier {
     PendingFile pending,
     Uint8List encrypted,
   ) async {
-    final results = await _upload(pending.file, encrypted);
+    final (:results, :byFileKey) = await _upload(
+      pending.file,
+      encrypted,
+      others: pending.others,
+      fileKey: pending.fileKey,
+    );
     if (_disposed || !_pendingFiles.containsKey(pending.id)) return null;
     final urls = uploadedUrls(results, pending.file.sha256!);
     if (urls.isEmpty) {
@@ -2363,6 +2642,7 @@ class ChatService extends ChangeNotifier {
       kind: kFileMessageKind,
       content: file.url,
       tags: [?pending.replyTag, ...file.toTags()],
+      fileKey: byFileKey ? pending.fileKey : null,
     );
     _pendingFiles.remove(pending.id);
     _waitingFiles.remove(pending.id);
@@ -2373,7 +2653,8 @@ class ChatService extends ChangeNotifier {
   /// The file of [message] when this session already opened it.
   Uint8List? openedFile(ChatMessage message) => _files[message.id];
 
-  /// Downloads and decrypts the file of [message]. Throws a
+  /// The file of [message], from this device when it was opened or sent
+  /// here, or else downloaded and decrypted, then kept. Throws a
   /// [ChatFileException] when no server has it or it is not what the message
   /// names.
   Future<Uint8List> openFile(ChatMessage message) {
@@ -2388,7 +2669,19 @@ class ChatService extends ChangeNotifier {
   Future<Uint8List> _openFile(ChatMessage message) async {
     final file = message.file;
     if (file == null) throw const ChatFileException(ChatFileProblem.damaged);
-    final encrypted = await _download(file, message.sender);
+    final kept = await store.file(message.id);
+    if (kept != null) {
+      _keepInMemory(message.id, kept);
+      return kept;
+    }
+    final Uint8List encrypted;
+    try {
+      encrypted = await _download(message.id, file, message.sender);
+    } on ChatFileException catch (e) {
+      final isOld = message.createdAt < _now() - _filesKeptFor.inSeconds;
+      if (e.problem != ChatFileProblem.notFound || !isOld) rethrow;
+      throw const ChatFileException(ChatFileProblem.gone);
+    }
     final Uint8List bytes;
     try {
       bytes = await aesGcm(
@@ -2400,25 +2693,38 @@ class ChatService extends ChangeNotifier {
     } catch (_) {
       throw const ChatFileException(ChatFileProblem.damaged);
     }
-    if (holds(message.id)) _keepFile(message.id, bytes);
+    if (holds(message.id)) await _keepFile(message.id, bytes);
     return bytes;
   }
 
-  Future<Uint8List> _download(ChatFile file, String sender) async {
+  /// By the file server of iolite-server, and other inbox servers.
+  static const _filesKeptFor = Duration(days: 28);
+
+  /// The file of the message [id], from its addresses then from the servers
+  /// of its [sender] (BUD-03). An address that does not serve it to anyone
+  /// may serve it to one of its readers, see [_downloadAsReader].
+  Future<Uint8List> _download(String id, ChatFile file, String sender) async {
     var problem = ChatFileProblem.notFound;
     final hash = file.sha256;
-    for (final url in [file.url, ...file.fallbacks]) {
-      try {
-        final data = (await Files(blossom).download(url: url)).data;
+    bool isFile(Uint8List data, String url) =>
+        hash == null ||
         // dostr already checked a Blossom url against the hash it names
-        final checked = Blossom.sha256Regex.firstMatch(url)?.group(1) == hash;
-        if (hash == null || checked || '${sha256.convert(data)}' == hash) {
-          return data;
-        }
-        problem = ChatFileProblem.damaged;
+        Blossom.sha256Regex.firstMatch(url)?.group(1) == hash ||
+        '${sha256.convert(data)}' == hash;
+    for (final url in [file.url, ...file.fallbacks]) {
+      Uint8List? data;
+      try {
+        data = (await Files(blossom).download(url: url)).data;
       } on Exception {
-        // the next address may have it
+        try {
+          data = await _downloadAsReader(id, url, hash);
+        } on Exception {
+          // the next address may have it
+        }
       }
+      if (data == null) continue;
+      if (isFile(data, url)) return data;
+      problem = ChatFileProblem.damaged;
     }
     // BUD-03: a blob that left its url may be on the servers of its sender
     if (hash != null) {
@@ -2435,7 +2741,69 @@ class ChatService extends ChangeNotifier {
     throw ChatFileException(problem);
   }
 
-  void _keepFile(String id, Uint8List bytes) {
+  /// The file at [url] when it was uploaded for its readers alone: the key
+  /// made for it reads what the user sent, and the identity what was sent to
+  /// its inbox servers. Null when neither is one of them.
+  Future<Uint8List?> _downloadAsReader(
+    String id,
+    String url,
+    String? hash,
+  ) async {
+    final origin = Uri.parse(url).origin;
+    final String authorization;
+    if (_fileKeys[id] case final fileKey?) {
+      authorization = await blossomAuthorization(
+        signerFactory.create(fileKey),
+        verb: 'get',
+        server: origin,
+        hash: hash,
+      );
+    } else if ((await _inboxServersOf(me)).contains(origin)) {
+      authorization = await _readToken(origin);
+    } else {
+      return null;
+    }
+    return _fileRequests.download(
+      url,
+      authorization: authorization,
+      maxBytes: kMaxFileBytes + 16,
+    );
+  }
+
+  /// What the identity signs to read every file sent to it on [origin], for a
+  /// day: one signature, the first time the user opens such a file.
+  Future<String> _readToken(String origin) async {
+    final known =
+        _readTokens[origin] ??
+        switch (jsonDecode(await store.readToken(origin) ?? 'null')) {
+          {'header': final String header, 'expiresAt': final int expiresAt} => (
+            header: header,
+            expiresAt: expiresAt,
+          ),
+          _ => null,
+        };
+    if (known != null && known.expiresAt > _now() + 60) {
+      return (_readTokens[origin] = known).header;
+    }
+    final header = await blossomAuthorization(
+      identity,
+      verb: 'get',
+      server: origin,
+      lasts: readTokenLifetime,
+    );
+    final token = (
+      header: header,
+      expiresAt: _now() + readTokenLifetime.inSeconds,
+    );
+    _readTokens[origin] = token;
+    await store.putReadToken(
+      origin,
+      jsonEncode({'header': token.header, 'expiresAt': token.expiresAt}),
+    );
+    return header;
+  }
+
+  void _keepInMemory(String id, Uint8List bytes) {
     _filesInMemory += bytes.length - (_files.remove(id)?.length ?? 0);
     _files[id] = bytes;
     while (_filesInMemory > _maxFilesInMemory && _files.length > 1) {
@@ -2443,21 +2811,38 @@ class ChatService extends ChangeNotifier {
     }
   }
 
-  /// Has the data keys ask the servers to drop the files of those of
-  /// [messages] the user sent. Only the key that uploaded a file can, and a
-  /// server that is not reached keeps it: what stays there is encrypted with
-  /// a key that went with the message.
+  /// Keeps the file of the message [id] on this device, until the message
+  /// leaves it.
+  Future<void> _keepFile(String id, Uint8List bytes) async {
+    _keepInMemory(id, bytes);
+    await _writing(store.putFile(id, bytes));
+    // it may have left meanwhile
+    if (!holds(id) && !scheduled.has(id)) await store.deleteFiles([id]);
+  }
+
+  /// Has the servers drop the files of those of [messages] the user sent.
+  /// Only the key that uploaded a file can, and a server that is not reached
+  /// keeps it: what stays there is encrypted with a key that went with the
+  /// message.
   Future<void> _deleteFiles(Iterable<ChatMessage> messages) async {
-    for (final message in messages) {
-      if (message.sender != me) continue;
-      if (message.file case final file?) await _deleteFile(file);
+    // taken now: the messages are leaving
+    final files = [
+      for (final message in messages)
+        if (message.file case final file? when message.sender == me)
+          (file, _fileKeys.remove(message.id)),
+    ];
+    for (final (file, fileKey) in files) {
+      await _deleteFile(file, fileKey: fileKey);
     }
   }
 
-  Future<void> _deleteFile(ChatFile file) async {
+  /// The key made for [file] when there is one, then each data key, since
+  /// any of them may have uploaded it.
+  Future<void> _deleteFile(ChatFile file, {String? fileKey}) async {
     final hash = file.sha256;
     if (hash == null) return;
     final signers = [
+      if (fileKey != null) signerFactory.create(fileKey),
       for (final key in list.keysOf(kDmScope))
         ?dataSigners.signerOf(key.pubkey),
     ];
@@ -2481,17 +2866,28 @@ class ChatService extends ChangeNotifier {
 
   /// Sends a message of the identity to [others] and keeps it. Unless it
   /// [stays], it expires with the timer of the conversation.
+  ///
+  /// The copies keep [fileKey], which uploaded the file it names.
   Future<Nip01Event> _sendMessage(
     Set<String> others, {
     required int kind,
     required String content,
     List<List<String>> tags = const [],
     bool stays = false,
+    String? fileKey,
   }) async {
     final rumor = _rumorFor(others, kind: kind, content: content, tags: tags);
     final timer = stays ? 0 : disappearAfter(conversationIdOf({me, ...others}));
     final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
-    final copies = await _publishRumor(rumor, others, expiresAt);
+    if (fileKey != null) _fileKeys[rumor.id] = fileKey;
+    final Map<String, String> copies;
+    try {
+      copies = await _publishRumor(rumor, others, expiresAt);
+    } catch (_) {
+      _fileKeys.remove(rumor.id);
+      rethrow;
+    }
+    if (fileKey != null) await store.putFileKey(rumor.id, fileKey);
     await _keepMessage(rumor, expiresAt: expiresAt, copies: copies);
     return rumor;
   }
@@ -2665,7 +3061,7 @@ class ChatService extends ChangeNotifier {
   Future<Nip01Event> _copy(Nip01Event rumor, NostrSigner key, int? expiresAt) =>
       _record(
         key,
-        {'rumor': rumor.withoutSig().toJson()},
+        {'rumor': rumor.withoutSig().toJson(), 'fileKey': ?_fileKeys[rumor.id]},
         expiresAt: expiresAt,
         before: rumor.createdAt,
       );
@@ -2698,8 +3094,8 @@ class ChatService extends ChangeNotifier {
       createdAt - _random.nextInt(2 * _day) - 1;
 
   /// Writes under [key] what the user wrote for themselves and that it does
-  /// not hold on this device: the copy of each message and reaction they
-  /// sent, and the current state.
+  /// not hold on this device: the copy of each message and reaction, sent or
+  /// received, and the current state.
   Future<void> copyTo(NostrSigner key) async {
     bool isHeld(String id) => outbox.holds(_copies[id]?[key.publicKey]);
     Future<String> publish(Nip01Event rumor, {int? expiresAt}) async {
@@ -2708,8 +3104,8 @@ class ChatService extends ChangeNotifier {
       return copy.id;
     }
 
-    await for (final own in pagesOf(where: (header) => header.sender == me)) {
-      for (final message in own) {
+    await for (final page in pagesOf(where: (_) => true)) {
+      for (final message in page) {
         if (_disposed) return;
         if (isHeld(message.id) || _isPast(message.expiresAt)) continue;
         final copyId = await publish(
@@ -2731,7 +3127,7 @@ class ChatService extends ChangeNotifier {
     }
     for (final reaction in _reactions.values.toList()) {
       if (_disposed) return;
-      if (reaction.sender != me || isHeld(reaction.id)) continue;
+      if (isHeld(reaction.id)) continue;
       final expiresAt = _headers[reaction.target]?.expiresAt;
       if (_isPast(expiresAt)) continue;
       final copyId = await publish(reaction.rumor, expiresAt: expiresAt);
@@ -2938,6 +3334,7 @@ class ChatService extends ChangeNotifier {
     _deletionTimer?.cancel();
     _expiryTimer?.cancel();
     _fileTimer?.cancel();
+    _copyTimer?.cancel();
     _lookupTimer?.cancel();
     await _followsFound?.cancel();
     await Future.wait(_histories.map((history) => history.close()));
@@ -2949,6 +3346,7 @@ class ChatService extends ChangeNotifier {
     await Future.wait(_writes.toList());
     await outbox.close();
     deliveries.close();
+    _ownHttpClient?.close();
     _notifyTimer?.cancel();
     super.dispose();
   }

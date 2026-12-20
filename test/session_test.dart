@@ -11,6 +11,7 @@ import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/scheduled.dart';
 import 'package:iolite/src/chat/scheduler_client.dart';
@@ -62,6 +63,13 @@ class _Services implements Services {
   @override
   late final BlossomServersFetcher blossomServers = BlossomServersFetcher(
     reqs: reqs,
+    nip65Fetcher: nip65,
+    relays: [relay],
+  );
+  @override
+  late final OutboxFetcher inboxServers = OutboxFetcher(
+    reqs: reqs,
+    kind: kInboxServersKind,
     nip65Fetcher: nip65,
     relays: [relay],
   );

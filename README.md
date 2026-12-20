@@ -20,8 +20,10 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One signature per report of an account (NIP-56), which is public.
 - One signature to delete the account from Nostr (NIP-62), and none to delete it from a device.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.
+- One signature when the servers where it receives files (kind 11708) change.
+- One signature a day for each of those servers, the first time the user opens a file sent there. Nothing to open a file sent by link.
 
-The copy of each sent message and reaction, the scheduled messages, the read markers, the drafts, the accepted requests and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a data key, so it costs the identity no more than a text.
+The copy of each message and reaction, sent or received, the scheduled messages, the read markers, the drafts, the accepted requests and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a key made for it, or by a data key to the servers the identity lists, so it costs the identity no more than a text. The device keeps the files it opened or sent.
 
 ## Run
 
@@ -33,11 +35,17 @@ flutter run
 flutter test
 ```
 
-Notifications, on Android, need an [iolite-server](docs/services.md) and an app that delivers [UnifiedPush](https://unifiedpush.org/), such as ntfy or Sunup. iolite says nothing of them unless it is built with the addresses of the server. From an emulator, with a server that runs on the same machine:
+iolite uses an [iolite-server](docs/services.md) only when it is built with its addresses, one per service: a new identity then receives its messages and its files there, and the messages to send later go to its scheduler. Notifications, on Android, also need an app that delivers [UnifiedPush](https://unifiedpush.org/), such as ntfy or Sunup. From an emulator, with a server that runs on the same machine:
 
 ```bash
-flutter run --dart-define=INBOX_RELAY=ws://10.0.2.2:8080 --dart-define=PUSH_SERVER=http://10.0.2.2:8080/push
+flutter run \
+  --dart-define=INBOX_RELAY=ws://10.0.2.2:8080 \
+  --dart-define=PUSH_SERVER=http://10.0.2.2:8080/push \
+  --dart-define=FILE_SERVER=http://10.0.2.2:8080 \
+  --dart-define=SCHEDULER=nprofile1...
 ```
+
+`SCHEDULER` is the `nprofile` the server logs at its start, since its key is made there.
 
 Building for Linux needs GStreamer, which plays the sounds and films the QR codes (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian). Recording a voice message there needs `parecord`, `pactl` and `ffmpeg` on the machine that runs iolite.
 
@@ -47,11 +55,12 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 
 - [lib/src/data_keys/](lib/src/data_keys/): the list of data keys, the signers of the keys this device can reach, and how what they sign reaches the private relays.
 - [lib/src/self_list.dart](lib/src/self_list.dart): how a list the identity encrypts to itself is fetched and published, for the data keys and for the private relays ([private_relays.dart](lib/src/private_relays.dart)).
-- [lib/src/chat/](lib/src/chat/): messages, reactions, files and state (read markers, drafts) on top of NIP-59. [relay_history.dart](lib/src/chat/relay_history.dart) reads what the relays hold, page after page, and [scheduled.dart](lib/src/chat/scheduled.dart) follows what is to be sent later: [scheduler_client.dart](lib/src/chat/scheduler_client.dart) talks to the scheduler that holds it, and [scheduler_directory.dart](lib/src/chat/scheduler_directory.dart) finds others and tries them.
+- [lib/src/chat/](lib/src/chat/): messages, reactions, files and state (read markers, drafts) on top of NIP-59. [file_servers.dart](lib/src/chat/file_servers.dart) asks a file server what dostr_blossom does not: an upload for its readers alone, and a download with a token. [relay_history.dart](lib/src/chat/relay_history.dart) reads what the relays hold, page after page, and [scheduled.dart](lib/src/chat/scheduled.dart) follows what is to be sent later: [scheduler_client.dart](lib/src/chat/scheduler_client.dart) talks to the scheduler that holds it, and [scheduler_directory.dart](lib/src/chat/scheduler_directory.dart) finds others and tries them.
 - [lib/src/media_metadata.dart](lib/src/media_metadata.dart): takes out of a photo or a film what its camera wrote beside it.
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.
+- [lib/src/inbox_servers.dart](lib/src/inbox_servers.dart): where the identity receives the files sent to it (kind 11708).
 - [lib/src/vanish.dart](lib/src/vanish.dart): how the relays are asked to forget a key, when the account is deleted or a data key is replaced.
 - [lib/src/push/](lib/src/push/): the notifications of Android. [push_subscriptions.dart](lib/src/push/push_subscriptions.dart) has the message relays wake the device, [push_delivery.dart](lib/src/push/push_delivery.dart) turns a push into a message, and [message_notifications.dart](lib/src/push/message_notifications.dart) shows it. What strangers write is neither named nor quoted there.
 - [lib/src/links.dart](lib/src/links.dart): the `nostr:` links the system gives iolite on Android, iOS and macOS. Those of a person open the conversation with them.

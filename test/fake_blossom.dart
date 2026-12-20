@@ -14,6 +14,13 @@ class FakeBlossom {
   /// Who uploaded each blob, by sha256.
   final uploaders = <String, String>{};
 
+  /// Who may read each blob uploaded for its readers alone, by server then
+  /// by sha256, as the file server of iolite-server does.
+  final readers = <String, Map<String, Set<String>>>{};
+
+  /// The kind 24242 of each request that had one.
+  final authorizations = <Map<String, Object?>>[];
+
   /// The servers that take no upload.
   final refusing = <String>{};
 
@@ -42,13 +49,34 @@ class FakeBlossom {
     final stored = blobs[server];
     final path = request.url.pathSegments.join('/');
     if (stored == null) return _response(404);
-    final signer = _signerOf(request);
+    final authorization = _authorizationOf(request);
+    if (authorization != null) authorizations.add(authorization);
+    final signer = authorization?['pubkey'] as String?;
+    final tags = [
+      for (final tag in authorization?['tags'] as List? ?? const [])
+        (tag as List).cast<String>(),
+    ];
+    String? tag(String name) =>
+        tags.where((t) => t.length > 1 && t[0] == name).firstOrNull?[1];
+    final pTags = {
+      for (final t in tags)
+        if (t.length > 1 && t[0] == 'p') t[1],
+    };
+    final forReaders = readers[server] ??= {};
     switch ((request.method, path)) {
       case ('PUT', 'upload' || 'mirror') when signer == null:
         return _response(401);
       case ('PUT', 'upload' || 'mirror') when refusing.contains(server):
         return _response(403, reason: 'not on the list');
       case ('PUT', 'upload'):
+        final hash = sha256.convert(bytes).toString();
+        final isOpen =
+            stored.containsKey(hash) && !forReaders.containsKey(hash);
+        if (pTags.isEmpty || isOpen) {
+          forReaders.remove(hash);
+        } else {
+          (forReaders[hash] ??= {}).addAll(pTags);
+        }
         return _keep(server, bytes, signer!);
       case ('PUT', 'mirror'):
         final url = (jsonDecode(utf8.decode(bytes)) as Map)['url'] as String;
@@ -58,9 +86,24 @@ class FakeBlossom {
       case ('GET' || 'HEAD', _):
         final blob = stored[path];
         if (blob == null) return _response(404);
+        if (forReaders[path] case final allowed?) {
+          final isReader =
+              tag('t') == 'get' &&
+              allowed.contains(signer) &&
+              (tag('x') == null || tag('x') == path);
+          if (!isReader) return _response(404);
+        }
         return _response(200, body: request.method == 'GET' ? blob : null);
       case ('DELETE', _):
         if (signer == null) return _response(401);
+        if (forReaders[path] case final allowed?) {
+          if (!allowed.remove(signer)) return _response(404);
+          if (allowed.isEmpty) {
+            forReaders.remove(path);
+            stored.remove(path);
+          }
+          return _response(200);
+        }
         if (uploaders[path] != signer) return _response(403);
         return _response(stored.remove(path) == null ? 404 : 200);
     }
@@ -85,12 +128,13 @@ class FakeBlossom {
     );
   }
 
-  /// The pubkey of the kind 24242 event a request carries.
-  static String? _signerOf(http.BaseRequest request) {
+  /// The kind 24242 event a request carries.
+  static Map<String, Object?>? _authorizationOf(http.BaseRequest request) {
     final header = request.headers['Authorization'];
     if (header == null || !header.startsWith('Nostr ')) return null;
-    final event = jsonDecode(utf8.decode(base64.decode(header.substring(6))));
-    return (event as Map)['pubkey'] as String?;
+    final encoded = base64.normalize(header.substring(6).trim());
+    final event = jsonDecode(utf8.decode(base64.decode(encoded)));
+    return (event as Map).cast<String, Object?>();
   }
 
   static http.StreamedResponse _response(

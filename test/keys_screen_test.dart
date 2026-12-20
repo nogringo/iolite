@@ -10,7 +10,9 @@ import 'package:dostr_nip55/dostr_nip55.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/inbox_servers.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
@@ -199,6 +201,88 @@ void main() {
     await tester.runAsync(relay.stop);
     await tester.runAsync(other.stop);
     // a refused connection waits before its next attempt, and gives up then
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('the identity takes off a server where it receives '
+      'files', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = LocalOnly();
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    const server = 'https://files.example.com';
+    final list = (await tester.runAsync(
+      () => chat.identity.sign(
+        Nip01Event(
+          pubkey: chat.me,
+          kind: kInboxServersKind,
+          tags: [
+            ['server', server],
+            ['client', 'another app'],
+          ],
+          content: '',
+        ),
+      ),
+    ))!;
+    relay.publish(list);
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    final session =
+        _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
+          ..chat = chat
+          ..dataSigners = chat.dataSigners
+          ..inboxServers = InboxServersEditor(
+            identity: chat.identity,
+            fetcher: OutboxFetcher(
+              reqs: chat.reqs,
+              kind: kInboxServersKind,
+              relays: [relay.url],
+              timeout: const Duration(minutes: 1),
+              maxAge: Duration.zero,
+            ),
+            queue: chat.queue,
+            indexers: [relay.url],
+          );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(session: session),
+      ),
+    );
+    await until(() => find.text(server).evaluate().isNotEmpty);
+    expect(find.text('Files sent to you'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Remove $server'));
+    await until(() => find.textContaining('go by link').evaluate().isNotEmpty);
+    List<Nip01Event> held() => relay.matchingEvents(
+      Filter(authors: [chat.me], kinds: [kInboxServersKind]),
+    );
+    await until(() => held().single.id != list.id);
+    expect(held().single.tags, [
+      ['client', 'another app'],
+    ]);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relayManager.dispose);
+    await tester.runAsync(relay.stop);
     await tester.pump(const Duration(seconds: 5));
   });
 

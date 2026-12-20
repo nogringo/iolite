@@ -57,6 +57,7 @@ Future<(ChatService, Future<void> Function())> openChat(
   NostrSigner? dataKey,
   LocalStore? store,
   Scheduler? scheduler,
+  String? fileServer,
 }) async {
   identity ??= _factory.createWithNewKeyPair();
   dataKey ??= _factory.createWithNewKeyPair();
@@ -124,7 +125,12 @@ Future<(ChatService, Future<void> Function())> openChat(
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(httpClient: (blossom ?? FakeBlossom(const [])).client),
     blossomServers: blossomServers,
-    defaultFileServers: [...?blossom?.blobs.keys],
+    proposedFileServer: fileServer,
+    defaultFileServers: [
+      for (final server in [...?blossom?.blobs.keys])
+        if (server != fileServer) server,
+    ],
+    httpClient: (blossom ?? FakeBlossom(const [])).client,
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list: DataKeyList(
       keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],

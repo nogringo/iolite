@@ -22,17 +22,18 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
 | Profile (kind 0) | identity | Others read it |
 | Upload of the profile picture (Blossom authorization, kind 24242) | identity | The profile names the picture, so a data key that uploaded it would be tied to the identity |
+| Reading the files sent to the identity's inbox servers (Blossom authorization, kind 24242) | identity | They serve a file to its recipient alone |
 | Request to send a message later (kind 5905), and to cancel it (kind 5) | one key per request | The scheduler does not learn who writes, nor that two requests come from the same person |
 | Try of a scheduler the user picks | keys thrown away | It is no message of the user |
-| Copy of each sent message and reaction, scheduled messages | data | Only the user reads it |
+| Copy of each message and reaction, sent or received, scheduled messages | data | Only the user reads it |
 | What the user removed for themselves | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
 | Deletion of the user's own data (kind 5) | data | It signed the events it deletes |
-| Upload and deletion of a file (Blossom authorization, kind 24242) | data | The server does not learn the identity |
+| Upload and deletion of a file (Blossom authorization, kind 24242) | one key per file, or data for the servers the identity lists | The server does not learn the identity, nor that two files come from the same person |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 
-The identity is asked for seven things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, private relays, DM relays), signing a report, rewriting its profile, and having its message relays wake a device.
+The identity is asked for eight things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, private relays, DM relays, inbox servers), signing a report, rewriting its profile, having its message relays wake a device, and reading the files sent to its inbox servers.
 
 ## The data key list
 
@@ -143,6 +144,14 @@ NIP-17 has the sender wrap each message a second time for their own identity. io
 
 The identity's inbox then holds only what other people sent, and sending a message costs the identity one encryption and one signature per recipient, none for the copy.
 
+### Copy of a received message
+
+The message relays may forget: the inbox relay of iolite-server keeps a message four weeks ([services.md](services.md#1-inbox-relay)). So the data keys also copy what the identity opens, in the same kind 78: the rumor of a message (kind 14 or 15), of a reaction or of a deletion, with the pubkey of whoever wrote it and the expiration of its wrap. A new device then reads the whole history with a data key alone, and the identity is asked nothing more.
+
+The seal of the sender, which proved who wrote the message, is not kept: the data key vouches for it, as it does for the copies of what the user sent.
+
+Each device that opens a message would copy it. So a device copies only once its data relays gave what they hold, then waits up to a minute, and copies only what no other device copied meanwhile. When two devices open a message at once and both copy it, each keeps the copy with the lowest id and deletes the other with a kind 5. A device that opened a message before it made copies does not copy it, but for a [rotation](#rotation), which copies everything it holds.
+
 ### State
 
 State is a kind 30078 signed by the data key, under one of these names:
@@ -178,7 +187,7 @@ The user removes a message someone else sent, or a whole conversation. Nobody is
 - The gift wraps are deleted from the message relays of the identity. NIP-59 gives that right to the one a wrap is for, so the identity signs a kind 5 that names the ids of the wraps in its `e` tags, with a `k` tag of `1059`. The reactions to the message go with it.
 - The other devices of the user learn it from the data keys: a kind 5 rumor with the identity as `pubkey` and an `e` tag per message, under a kind 78. It has no `p` tag, which tells it from the deletion of [a message the user takes back](#deleting-and-editing-a-message): it was sent to nobody, and it holds for messages of anyone.
 
-The device keeps the ids it removed, so a relay that still serves a wrap does not bring its message back. A message the user sent, removed with its conversation, loses its copies under the data keys. Its file stays on its servers, since the others still open it.
+The device keeps the ids it removed, so a relay that still serves a wrap does not bring its message back. A removed message loses its copies under the data keys. The file of a message the user sent stays on its servers, since the others still open it.
 
 A removal names 400 messages at most. A longer conversation takes several, so it costs the identity one signature for 400 wraps. A conversation that was removed comes back when someone writes there again.
 
@@ -246,13 +255,15 @@ Several schedulers get the same gift wrap, so the message goes out even if one i
 
 A scheduler takes all the requests of a message or has none: when it refuses one or does not answer, iolite cancels those it may have. One scheduler is enough for the message to be scheduled, and the user reads which ones did not take it. Once one has it, the others have 3 seconds to answer. When none takes it, the text stays in the field. The answer of a scheduler is the kind 7000 that says `scheduled`, not the `OK` of the relay: a scheduler may read its requests on a relay that is not its own, which keeps them whether it is there or not. Once the message is scheduled, each `dm` key keeps the message in a kind 78, with the date blurred before now rather than before the chosen time, since relays refuse events from the future. Each of its `jobs` has what it takes to follow a request and to cancel it: `id`, `recipient`, `key` (the private key that signed it), `request` (the id of the kind 5905), `scheduler` and `relay`. Any device of the user can then show, change and cancel the message with a data key alone. A client that does not know `scheduled` ignores the event.
 
+iolite proposes the scheduler of [iolite-server](services.md#3-scheduler) when it is built with one, and the one at `wss://scheduler.nmail.li` otherwise. A message stays with the scheduler that took it, whichever iolite proposes later.
+
 When the time comes, each device shows the message among the others, and the kind 78 becomes its copy: nothing more is written. Each scheduler says in a kind 7000, encrypted to the key of the request, what became of it. A recipient has the message once one scheduler published it. Until then it reads as waiting to be sent, or as not sent when every scheduler failed, and the user can send it again as any other.
 
 A scheduled message is cancelled with a kind 5 signed by the key of each request. Once each scheduler that has it confirms, the data keys write a [removal](#removing-for-oneself) and delete their kind 78. Until then the message reads as being cancelled, with the names of those that did not answer: one that is down now could send it when it comes back. A day after the time of the message, iolite no longer waits for them. When one published it meanwhile, it is a sent message like any other and the user reads that it was too late. Changing a message is cancelling it and scheduling another. Deleting its conversation or blocking its recipient cancels it, and so does deleting the account from Nostr. Deleting the account from a device does not.
 
 A note to oneself asks the schedulers nothing: it waits under the data keys, and each device shows it at its time.
 
-A file is encrypted and uploaded when it is scheduled, not when it goes out, since no device may be on then. It is not scheduled when no server takes it: unlike a file sent now, it does not wait on the device. Cancelling it, or no scheduler taking it, has the data keys ask the servers to delete the blob. Changing it brings the file back to the composer, so iolite downloads it first. A file with a text under it makes two messages, as when they are sent now, the text one second later.
+A file is encrypted and uploaded when it is scheduled, not when it goes out, since no device may be on then. It goes by link, and not to the file server of iolite-server, which may forget it before. It is not scheduled when no server takes it: unlike a file sent now, it does not wait on the device. Cancelling it, or no scheduler taking it, has the data keys ask the servers to delete the blob. Changing it brings the file back to the composer, so iolite downloads it first. A file with a text under it makes two messages, as when they are sent now, the text one second later.
 
 Scheduling costs the identity what sending costs, one encryption and one signature per recipient, and cancelling costs it nothing.
 
@@ -270,7 +281,14 @@ A try is a real request, for an empty gift wrap between two keys made for it, du
 
 A file is a NIP-17 kind 15. Its bytes are encrypted with AES-256-GCM under a key and a 12-byte nonce made for that file alone, with the 16 bytes of the tag at the end. The rumor carries the key and the nonce in hex, next to the address of the encrypted blob. NIP-17 does not say how they are written, so on the way in iolite also reads them in base64, with a nonce of any length.
 
-The blob goes to Blossom. The upload is authorized (kind 24242) by the first active `dm` key this device reaches, never by the identity: the server gets bytes it cannot read from a pubkey nothing ties to the user, and a file costs the identity what a text costs, one encryption and one signature per recipient. The servers are the ones the identity lists in its kind 10063, or `blossom.primal.net` and `nostr.download` when it lists none. The address of the first that takes the blob is the content of the rumor, and the others are `fallback` tags.
+The blob goes to Blossom, never uploaded by the identity: the server gets bytes it cannot read from a pubkey nothing ties to the user, and a file costs the identity what a text costs, one encryption and one signature per recipient. Where it goes, in this order:
+
+1. Between two people, to the inbox servers the recipient lists (kind 11708, [BUD inbox servers](https://openspecs.uid.ovh/spec/npub1kg4sdvz3l4fr99n2jdz2vdxe2mpacva87hkdetv76ywacsfq5leqquw5te/bud-inbox-servers)), three at most. The upload names the recipient and a key made for that file in `p` tags: the server serves the file to them alone.
+2. Otherwise, or when none of those takes it, by link: anyone who has the address downloads the encrypted file. To the servers the identity lists in its kind 10063, uploaded by the first active `dm` key this device reaches, which they may have allowed. Or else to the file server of [iolite-server](services.md#4-file-server), then to `blossom.primal.net` and `nostr.download` when it does not take it, uploaded by the key made for the file.
+
+A file for a group goes by link: the upload would list its members to the server. The address of the first server that takes the blob is the content of the rumor, and the others are `fallback` tags.
+
+The key made for a file is kept on the device and in the copies of its message, as `fileKey` next to `rumor`. Any device of the user deletes the file with it, and reads it from an inbox server of the recipient. The identity reads what was sent to its own inbox servers with a token that names no file: one signature per server and per day, the first time the user opens such a file.
 
 The rumor is sent like a text: wrapped once per recipient by the identity, and copied once per active `dm` key. Another device needs nothing but a data key to open a file the user sent.
 
@@ -280,11 +298,13 @@ A file that no server answers for waits on the device, encrypted already, and go
 
 A voice message is a file like any other, in AAC, or in WAV where the device does not write AAC.
 
-On the way in, the blob is read from the address in the rumor, then from its `fallback` addresses, then from the Blossom servers of the sender (BUD-03). It has to hash to the `x` tag and to decrypt. An image shows itself in a conversation the user wrote in or accepted. Elsewhere it waits to be asked for: downloading it tells its server the address of the reader and the time they read, and anyone can send a message. A sound and a film wait for the user to play them, everywhere.
+On the way in, the blob is read from the address in the rumor, then from its `fallback` addresses, then from the Blossom servers of the sender (BUD-03). An address that serves it to nobody is asked again with a token, when it is one of the user's inbox servers or the file has a key of its own. It has to hash to the `x` tag and to decrypt. An image shows itself in a conversation the user wrote in or accepted. Elsewhere it waits to be asked for: downloading it tells its server the address of the reader and the time they read, and anyone can send a message. A sound and a film wait for the user to play them, everywhere.
 
 The players of most platforms read a file, not bytes. An opened sound or film is then on the disk, in a folder of the app that other accounts of the device cannot read, until it leaves the screen. What a crash left there is deleted at the next launch.
 
-When a message that disappears carried a file, the data keys ask its servers to delete the blob. Only the key that uploaded it can, so every `dm` key this device reaches tries in turn. This tidies up, as the rest does: a server that was not reached keeps a blob whose key went with the message.
+A file that was opened, sent or scheduled stays on the device, decrypted, as its message does, and leaves with it. A new device downloads it again, and says so when no server has it any more: some keep files four weeks.
+
+When a message that disappears carried a file, the device asks its servers to delete the blob. Only the key that uploaded it can, so the key made for the file tries first, then every `dm` key this device reaches in turn. This tidies up, as the rest does: a server that was not reached keeps a blob whose key went with the message.
 
 ### Blocking and reporting
 
@@ -308,7 +328,7 @@ Changing the name costs the identity one signature. A new picture costs one more
 
 An event is accepted only when one of the user's data keys of that scope signed it, retiring ones included: iolite asks the relays for those authors and for no one else. Knowing a data pubkey lets nobody add anything to it.
 
-A message someone sent must come from the key that sealed it (NIP-17). In a copy, the rumor has the identity as `pubkey` and the data key vouches for it. A copy of anything the identity did not write is dropped.
+A message someone sent must come from the key that sealed it (NIP-17). In a copy, the data key vouches for the rumor, whoever wrote it: the identity, or someone whose message the identity opened.
 
 ## Reaching a data key
 
@@ -330,7 +350,7 @@ When iolite cannot reach an active key on this device, it says which one and how
 One tap, for a user who has no Nostr key. Nothing is typed and no relay is waited for.
 
 1. iolite generates two keys, the identity and a data key. Neither is derived from the other.
-2. The identity signs its relay list (kind 10002) and its DM relay list (kind 10050), both with the default relays, then the data key list and the private relay list (kind 10013), with the recommended data relays. The publish queue sends them.
+2. The identity signs its relay list (kind 10002) and its DM relay list (kind 10050), both with the default relays, and its inbox servers (kind 11708) when iolite is built with a file server, then the data key list and the private relay list (kind 10013), with the recommended data relays. The publish queue sends them.
 3. The messages open. The name, the picture and the relays are changed from there.
 
 The keys are on this device only, and nobody can give them back. From the first message on, the conversation list asks the user to back the account up, until they say they did. Logging out before that asks for a confirmation. The reminder is kept on the device, and an identity that iolite did not make never gets it.
@@ -418,7 +438,7 @@ A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxin
 1. **Kind number of the list.** 10444 is a placeholder.
 2. **NIP-07.** The working tree of dostr already passes `current_user` on encryption and decryption, uncommitted. iolite builds against it. To add a data key, the user switches the extension to the data account and iolite reads its pubkey with `getPublicKey`: whether the fork offers a better way to pick the key still has to be read from its spec.
 3. **Default number of keys.** Proposal: one, with duplication as an opt-in setting.
-4. **Archiving incoming messages.** Once opened, an incoming message could be copied under the data key and deleted from the identity's inbox. A new device would then read the whole history with the data key alone. It costs one identity signature per deletion batch and drops the sender's original seal. Not in the first version unless wanted.
+4. **Archiving incoming messages.** Done without deleting anything: see [Copy of a received message](#copy-of-a-received-message). The inbox relay of iolite-server forgets on its own.
 5. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) and reactions (kind 7) came next.
 
 ## Not built yet
@@ -431,7 +451,7 @@ A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxin
 - **Reactions, past the first version.** The user picks among six emojis, or one that someone else already gave. A NIP-30 custom emoji shows as its shortcode: loading its image would tell a server who reads. A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
 - **Replies, past the first version.** The message being answered is kept by the screen, not with the draft: it does not follow the user to another device, and it is forgotten when the conversation is closed. An edit leaves the answers to the old text without their quote: NIP-17 has no event that ties the new id to the old one.
 - **Deletion and edit, past the first version.** A file is deleted but not edited. When iolite follows the deletion of a sender, it leaves the wrap on the message relays, though the recipient may delete it there as they do for what they remove: that would cost the identity one signature. A wrap that was opened before iolite kept which message each one holds may stay there too when its message is removed. A message the user sent is taken back for everyone, or removed with its conversation, but not removed alone for oneself. A client that does not read the wrapped kind 5 keeps the message.
-- **Files, past the first version.** A file is held whole in memory, up to 25 MB, and an opened one is kept for the session only: it is downloaded again after a restart. That limit is on what is sent: a download has none. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A film is not played on Windows and Linux, where `video_player` has nothing: it is saved. A film that some action cameras made holds a track of positions, which stays in it.
+- **Files, past the first version.** A file is held whole in memory, up to 25 MB. That limit is on what is sent: a download by link has none. The files a device keeps have no limit either, but that of their messages. The recipient of a file sent to their inbox server does not delete it there when they remove its message: it goes after four weeks. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. A film is not played on Windows and Linux, where `video_player` has nothing: it is saved. A film that some action cameras made holds a track of positions, which stays in it.
 - **Scheduled messages, past the first version.** A server may drop the blob of a file before the message goes out, and nothing checks it. A scheduler that was down when a message was scheduled does not get it later. When no scheduler sends a message, no device of the user does it in their place: the user has to send it again. A recipient who changes their message relays before the time gets the message on the old ones. A member of a group who says nowhere how to reach them is only shown as missed once the message is out. What the scheduler says is kept 30 days: a device that was away longer takes the message as sent.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
 - **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes, alone or with all the others.
