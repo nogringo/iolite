@@ -115,7 +115,7 @@
     }
   },
   "loginIdentityRole": "Your identity signs what others read.",
-  "loginDataRole": "A separate key keeps your drafts and sent messages.",
+  "loginDataRole": "A separate key keeps your drafts and a copy of your messages.",
   "logIn": "Log in",
   "whatASignerIs": "A signer is the app that holds your Nostr key.",
 
@@ -124,7 +124,7 @@
   "yourIdentity": "Your identity",
   "yourIdentityRole": "Signs what others read, and opens the messages you receive.",
   "yourDataKey": "Your data key",
-  "yourDataKeyRole": "Keeps the copy of what you sent, your drafts and what you have read. It cannot speak for you.",
+  "yourDataKeyRole": "Keeps a copy of the messages you send and receive, your drafts and what you have read. It cannot speak for you.",
   "identitySignsKeyList": "Once you have chosen, your identity encrypts and signs the list that names this key. If it has no private relays yet, it names those iolite recommends the same way, and you can change them later.",
 
   "messages": "Messages",
@@ -590,7 +590,7 @@
   "identity": "Identity",
   "identityRole": "Signs the messages you send, opens the ones you receive, and publishes your relay and key lists.",
   "dataKeys": "Data keys",
-  "dataKeysRole": "Keep the copy of what you sent, your drafts and what you have read. Each active key holds a full copy.",
+  "dataKeysRole": "Keep a copy of the messages you send and receive, your drafts and what you have read. Each active key holds a full copy.",
   "addKeyToDeviceTitle": "Add this key to this device",
   "addKeyToDeviceBody": "Your list names {npub}. Point iolite at the signer that holds it.",
   "@addKeyToDeviceBody": {
@@ -656,7 +656,7 @@
   "dataRelayRefuses": "Refuses your data key",
   "dataRelaysRefuseHelp": "If this relay is for its members, give it the npub of your data key, then try again. Otherwise, replace it.",
   "chooseDataRelays": "Choose your data relays",
-  "chooseDataRelaysBody": "They store what you write for yourself, encrypted: the copy of what you sent, your drafts, what you have read.",
+  "chooseDataRelaysBody": "They store your data, encrypted: a copy of the messages you send and receive, your drafts, what you have read.",
   "chooseDataRelaysAdvice": "A relay of your own is best, or one that gives your data to nobody else. Prefer relays other than your message relays, which would see both your identity and your data key.",
   "recommendedRelays": "Recommended",
   "otherMessageRelays": "Other relays that protect your messages",
