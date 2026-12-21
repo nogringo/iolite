@@ -582,7 +582,11 @@ class BlockedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.l10n.blockedAccounts)),
+    appBar: ColumnAppBar(
+      title: Text(context.l10n.blockedAccounts),
+      maxWidth: 620,
+      gutter: 20,
+    ),
     body: ListenableBuilder(
       listenable: chat,
       builder: (context, _) {

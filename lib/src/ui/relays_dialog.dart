@@ -14,12 +14,16 @@ import 'relay_note.dart';
 ///
 /// A relay the list gains is put to [check] at once, and shows its note on its
 /// row. One whose note is not good is saved only once the user saw that.
+///
+/// With [replacing], the dialog opens without that relay, for the user to add
+/// another.
 Future<void> showRelaysDialog(
   BuildContext context, {
   required String title,
   required String helper,
   required List<String> initial,
   List<String> recommended = const [],
+  RelayUrl? replacing,
   required Future<RelayNote?> Function(RelayUrl relay) check,
   required Future<void> Function(List<RelayUrl> relays) onSave,
 }) => showDialog<void>(
@@ -29,6 +33,7 @@ Future<void> showRelaysDialog(
     helper: helper,
     initial: initial,
     recommended: recommended,
+    replacing: replacing,
     check: check,
     onSave: onSave,
   ),
@@ -39,6 +44,7 @@ class _RelaysDialog extends StatefulWidget {
   final String helper;
   final List<String> initial;
   final List<String> recommended;
+  final RelayUrl? replacing;
   final Future<RelayNote?> Function(RelayUrl relay) check;
   final Future<void> Function(List<RelayUrl> relays) onSave;
 
@@ -47,6 +53,7 @@ class _RelaysDialog extends StatefulWidget {
     required this.helper,
     required this.initial,
     required this.recommended,
+    required this.replacing,
     required this.check,
     required this.onSave,
   });
@@ -63,7 +70,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
       .nonNulls
       .toSet()
       .toList();
-  late final _relays = [..._initial];
+  late final _relays = [..._initial]..remove(widget.replacing);
   late final _recommended = widget.recommended
       .map(RelayUrl.tryParse)
       .nonNulls
@@ -243,6 +250,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
             TextField(
               controller: _typed,
               enabled: !_busy,
+              autofocus: widget.replacing != null,
               // not one line, which would glue the lines of a pasted list
               minLines: 1,
               maxLines: 4,

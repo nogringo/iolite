@@ -193,11 +193,18 @@ void main() {
     await tester.tap(find.text('See relays'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    final refusal = find.text(
-      'Does not give you your messages: restricted: members only',
-    );
+    final refusal = find.text('Does not give you your messages: members only');
     expect(refusal, findsOneWidget);
     await until(tester, () => tryAgain.evaluate().isNotEmpty);
+
+    // the relay is replaced from its row: the dialog opens without it
+    await tester.tap(find.widgetWithText(TextButton, 'Replace'));
+    await tester.pump();
+    expect(find.byTooltip('Remove ${safe.url}'), findsNothing);
+    expect(find.text('Keep at least one relay.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pump();
+    expect(chat.identityRelays, [safe.url]);
 
     safe.closeRequestsWith = null;
     _guard(safe);

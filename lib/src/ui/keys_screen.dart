@@ -32,6 +32,9 @@ class KeysScreen extends StatelessWidget {
 
   const KeysScreen({super.key, required this.session});
 
+  static const _maxWidth = 620.0;
+  static const _gutter = 20.0;
+
   Profiles get _profiles => session.services.profiles;
 
   Future<void> _addKey(
@@ -84,12 +87,27 @@ class KeysScreen extends StatelessWidget {
     ),
   );
 
-  Widget _dataRelays(BuildContext context) {
+  Widget _dataRelays(BuildContext context, List<DataKey> keys) {
     final l10n = context.l10n;
     final chat = session.chat;
     final notRead = session.relaysProblem?.detail;
     final relays = chat?.dataRelays ?? const <RelayUrl>[];
     final refusals = chat?.dataRelayRefusals ?? const {};
+    final active = [
+      for (final key in keys)
+        if (key.isActive) key,
+    ];
+    Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
+      context,
+      title: l10n.dataRelays,
+      helper: l10n.dataRelaysHelper,
+      initial: relays,
+      recommended: recommendedDataRelays,
+      replacing: replacing,
+      check: (relay) =>
+          noteIfSilent(session.services.relayManager, relay, l10n),
+      onSave: session.setDataRelays,
+    );
     return _RelaysSection(
       title: l10n.dataRelays,
       body: l10n.dataRelaysBody,
@@ -98,30 +116,25 @@ class KeysScreen extends StatelessWidget {
         for (final MapEntry(key: relay, value: reason) in refusals.entries)
           relay: (
             level: RelayNoteLevel.problem,
-            text: l10n.dataRelayRefuses(reason),
+            text: noteWithDetail(l10n, l10n.dataRelayRefuses, reason),
           ),
       },
-      onEdit: notRead != null
+      onEdit: notRead != null ? null : edit,
+      fixOf: notRead != null || chat == null
           ? null
-          : () => showRelaysDialog(
-              context,
-              title: l10n.dataRelays,
-              helper: l10n.dataRelaysHelper,
-              initial: relays,
-              recommended: recommendedDataRelays,
-              check: (relay) =>
-                  noteIfSilent(session.services.relayManager, relay, l10n),
-              onSave: session.setDataRelays,
+          : (relay) => _RelayFix(
+              relay: relay,
+              help: l10n.dataRelaysRefuseHelp,
+              npub: active.length == 1
+                  ? Npub(active.single.pubkey).encode()
+                  : null,
+              onRetry: chat.retryDataRelays,
+              onReplace: () => edit(replacing: relay),
             ),
       status: notRead != null
           ? _RelaysProblem(
               text: l10n.relayListNotRead(notRead),
               onRetry: session.refreshDataRelays,
-            )
-          : refusals.isNotEmpty
-          ? _RelaysProblem(
-              text: l10n.dataRelaysRefuseHelp,
-              onRetry: chat!.retryDataRelays,
             )
           : null,
     );
@@ -135,11 +148,19 @@ class KeysScreen extends StatelessWidget {
       final chat = session.chat;
       final signers = session.dataSigners!;
       final keys = session.list.keysOf(kDmScope).toList();
+      final identityNsec = nsecOf(session.account);
+      final secondary = TextStyle(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      );
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.keysAndRelays)),
+        appBar: ColumnAppBar(
+          title: Text(l10n.keysAndRelays),
+          maxWidth: _maxWidth,
+          gutter: _gutter,
+        ),
         body: CenteredScroll(
-          maxWidth: 620,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          maxWidth: _maxWidth,
+          padding: const EdgeInsets.fromLTRB(_gutter, 8, _gutter, 40),
           alignment: Alignment.topCenter,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -149,24 +170,41 @@ class KeysScreen extends StatelessWidget {
                 title: l10n.identity,
                 body: l10n.identityRole,
               ),
-              _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
-              if (nsecOf(session.account) case final nsec?) ...[
-                const SizedBox(height: 8),
-                Text(l10n.nsecSaferElsewhere),
-                Wrap(
-                  children: [
-                    TextButton.icon(
-                      icon: const Icon(Icons.key, size: 16),
-                      label: Text(l10n.backUpAccount),
-                      onPressed: () => showBackupDialog(context, session),
-                    ),
-                    _CopyTextButton(text: nsec, label: l10n.copyNsec),
-                  ],
+              _KeyCard(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  0,
+                  8,
+                  identityNsec == null ? 0 : 8,
                 ),
-              ],
+                children: [
+                  _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
+                  if (identityNsec != null) ...[
+                    _Actions([
+                      TextButton.icon(
+                        icon: const Icon(Icons.key, size: 16),
+                        label: Text(l10n.backUpAccount),
+                        onPressed: () => showBackupDialog(context, session),
+                      ),
+                    ]),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: Text(l10n.nsecSaferElsewhere, style: secondary),
+                    ),
+                    _Actions([
+                      _CopyTextButton(text: identityNsec, label: l10n.copyNsec),
+                    ]),
+                  ],
+                ],
+              ),
               if (chat != null) ...[
                 const SizedBox(height: 12),
-                _MessageRelays(chat: chat, checks: session.messageRelayChecks),
+                _MessageRelays(
+                  chat: chat,
+                  checks: session.messageRelayChecks,
+                  npub: Npub(session.pubkey).encode(),
+                ),
               ],
               if (session.inboxServers case final editor?)
                 _InboxServers(editor: editor),
@@ -188,7 +226,12 @@ class KeysScreen extends StatelessWidget {
                   npub: Npub(key.pubkey).encode(),
                   dataKey: key,
                   kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
-                  nsec: nsecOf(signers.signerOf(key.pubkey)),
+                  // the backup of the account holds it already
+                  onBackUp:
+                      identityNsec == null &&
+                          nsecOf(signers.signerOf(key.pubkey)) != null
+                      ? () => showBackupDialog(context, session)
+                      : null,
                   onReach: () => _addKey(
                     context,
                     title: l10n.addKeyToDeviceTitle,
@@ -207,9 +250,8 @@ class KeysScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+              _Actions([
+                TextButton.icon(
                   icon: const Icon(Icons.add, size: 18),
                   label: Text(l10n.addSecondKey),
                   onPressed: () => _addKey(
@@ -220,9 +262,9 @@ class KeysScreen extends StatelessWidget {
                         session.addDataKey(key.signer, bunker: key.bunker),
                   ),
                 ),
-              ),
+              ]),
               const SizedBox(height: 28),
-              _dataRelays(context),
+              _dataRelays(context, keys),
             ],
           ),
         ),
@@ -243,8 +285,110 @@ class _RelaysProblem extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       ErrorText(text),
-      TextButton(onPressed: onRetry, child: Text(context.l10n.tryAgain)),
+      _Actions([
+        TextButton(onPressed: onRetry, child: Text(context.l10n.tryAgain)),
+      ]),
     ],
+  );
+}
+
+/// What the user can do about a relay that does not do its job.
+class _RelayFix extends StatelessWidget {
+  final RelayUrl relay;
+  final String help;
+
+  /// What the relay should let in, if there is one.
+  final String? npub;
+  final VoidCallback onRetry;
+  final VoidCallback onReplace;
+
+  const _RelayFix({
+    required this.relay,
+    required this.help,
+    required this.npub,
+    required this.onRetry,
+    required this.onReplace,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(
+            start: RelayNoteText.textIndent,
+            top: 2,
+          ),
+          child: Text(
+            help,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        _Actions([
+          if (npub case final npub?)
+            _CopyTextButton(text: npub, label: l10n.copyNpub),
+          TextButton(onPressed: onRetry, child: Text(l10n.tryAgain)),
+          TextButton(
+            onPressed: onReplace,
+            child: Text(
+              l10n.replace,
+              semanticsLabel: '${l10n.replace}, $relay',
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+/// Buttons whose first label lines up with the text above them.
+class _Actions extends StatelessWidget {
+  final List<Widget> children;
+
+  const _Actions(this.children);
+
+  /// What a text button keeps before its label.
+  static const _padding = 12.0;
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+    offset: Offset(
+      Directionality.of(context) == TextDirection.rtl ? _padding : -_padding,
+      0,
+    ),
+    child: Wrap(children: children),
+  );
+}
+
+/// A key, what it is and what can be done with it.
+class _KeyCard extends StatelessWidget {
+  final EdgeInsets padding;
+  final List<Widget> children;
+
+  const _KeyCard({
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 8, 8),
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    ),
   );
 }
 
@@ -293,31 +437,47 @@ class _IdentityTileState extends State<_IdentityTile> {
   String get _npub => Npub(widget.pubkey).encode();
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: Avatar(profiles: widget.profiles, pubkey: widget.pubkey),
-    title: ProfileName(profiles: widget.profiles, pubkey: widget.pubkey),
-    subtitle: Text(shortNpub(widget.pubkey)),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          liveRegion: _copied,
-          child: IconButton(
-            tooltip: _copied ? context.l10n.copied : context.l10n.copyNpub,
-            icon: Icon(_copied ? Icons.check : Icons.copy),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: _npub));
-              if (mounted) setState(() => _copied = true);
-            },
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.profiles,
+    builder: (context, _) => FutureBuilder(
+      future: widget.profiles.of(widget.pubkey),
+      builder: (context, snapshot) {
+        final name = snapshot.data?.name;
+        final npub = shortNpub(widget.pubkey);
+        return ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Avatar(profiles: widget.profiles, pubkey: widget.pubkey),
+          title: Text(
+            name ?? npub,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        ),
-        IconButton(
-          tooltip: context.l10n.showQrCode,
-          icon: const Icon(Icons.qr_code),
-          onPressed: () => showNpubDialog(context, widget.pubkey),
-        ),
-      ],
+          subtitle: name == null ? null : Text(npub),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                liveRegion: _copied,
+                child: IconButton(
+                  tooltip: _copied
+                      ? context.l10n.copied
+                      : context.l10n.copyNpub,
+                  icon: Icon(_copied ? Icons.check : Icons.copy),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: _npub));
+                    if (mounted) setState(() => _copied = true);
+                  },
+                ),
+              ),
+              IconButton(
+                tooltip: context.l10n.showQrCode,
+                icon: const Icon(Icons.qr_code),
+                onPressed: () => showNpubDialog(context, widget.pubkey),
+              ),
+            ],
+          ),
+        );
+      },
     ),
   );
 }
@@ -326,7 +486,9 @@ class _DataKeyTile extends StatelessWidget {
   final String npub;
   final DataKey dataKey;
   final String? kind;
-  final String? nsec;
+
+  /// Null when there is nothing for the user to back up here.
+  final VoidCallback? onBackUp;
   final VoidCallback onReach;
   final VoidCallback onRotate;
 
@@ -334,7 +496,7 @@ class _DataKeyTile extends StatelessWidget {
     required this.npub,
     required this.dataKey,
     required this.kind,
-    required this.nsec,
+    required this.onBackUp,
     required this.onReach,
     required this.onRotate,
   });
@@ -357,44 +519,42 @@ class _DataKeyTile extends StatelessWidget {
       DataKey(isRetiring: true) => l10n.keyRetiring,
       DataKey(:final status) => status ?? '',
     };
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            shortNpub(dataKey.pubkey),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '$status. ${_where(l10n)}.',
-            style: TextStyle(
-              color: reachable ? scheme.onSurfaceVariant : scheme.error,
+    return _KeyCard(
+      children: [
+        Row(
+          children: [
+            const KeyMark(KeyAxis.data),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                shortNpub(dataKey.pubkey),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
             ),
+            if (reachable && dataKey.isActive)
+              TextButton(onPressed: onRotate, child: Text(l10n.replace)),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '$status. ${_where(l10n)}.',
+          style: TextStyle(
+            color: reachable ? scheme.onSurfaceVariant : scheme.error,
           ),
-          const SizedBox(height: 4),
-          Wrap(
-            children: [
-              if (!reachable)
-                TextButton(
-                  onPressed: onReach,
-                  child: Text(l10n.addToThisDevice),
-                ),
-              _CopyTextButton(text: npub, label: l10n.copyNpub),
-              if (nsec case final nsec?)
-                _CopyTextButton(text: nsec, label: l10n.copyNsecBackup),
-              if (reachable && dataKey.isActive)
-                TextButton(onPressed: onRotate, child: Text(l10n.replace)),
-            ],
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 4),
+        _Actions([
+          if (!reachable)
+            TextButton(onPressed: onReach, child: Text(l10n.addToThisDevice)),
+          _CopyTextButton(text: npub, label: l10n.copyNpub),
+          if (onBackUp case final onBackUp?)
+            TextButton.icon(
+              icon: const Icon(Icons.key, size: 16),
+              label: Text(l10n.backUpDataKey),
+              onPressed: onBackUp,
+            ),
+        ]),
+      ],
     );
   }
 }
@@ -438,6 +598,9 @@ class _RelaysSection extends StatelessWidget {
   /// Null while the list can't be edited.
   final VoidCallback? onEdit;
 
+  /// What the user can do about a relay whose note is a problem.
+  final Widget Function(RelayUrl relay)? fixOf;
+
   /// Shown under the relays, such as why they were not read.
   final Widget? status;
 
@@ -447,6 +610,7 @@ class _RelaysSection extends StatelessWidget {
     required this.relays,
     required this.onEdit,
     this.notes = const {},
+    this.fixOf,
     this.status,
   });
 
@@ -483,7 +647,10 @@ class _RelaysSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(relay),
-                if (notes[relay] case final note?) RelayNoteText(note),
+                if (notes[relay] case final note?) ...[
+                  RelayNoteText(note),
+                  if (note.level == RelayNoteLevel.problem) ?fixOf?.call(relay),
+                ],
               ],
             ),
           ),
@@ -499,7 +666,14 @@ class _MessageRelays extends StatefulWidget {
   final ChatService chat;
   final MessageRelayChecks checks;
 
-  const _MessageRelays({required this.chat, required this.checks});
+  /// Of the identity, which a relay for its members should let in.
+  final String npub;
+
+  const _MessageRelays({
+    required this.chat,
+    required this.checks,
+    required this.npub,
+  });
 
   @override
   State<_MessageRelays> createState() => _MessageRelaysState();
@@ -549,7 +723,7 @@ class _MessageRelaysState extends State<_MessageRelays> {
     if (_chat.messageRelayRefusals[relay] case final reason?) {
       return (
         level: RelayNoteLevel.problem,
-        text: l10n.messageRelayRefuses(reason),
+        text: noteWithDetail(l10n, l10n.messageRelayRefuses, reason),
       );
     }
     return switch (_found[relay]) {
@@ -569,25 +743,32 @@ class _MessageRelaysState extends State<_MessageRelays> {
     final l10n = context.l10n;
     final relays = _chat.identityRelays;
     final notes = {for (final relay in relays) relay: ?_noteOf(relay, l10n)};
+    Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
+      context,
+      title: l10n.messageRelays,
+      helper: l10n.messageRelaysHelper,
+      initial: relays,
+      recommended: const [if (inboxRelay != '') inboxRelay],
+      replacing: replacing,
+      check: (relay) async =>
+          messageRelayNote(l10n, await widget.checks.check(relay)),
+      onSave: _chat.publishDmRelays,
+    );
     return _RelaysSection(
       title: l10n.messageRelays,
       body: l10n.messageRelaysBody,
       relays: relays,
       notes: notes,
-      onEdit: () => showRelaysDialog(
-        context,
-        title: l10n.messageRelays,
-        helper: l10n.messageRelaysHelper,
-        initial: relays,
-        recommended: const [if (inboxRelay != '') inboxRelay],
-        check: (relay) async =>
-            messageRelayNote(l10n, await widget.checks.check(relay)),
-        onSave: _chat.publishDmRelays,
+      onEdit: edit,
+      fixOf: (relay) => _RelayFix(
+        relay: relay,
+        help: l10n.messageRelaysHelp,
+        npub: widget.npub,
+        onRetry: _retry,
+        onReplace: () => edit(replacing: relay),
       ),
       status: relays.any((relay) => _found[relay] == null)
           ? LinearProgressIndicator(semanticsLabel: l10n.checkingRelays)
-          : notes.values.any((note) => note.level == RelayNoteLevel.problem)
-          ? _RelaysProblem(text: l10n.messageRelaysHelp, onRetry: _retry)
           : null,
     );
   }
@@ -782,16 +963,15 @@ class _InboxServersState extends State<_InboxServers> {
               ],
             ),
           if (canOffer && notRead == null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+            _Actions([
+              TextButton.icon(
                 icon: const Icon(Icons.add, size: 18),
                 label: Text(l10n.receiveFilesOn(offered.host)),
                 onPressed: canEdit
                     ? () => _save([...servers, offered.origin])
                     : null,
               ),
-            ),
+            ]),
           if (_failure case final failure?) ErrorText(failure),
         ],
       ),

@@ -174,9 +174,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(KeysScreen), findsOneWidget);
-    final refusal = find.text(
-      'Refuses your data key: restricted: not a member',
-    );
+    final refusal = find.text('Refuses your data key: not a member');
     expect(refusal, findsOneWidget);
 
     other.rejectEventsWith = null;

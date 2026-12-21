@@ -333,6 +333,8 @@ void main() {
       await open(tester, account);
       expect(saferElsewhere, findsOneWidget);
       expect(backUp, findsOneWidget);
+      // without a name, the npub is the title and nothing more
+      expect(find.text(shortNpub(account.publicKey)), findsOneWidget);
 
       await tester.tap(copyNsec);
       await tester.pump();

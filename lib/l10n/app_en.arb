@@ -626,31 +626,21 @@
   "checkingRelays": "Checking the relays",
   "relayProtectsMessages": "Protects your messages",
   "relayExposesMessages": "Lets anyone see that you receive messages, and when, but not what they say",
-  "relayMembersOnly": "Gives messages to its members only: {detail}",
-  "@relayMembersOnly": {
-    "description": "Under a message relay. The detail is what the relay said, often in English",
-    "placeholders": {
-      "detail": {"type": "String"}
-    }
-  },
+  "relayMembersOnly": "Gives messages to its members only",
   "relayWithholdsMessages": "Takes messages but does not give them back",
   "relayRefusesAnonymous": "Refuses messages when their sender does not authenticate",
-  "relayRefusesMessages": "Refuses the messages sent to you: {detail}",
-  "@relayRefusesMessages": {
-    "description": "Under a message relay. The detail is what the relay said, often in English",
-    "placeholders": {
-      "detail": {"type": "String"}
-    }
-  },
+  "relayRefusesMessages": "Refuses the messages sent to you",
   "relayNotChecked": "Could not be checked",
-  "messageRelayRefuses": "Does not give you your messages: {detail}",
-  "@messageRelayRefuses": {
-    "description": "Under a message relay. The detail is what the relay said, often in English",
+  "relayNoteDetail": "{note}: {detail}",
+  "@relayNoteDetail": {
+    "description": "A note under a relay, then what the relay said, often in English",
     "placeholders": {
+      "note": {"type": "String"},
       "detail": {"type": "String"}
     }
   },
-  "messageRelaysHelp": "Some messages may not reach you. If a relay is for its members, give it your npub and try again. Otherwise, replace it.",
+  "messageRelayRefuses": "Does not give you your messages",
+  "messageRelaysHelp": "If this relay is for its members, give it your npub, then try again. Otherwise, replace it.",
   "profileRelays": "Profile relays",
   "profileRelaysBody": "Where your profile lives, and where other apps look for your message relays.",
   "relayListNotRead": "Your relay list could not be read, so iolite will not rewrite it: {detail}",
@@ -661,15 +651,9 @@
     }
   },
   "dataRelays": "Data relays",
-  "dataRelaysBody": "Where your data keys store their encrypted data. These are the private relays of your identity (NIP-37): other apps use them too.",
-  "dataRelayRefuses": "Refuses your data key: {detail}",
-  "@dataRelayRefuses": {
-    "description": "Under a data relay. The detail is what the relay said, often in English",
-    "placeholders": {
-      "detail": {"type": "String"}
-    }
-  },
-  "dataRelaysRefuseHelp": "Allow the npub of your data key on this relay and try again, or take the relay off the list.",
+  "dataRelaysBody": "Where your data keys store their encrypted data. These are the private relays of your identity: other apps use them too.",
+  "dataRelayRefuses": "Refuses your data key",
+  "dataRelaysRefuseHelp": "If this relay is for its members, give it the npub of your data key, then try again. Otherwise, replace it.",
   "chooseDataRelays": "Choose your data relays",
   "chooseDataRelaysBody": "They store what you write for yourself, encrypted: the copy of what you sent, your drafts, what you have read.",
   "chooseDataRelaysAdvice": "A relay of your own is best, or one that gives your data to nobody else. Prefer relays other than your message relays, which would see both your identity and your data key.",
@@ -698,7 +682,6 @@
   "keyInBunker": "In a bunker",
   "keyNotReachable": "Not reachable on this device",
   "addToThisDevice": "Add to this device",
-  "copyNsecBackup": "Copy nsec to back it up",
   "nsecSaferElsewhere": "For more safety, you can move your nsec into a signer app or a bunker, then log in through that.",
   "replace": "Replace",
   "keepOneRelay": "Keep at least one relay.",

@@ -139,7 +139,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.editProfile)),
+      appBar: ColumnAppBar(
+        title: Text(l10n.editProfile),
+        maxWidth: 440,
+        gutter: 24,
+      ),
       body: SafeArea(
         child: _loading
             ? Center(

@@ -18,6 +18,18 @@ Future<RelayNote?> noteIfSilent(
     ? null
     : (level: RelayNoteLevel.problem, text: l10n.relayNotAnswering);
 
+/// The machine-readable prefixes of NIP-01 and NIP-42.
+final _prefix = RegExp(
+  r'^(duplicate|pow|blocked|rate-limited|invalid|restricted|mute|error|'
+  r'auth-required)(:|$)',
+);
+
+/// [note], then what a relay said in [detail] past its prefix, if anything.
+String noteWithDetail(AppLocalizations l10n, String note, String detail) {
+  final said = detail.trim().replaceFirst(_prefix, '').trim();
+  return said.isEmpty ? note : l10n.relayNoteDetail(note, said);
+}
+
 RelayNote messageRelayNote(AppLocalizations l10n, MessageRelayCheck check) {
   final detail = check.detail;
   return switch (check.verdict) {
@@ -35,7 +47,7 @@ RelayNote messageRelayNote(AppLocalizations l10n, MessageRelayCheck check) {
     ),
     MessageRelayVerdict.membersOnly => (
       level: RelayNoteLevel.problem,
-      text: l10n.relayMembersOnly(detail),
+      text: noteWithDetail(l10n, l10n.relayMembersOnly, detail),
     ),
     MessageRelayVerdict.withholds => (
       level: RelayNoteLevel.problem,
@@ -47,7 +59,7 @@ RelayNote messageRelayNote(AppLocalizations l10n, MessageRelayCheck check) {
     ),
     MessageRelayVerdict.refuses => (
       level: RelayNoteLevel.problem,
-      text: l10n.relayRefusesMessages(detail),
+      text: noteWithDetail(l10n, l10n.relayRefusesMessages, detail),
     ),
     MessageRelayVerdict.silent => (
       level: RelayNoteLevel.problem,
@@ -61,6 +73,10 @@ class RelayNoteText extends StatelessWidget {
   final RelayNote note;
 
   const RelayNoteText(this.note, {super.key});
+
+  /// Where the text of a note starts, past its icon.
+  static const textIndent = 18.0;
+  static const _iconSize = 14.0;
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +93,11 @@ class RelayNoteText extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsetsDirectional.only(top: 1, end: 4),
-            child: Icon(icon, size: 14, color: color),
+            padding: const EdgeInsetsDirectional.only(
+              top: 1,
+              end: textIndent - _iconSize,
+            ),
+            child: Icon(icon, size: _iconSize, color: color),
           ),
           Expanded(
             child: Text(
