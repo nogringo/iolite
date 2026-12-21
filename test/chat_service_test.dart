@@ -674,7 +674,7 @@ void main() {
     test('what disappears leaves the copy this device keeps', () async {
       final store = newStore();
       final (a, conversation) = await withData(store: store);
-      a.chat.setDisappearAfter(conversation.id, 1);
+      a.chat.setDisappearAfter(conversation.id, 2);
       await a.chat.send({bob.publicKey}, 'for a second');
       final copies = await a.chat.store.copies();
       final copy =
@@ -3200,7 +3200,7 @@ void main() {
       await a.chat.send({bob.publicKey}, 'hello');
       await _until(() => contentsOf(b).isNotEmpty);
       final conversation = b.chat.conversations.single;
-      b.chat.setDisappearAfter(conversation.id, 1);
+      b.chat.setDisappearAfter(conversation.id, 2);
       await b.chat.send({alice.publicKey}, 'for a second');
       await _until(() => contentsOf(b).length == 1);
       expect(contentsOf(b), ['hello']);
