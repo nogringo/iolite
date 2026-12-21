@@ -25,6 +25,9 @@ class _Services implements Services {
   final Profiles profiles = Profiles(NoProfile());
 
   @override
+  final FakeRelayInfo relayInfo = FakeRelayInfo();
+
+  @override
   final RelayManager relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
   );

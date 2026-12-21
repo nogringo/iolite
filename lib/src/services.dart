@@ -4,6 +4,7 @@ import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip05/dostr_nip05.dart';
+import 'package:dostr_nip11/dostr_nip11.dart';
 import 'package:dostr_nip46/dostr_nip46.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
@@ -16,6 +17,7 @@ import 'package:flutter/widgets.dart'
         WidgetsBinding,
         basicLocaleListResolution;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
 import '../l10n/app_localizations.dart';
 import 'chat/chat_service.dart';
@@ -67,6 +69,9 @@ class Services {
   final Blossom blossom;
   final Profiles profiles;
   final Nip05Resolver nip05;
+
+  /// What the relays say of themselves.
+  final RelayInfoRepository relayInfo;
   final Bunkers bunkers;
   final FlutterSecureStorage secureStorage;
   final PublishQueue queue;
@@ -111,6 +116,7 @@ class Services {
     required this.blossom,
     required this.profiles,
     required this.nip05,
+    required this.relayInfo,
     required this.bunkers,
     required this.secureStorage,
     required this.queue,
@@ -204,6 +210,10 @@ class Services {
       ),
       profiles: Profiles(MetadataFetcher(reqs: reqs, nip65Fetcher: nip65)),
       nip05: Nip05Resolver(),
+      relayInfo: CachedRelayInfoRepository(
+        HttpRelayInfoRepository(http.Client()),
+        maxAge: const Duration(hours: 1),
+      ),
       bunkers: Bunkers(
         relayReqs: reqs,
         relayPublishes: publishes,

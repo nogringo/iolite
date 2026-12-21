@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. iolite shows none of it until it is built with the addresses of a server: see its [README](../README.md#run). The server of iolite runs at `inbox.iolite.uid.ovh`, and no build names it yet: see the [open points](#open-points).
+Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. A new identity receives its messages on its relay, and iolite shows nothing of the other services until it is built with their addresses: see its [README](../README.md#run) and the [open points](#open-points).
 
 ## Principles
 
@@ -309,7 +309,7 @@ The default scheduler becomes the one of this server: its address and its key, w
 
 ### For the history
 
-A new device used to read the messages others sent from the message relays. With four weeks of retention, it would miss the older ones. So iolite copies each message, reaction and deletion it opens under the data keys, as [data-keys.md](data-keys.md#copy-of-a-received-message) describes. It costs the identity nothing: the copy is signed by the data key, and the inbox empties by itself. A new identity then has this relay alone in its kind 10050: `wss://nostr.oxtr.dev`, which showed to anyone who receives messages and when, is no longer needed. An existing identity keeps the relays it has.
+A new device used to read the messages others sent from the message relays. With four weeks of retention, it would miss the older ones. So iolite copies each message, reaction and deletion it opens under the data keys, as [data-keys.md](data-keys.md#copy-of-a-received-message) describes. It costs the identity nothing: the copy is signed by the data key, and the inbox empties by itself. A new identity then needs no relay that keeps messages for long in its kind 10050. It names this one and `wss://relay.nostrcheck.me`, which also shows each message to its recipient alone, for the days when this one is down. An existing identity keeps the relays it has.
 
 What a device opened before it made copies is copied only when a data key is replaced.
 
@@ -408,7 +408,7 @@ Each step is useful without the next.
 
 ## Open points
 
-1. **The domain.** `inbox.iolite.uid.ovh`, one name for everything, which leaves `iolite.uid.ovh` free for the web app. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them. Until a public build names it, only test identities do, and a domain of iolite's own can still take its place.
+1. **The domain.** `inbox.iolite.uid.ovh`, one name for everything, which leaves `iolite.uid.ovh` free for the web app. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them. Since 2026-12-21, each new identity names it in its kind 10050. A domain of iolite's own can still take its place at little cost until a public build.
 2. **The limits.** The figures of this document are first guesses, to set again with real use.
 3. **The size of the scheduler.** One address can schedule 100 MB a day, up to a year ahead, and nothing limits all of them together. The store of scheduler-dvm needs a limit in bytes, as the relay and the files have.
 4. **Scheduled files.** With the scheduler and the files in one place, a file could be kept until four weeks after its message goes out. The server would have to learn which file goes with which request.

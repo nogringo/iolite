@@ -2,15 +2,19 @@ import 'package:dostr_core/dostr_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'relay_note.dart';
+import 'relay_tile.dart';
 
 /// Has the user add relays to [initial] and remove some, and closes once
 /// [onSave] took the new list. What it throws is shown, and the dialog stays
 /// open.
 ///
-/// The relays of [recommended] that the list lacks are offered under it.
+/// The relays of [offered] that the list lacks are shown under it, each group
+/// under its title. Those of [folded] too, once the user asks for them: before
+/// that, none of these relays hears from this device.
 ///
 /// A relay the list gains is put to [check] at once, and shows its note on its
 /// row. One whose note is not good is saved only once the user saw that.
@@ -19,20 +23,24 @@ import 'relay_note.dart';
 /// another.
 Future<void> showRelaysDialog(
   BuildContext context, {
+  required Services services,
   required String title,
   required String helper,
   required List<String> initial,
-  List<String> recommended = const [],
+  Map<String, List<String>> offered = const {},
+  Map<String, List<String>> folded = const {},
   RelayUrl? replacing,
   required Future<RelayNote?> Function(RelayUrl relay) check,
   required Future<void> Function(List<RelayUrl> relays) onSave,
 }) => showDialog<void>(
   context: context,
   builder: (_) => _RelaysDialog(
+    services: services,
     title: title,
     helper: helper,
     initial: initial,
-    recommended: recommended,
+    offered: offered,
+    folded: folded,
     replacing: replacing,
     check: check,
     onSave: onSave,
@@ -40,19 +48,23 @@ Future<void> showRelaysDialog(
 );
 
 class _RelaysDialog extends StatefulWidget {
+  final Services services;
   final String title;
   final String helper;
   final List<String> initial;
-  final List<String> recommended;
+  final Map<String, List<String>> offered;
+  final Map<String, List<String>> folded;
   final RelayUrl? replacing;
   final Future<RelayNote?> Function(RelayUrl relay) check;
   final Future<void> Function(List<RelayUrl> relays) onSave;
 
   const _RelaysDialog({
+    required this.services,
     required this.title,
     required this.helper,
     required this.initial,
-    required this.recommended,
+    required this.offered,
+    required this.folded,
     required this.replacing,
     required this.check,
     required this.onSave,
@@ -71,10 +83,8 @@ class _RelaysDialogState extends State<_RelaysDialog> {
       .toSet()
       .toList();
   late final _relays = [..._initial]..remove(widget.replacing);
-  late final _recommended = widget.recommended
-      .map(RelayUrl.tryParse)
-      .nonNulls
-      .toList();
+  late final _offered = _parsed(widget.offered);
+  late final _folded = _parsed(widget.folded);
   final _typed = TextEditingController();
 
   /// What was typed that is not a relay address. It stays in the field.
@@ -83,6 +93,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
   /// The relays being checked.
   final _checking = <RelayUrl, Future<void>>{};
   final _notes = <RelayUrl, RelayNote>{};
+  final _rows = <RelayUrl, GlobalKey>{};
   var _busy = false;
   String? _failure;
 
@@ -91,6 +102,33 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     _typed.dispose();
     super.dispose();
   }
+
+  static Map<String, List<RelayUrl>> _parsed(
+    Map<String, List<String>> groups,
+  ) => groups.map(
+    (title, relays) =>
+        MapEntry(title, relays.map(RelayUrl.tryParse).nonNulls.toList()),
+  );
+
+  /// What the list still lacks of [groups].
+  Map<String, List<RelayUrl>> _leftOf(Map<String, List<RelayUrl>> groups) => {
+    for (final MapEntry(key: title, value: relays) in groups.entries)
+      if (relays.where((relay) => !_relays.contains(relay)).toList()
+          case final left when left.isNotEmpty)
+        title: left,
+  };
+
+  /// Scrolls up to [relay], whose note the user should see.
+  void _reveal(RelayUrl relay) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final row = _rows[relay]?.currentContext;
+        if (row == null) return;
+        Scrollable.ensureVisible(
+          row,
+          duration: const Duration(milliseconds: 200),
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        );
+      });
 
   /// The relays the user may not want after all.
   Set<RelayUrl> get _doubtful => {
@@ -161,8 +199,10 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     try {
       await Future.wait(_checking.values);
       if (!mounted) return;
-      if (!seen.containsAll(_doubtful)) {
+      final unseen = _doubtful.difference(seen);
+      if (unseen.isNotEmpty) {
         setState(() => _busy = false);
+        _reveal(unseen.first);
         return;
       }
       await widget.onSave(_relays);
@@ -176,13 +216,31 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     }
   }
 
+  Widget _offer(RelayUrl relay) => RelayTile(
+    services: widget.services,
+    relay: relay,
+    actions: [
+      IconButton(
+        tooltip: context.l10n.addThisRelay(relay),
+        icon: const Icon(Icons.add),
+        onPressed: _busy
+            ? null
+            : () {
+                setState(() => _add(relay));
+                _reveal(relay);
+              },
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final typed = _typed.text.trim().isNotEmpty;
     final changed = typed || !listEquals(_relays, _initial);
-    final offered = _recommended.where((relay) => !_relays.contains(relay));
+    final offered = _leftOf(_offered);
+    final folded = _leftOf(_folded);
     return AlertDialog(
       title: Text(widget.title),
       scrollable: true,
@@ -203,17 +261,11 @@ class _RelaysDialogState extends State<_RelaysDialog> {
                 ),
               ),
             for (final relay in _relays)
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(relay),
-                        if (_notes[relay] case final note?) RelayNoteText(note),
-                      ],
-                    ),
-                  ),
+              RelayTile(
+                key: _rows[relay] ??= GlobalKey(),
+                services: widget.services,
+                relay: relay,
+                actions: [
                   if (_checking.containsKey(relay))
                     SizedBox.square(
                       dimension: 16,
@@ -228,29 +280,17 @@ class _RelaysDialogState extends State<_RelaysDialog> {
                     onPressed: _busy ? null : () => _remove(relay),
                   ),
                 ],
+                children: [
+                  if (_notes[relay] case final note?) RelayNoteText(note),
+                ],
               ),
-            if (offered.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(l10n.recommendedRelays, style: theme.textTheme.labelLarge),
-              for (final relay in offered)
-                Row(
-                  children: [
-                    Expanded(child: Text(relay)),
-                    IconButton(
-                      tooltip: l10n.addThisRelay(relay),
-                      icon: const Icon(Icons.add),
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => _add(relay)),
-                    ),
-                  ],
-                ),
-            ],
             const SizedBox(height: 12),
             TextField(
               controller: _typed,
               enabled: !_busy,
-              autofocus: widget.replacing != null,
+              // the keyboard would hide the relays offered
+              autofocus:
+                  widget.replacing != null && offered.isEmpty && folded.isEmpty,
               // not one line, which would glue the lines of a pasted list
               minLines: 1,
               maxLines: 4,
@@ -287,6 +327,29 @@ class _RelaysDialogState extends State<_RelaysDialog> {
               const SizedBox(height: 12),
               LinearProgressIndicator(semanticsLabel: l10n.working),
             ],
+            for (final MapEntry(key: title, value: relays)
+                in offered.entries) ...[
+              const SizedBox(height: 12),
+              Text(title, style: theme.textTheme.labelLarge),
+              for (final relay in relays) _offer(relay),
+            ],
+            for (final MapEntry(key: title, value: relays) in folded.entries)
+              ExpansionTile(
+                key: PageStorageKey(title),
+                title: Text(title, style: theme.textTheme.labelLarge),
+                tilePadding: const EdgeInsetsDirectional.only(end: 8),
+                shape: const Border(),
+                collapsedShape: const Border(),
+                children: [
+                  _OnceAnswered(
+                    services: widget.services,
+                    relays: relays,
+                    child: Column(
+                      children: [for (final relay in relays) _offer(relay)],
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
@@ -304,4 +367,41 @@ class _RelaysDialogState extends State<_RelaysDialog> {
       ],
     );
   }
+}
+
+/// Shows [child] once [relays] said what they are, or had the time to: its
+/// rows would otherwise move under the finger as the answers come.
+class _OnceAnswered extends StatefulWidget {
+  final Services services;
+  final List<RelayUrl> relays;
+  final Widget child;
+
+  const _OnceAnswered({
+    required this.services,
+    required this.relays,
+    required this.child,
+  });
+
+  @override
+  State<_OnceAnswered> createState() => _OnceAnsweredState();
+}
+
+class _OnceAnsweredState extends State<_OnceAnswered> {
+  static const _patience = Duration(seconds: 2);
+
+  late final Future<void> _answers = Future.wait([
+    for (final relay in widget.relays)
+      widget.services.relayInfo
+          .getRelayInfo(relay)
+          .then<void>((_) {}, onError: (_) {}),
+  ]).timeout(_patience, onTimeout: () => const []);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _answers,
+    builder: (context, snapshot) =>
+        snapshot.connectionState == ConnectionState.done
+        ? widget.child
+        : LinearProgressIndicator(semanticsLabel: context.l10n.loading),
+  );
 }

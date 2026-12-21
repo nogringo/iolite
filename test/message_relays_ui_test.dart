@@ -7,6 +7,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/config.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
@@ -22,6 +23,9 @@ import 'local_only.dart';
 class _Services implements Services {
   @override
   final Profiles profiles = Profiles(NoProfile());
+
+  @override
+  final FakeRelayInfo relayInfo = FakeRelayInfo();
 
   @override
   final RelayManager relayManager = RelayManager(
@@ -202,6 +206,20 @@ void main() {
     await tester.pump();
     expect(find.byTooltip('Remove ${safe.url}'), findsNothing);
     expect(find.text('Keep at least one relay.'), findsOneWidget);
+    // whoever knows no other relay is offered some, and more once they ask:
+    // the others hear nothing from this device before
+    final asked = (session.services.relayInfo as FakeRelayInfo).asked;
+    for (final relay in defaultMessageRelays) {
+      expect(find.byTooltip('Add $relay'), findsOneWidget);
+    }
+    expect(asked.toSet().intersection(otherMessageRelays.toSet()), isEmpty);
+    await tester.tap(find.text('Other relays that protect your messages'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    for (final relay in otherMessageRelays) {
+      expect(find.byTooltip('Add $relay'), findsOneWidget);
+    }
+    expect(asked, containsAll(otherMessageRelays));
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pump();
     expect(chat.identityRelays, [safe.url]);
@@ -213,6 +231,62 @@ void main() {
     expect(refusal, findsNothing);
     expect(chat.messageRelayRefusals, isEmpty);
     expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a relay that holds the data of the user is not offered', (
+    tester,
+  ) async {
+    await show(tester, () => KeysScreen(session: session), on: [safe]);
+    await until(tester, () => protects.evaluate().isNotEmpty);
+    final [holder, other, ...] = otherMessageRelays;
+    final before = chat.dataRelays;
+    chat.outbox.relays = [...before, RelayUrl.parse(holder)];
+
+    await tester.tap(find.widgetWithText(TextButton, 'Edit').first);
+    await tester.pump();
+    await tester.tap(find.text('Other relays that protect your messages'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byTooltip('Add $other'), findsOneWidget);
+    expect(find.byTooltip('Add $holder'), findsNothing);
+
+    chat.outbox.relays = before;
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pump(const Duration(seconds: 1));
+    await close(tester);
+  });
+
+  testWidgets('a relay added from the end of the dialog is scrolled to', (
+    tester,
+  ) async {
+    await show(tester, () => KeysScreen(session: session), on: [safe]);
+    await until(tester, () => protects.evaluate().isNotEmpty);
+    tester.view.physicalSize = const Size(400, 600);
+    await tester.pump();
+
+    await tester.tap(find.widgetWithText(TextButton, 'Edit').first);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final others = find.text('Other relays that protect your messages');
+    await tester.ensureVisible(others);
+    await tester.pump();
+    await tester.tap(others);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final last = otherMessageRelays.last;
+    await tester.ensureVisible(find.byTooltip('Add $last'));
+    await tester.pump();
+    final remove = find.byTooltip('Remove $last');
+    await tester.tap(find.byTooltip('Add $last'));
+    await tester.pump();
+    expect(remove.hitTestable(), findsNothing);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(remove.hitTestable(), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pump(const Duration(seconds: 1));
     await close(tester);
   });
 

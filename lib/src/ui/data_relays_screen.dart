@@ -8,6 +8,7 @@ import 'form_widgets.dart';
 import 'identity_menu.dart';
 import 'l10n.dart';
 import 'relay_note.dart';
+import 'relay_tile.dart';
 import 'relays_dialog.dart';
 import 'theme.dart';
 
@@ -49,10 +50,11 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
     final l10n = context.l10n;
     showRelaysDialog(
       context,
+      services: _session.services,
       title: l10n.dataRelays,
       helper: l10n.chooseDataRelaysAdvice,
       initial: const [],
-      recommended: recommendedDataRelays,
+      offered: {l10n.recommendedRelays: recommendedDataRelays},
       check: (relay) =>
           noteIfSilent(_session.services.relayManager, relay, l10n),
       onSave: _session.setDataRelays,
@@ -92,10 +94,7 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
               Text(l10n.recommendedDataRelaysBody),
               const SizedBox(height: 12),
               for (final relay in recommendedDataRelays)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(relay, style: theme.textTheme.titleSmall),
-                ),
+                RelayTile(services: _session.services, relay: relay),
               const SizedBox(height: 20),
               Wrap(
                 spacing: 8,

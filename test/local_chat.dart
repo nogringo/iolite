@@ -3,6 +3,7 @@ import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip11/dostr_nip11.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -28,6 +29,20 @@ class NoProfile implements MetadataFetcher {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Gives the documents of [infos], and keeps what it was asked.
+class FakeRelayInfo implements RelayInfoRepository {
+  final Map<String, RelayInfo> infos;
+  final asked = <String>[];
+
+  FakeRelayInfo([this.infos = const {}]);
+
+  @override
+  Future<RelayInfo?> getRelayInfo(String url) async {
+    asked.add(url);
+    return infos[url];
+  }
 }
 
 /// Finds nothing to say against a relay that answers.

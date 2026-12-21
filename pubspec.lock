@@ -361,6 +361,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.1"
+  dostr_nip11:
+    dependency: "direct main"
+    description:
+      name: dostr_nip11
+      sha256: bc2f031ce97e81e14cbe9965a240a3ae6a883339a06626c7f6d25b503b63862d
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   dostr_nip19:
     dependency: "direct main"
     description:

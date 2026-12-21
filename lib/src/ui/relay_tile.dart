@@ -1,0 +1,162 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../services.dart';
+import 'l10n.dart';
+import 'profile_widgets.dart';
+
+/// A relay, the way it presents itself (NIP-11). Nothing of that is verified,
+/// and many share a name: the address always shows.
+class RelayTile extends StatelessWidget {
+  final Services services;
+  final String relay;
+
+  /// Whether to show what the relay says it is for, and who runs it.
+  final bool detailed;
+
+  /// Shown under what the relay says.
+  final List<Widget> children;
+
+  /// Shown at the end of the row.
+  final List<Widget> actions;
+
+  const RelayTile({
+    super.key,
+    required this.services,
+    required this.relay,
+    this.detailed = true,
+    this.children = const [],
+    this.actions = const [],
+  });
+
+  static final _pubkey = RegExp(r'^[0-9a-f]{64}$');
+
+  /// [text] on one line, null when it says nothing.
+  static String? _line(String? text) {
+    final line = text?.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return line == '' ? null : line;
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    // or the relay that takes the place of another would show its name
+    key: ValueKey(relay),
+    future: services.relayInfo.getRelayInfo(relay),
+    builder: (context, snapshot) {
+      final theme = Theme.of(context);
+      final secondary = theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      );
+      final info = snapshot.data;
+      final said = _line(info?.name);
+      final name = said == Uri.tryParse(relay)?.host ? null : said;
+      final description = _line(info?.description);
+      final operator = info?.pubkey;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _RelayIcon(info?.icon),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (name != null)
+                    Text(
+                      name,
+                      style: theme.textTheme.titleSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  Text(
+                    relay,
+                    style: name == null
+                        ? theme.textTheme.titleSmall
+                        : secondary,
+                  ),
+                  if (detailed && description != null && description != said)
+                    Text(
+                      description,
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (detailed &&
+                      operator != null &&
+                      _pubkey.hasMatch(operator))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Avatar(
+                            profiles: services.profiles,
+                            pubkey: operator,
+                            radius: 8,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: ProfileName(
+                              profiles: services.profiles,
+                              pubkey: operator,
+                              style: secondary,
+                              sentence: context.l10n.relayRunBy,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ...children,
+                ],
+              ),
+            ),
+            ...actions,
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Square, where the picture of a person is round.
+class _RelayIcon extends StatelessWidget {
+  final String? url;
+
+  const _RelayIcon(this.url);
+
+  static const _side = 36.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final none = Icon(
+      Icons.dns_outlined,
+      size: 18,
+      color: scheme.onSurfaceVariant,
+    );
+    final url = this.url;
+    return ExcludeSemantics(
+      child: Container(
+        width: _side,
+        height: _side,
+        alignment: Alignment.center,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: url == null || !url.startsWith('https://')
+            ? none
+            : Image.network(
+                url,
+                width: _side,
+                height: _side,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => none,
+                // most relays don't let a web page read their icon
+                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+              ),
+      ),
+    );
+  }
+}

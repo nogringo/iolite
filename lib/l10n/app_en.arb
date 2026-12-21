@@ -530,6 +530,7 @@
   "backUp": "Back up",
   "backUpAccount": "Back up the account",
   "backUpDataKey": "Back up the data key",
+  "notBackedUpYet": "Not backed up yet.",
   "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
   "dataKeyBackupNotice": "Your data key is only on this device. Back it up so you don't lose the copy of your messages.",
   "backupWhy": "iolite keeps the keys of this account on this device only. If you lose it without a backup, nobody can give you the account back.",
@@ -658,6 +659,10 @@
   "chooseDataRelaysBody": "They store what you write for yourself, encrypted: the copy of what you sent, your drafts, what you have read.",
   "chooseDataRelaysAdvice": "A relay of your own is best, or one that gives your data to nobody else. Prefer relays other than your message relays, which would see both your identity and your data key.",
   "recommendedRelays": "Recommended",
+  "otherMessageRelays": "Other relays that protect your messages",
+  "@otherMessageRelays": {
+    "description": "Title of a list of relays that opens, under the recommended ones"
+  },
   "recommendedDataRelaysBody": "iolite recommends these public relays. They see encrypted data and the key that signs it, not whose it is.",
   "useTheseRelays": "Use these relays",
   "chooseOtherRelays": "Choose others",
@@ -683,7 +688,13 @@
   "keyNotReachable": "Not reachable on this device",
   "addToThisDevice": "Add to this device",
   "nsecSaferElsewhere": "For more safety, you can move your nsec into a signer app or a bunker, then log in through that.",
+  "whoeverHasNsec": "Whoever has your nsec can write as you and read your messages.",
+  "moveToSigner": "Move to a signer app",
   "replace": "Replace",
+  "@replace": {
+    "description": "Button under a relay that does not do its job"
+  },
+  "replaceKey": "Replace key",
   "keepOneRelay": "Keep at least one relay.",
   "addRelay": "Add a relay",
   "addThisRelay": "Add {relay}",
@@ -698,6 +709,13 @@
     "description": "Tooltip of the button next to a relay of a list being edited",
     "placeholders": {
       "relay": {"type": "String"}
+    }
+  },
+  "relayRunBy": "Says it is run by {name}",
+  "@relayRunBy": {
+    "description": "Under a relay: it names someone, and nothing proves it",
+    "placeholders": {
+      "name": {"type": "String"}
     }
   },
   "relayNotAnswering": "Does not answer",

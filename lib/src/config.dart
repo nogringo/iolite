@@ -5,18 +5,17 @@ import 'chat/scheduler_client.dart';
 
 const appName = 'iolite';
 
-/// Those of a new identity, for its lists and its messages, and what is used
+/// Those of a new identity, for its profile and its lists, and what is used
 /// when an account has no relay list to go by. None keeps the data of the data
 /// keys: it would see the identity and the data key side by side.
 ///
-/// Checked on 2026-12-19: relay.primal.net gives few messages older than 30
-/// days, nostr.oxtr.dev still gives those of a year ago.
-const fallbackRelays = ['wss://relay.primal.net', 'wss://nostr.oxtr.dev'];
+/// Checked on 2026-12-21: both take events from unknown keys.
+const fallbackRelays = ['wss://relay.primal.net', 'wss://offchain.pub'];
 
-/// Those of iolite-server (docs/services.md), all empty until a public build
-/// names the one at inbox.iolite.uid.ovh: a list that names the relay or the
-/// file server costs each user a signature to change. To try one, see the
-/// README.
+/// Those of an iolite-server (docs/services.md) to use in place of the one at
+/// inbox.iolite.uid.ovh, of which iolite only uses the relay until a public
+/// build: a list that names the relay or the file server costs each user a
+/// signature to change. To try one, see the README.
 const inboxRelay = String.fromEnvironment('INBOX_RELAY');
 const pushServer = String.fromEnvironment('PUSH_SERVER');
 const fileServer = String.fromEnvironment('FILE_SERVER');
@@ -24,10 +23,38 @@ const fileServer = String.fromEnvironment('FILE_SERVER');
 /// The `nprofile` the server logs at its start: its key is made there.
 const _serverScheduler = String.fromEnvironment('SCHEDULER');
 
-/// Where a new identity receives its messages. The inbox relay forgets them
-/// after four weeks: the data keys keep a copy of each one for the next
-/// devices.
-const defaultMessageRelays = inboxRelay == '' ? fallbackRelays : [inboxRelay];
+/// Where a new identity receives its messages, and what is recommended to the
+/// others. The inbox relay forgets them after four weeks: the data keys keep a
+/// copy of each one for the next devices.
+///
+/// Checked on 2026-12-21: both take messages from anyone and show them to their
+/// recipient alone.
+const defaultMessageRelays = [
+  inboxRelay == '' ? 'wss://inbox.iolite.uid.ovh' : inboxRelay,
+  'wss://relay.nostrcheck.me',
+];
+
+/// Offered to who wants other ones: all those found on 2026-12-21, among some
+/// 2700 relays, that pass the check of those above, one address per server. How
+/// long they keep a message is not known. Left out: those where the sender has
+/// to authenticate. One that is in [recommendedDataRelays] too is offered only
+/// to who keeps no data there.
+const otherMessageRelays = [
+  'wss://relay.nostr.buzz',
+  'wss://relay.hivescope.xyz',
+  'wss://relay.formstr.app',
+  'wss://relay.layer.systems',
+  'wss://relay.anchorman.lol',
+  'wss://relay.duck1123.com',
+  'wss://wheat.oslim.dev',
+  'wss://relay.budabit.club',
+  'wss://relay.conduit.market',
+  'wss://relay.onosendai.tech',
+  'wss://relay.lerants.com',
+  'wss://relay.bitblocks.network',
+  'wss://relay.psstpsst.chat',
+  'wss://relay.dreamith.to',
+];
 
 /// Proposed to keep the data of the data keys. Checked on 2026-12-19: they take
 /// the kinds 78 and 30078 of unknown keys and still serve those of 200 days

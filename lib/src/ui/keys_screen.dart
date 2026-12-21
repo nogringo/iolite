@@ -19,9 +19,11 @@ import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'move_to_signer_dialog.dart';
 import 'npub_dialog.dart';
 import 'profile_widgets.dart';
 import 'relay_note.dart';
+import 'relay_tile.dart';
 import 'relays_dialog.dart';
 import 'signer_form.dart';
 import 'theme.dart';
@@ -99,16 +101,18 @@ class KeysScreen extends StatelessWidget {
     ];
     Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
       context,
+      services: session.services,
       title: l10n.dataRelays,
       helper: l10n.dataRelaysHelper,
       initial: relays,
-      recommended: recommendedDataRelays,
+      offered: {l10n.recommendedRelays: recommendedDataRelays},
       replacing: replacing,
       check: (relay) =>
           noteIfSilent(session.services.relayManager, relay, l10n),
       onSave: session.setDataRelays,
     );
     return _RelaysSection(
+      services: session.services,
       title: l10n.dataRelays,
       body: l10n.dataRelaysBody,
       relays: relays,
@@ -149,9 +153,6 @@ class KeysScreen extends StatelessWidget {
       final signers = session.dataSigners!;
       final keys = session.list.keysOf(kDmScope).toList();
       final identityNsec = nsecOf(session.account);
-      final secondary = TextStyle(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      );
       return Scaffold(
         appBar: ColumnAppBar(
           title: Text(l10n.keysAndRelays),
@@ -180,20 +181,18 @@ class KeysScreen extends StatelessWidget {
                 children: [
                   _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
                   if (identityNsec != null) ...[
+                    if (session.backupDue) Text(l10n.notBackedUpYet),
                     _Actions([
                       TextButton.icon(
                         icon: const Icon(Icons.key, size: 16),
                         label: Text(l10n.backUpAccount),
                         onPressed: () => showBackupDialog(context, session),
                       ),
-                    ]),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 8),
-                      child: Text(l10n.nsecSaferElsewhere, style: secondary),
-                    ),
-                    _Actions([
-                      _CopyTextButton(text: identityNsec, label: l10n.copyNsec),
+                      TextButton(
+                        onPressed: () =>
+                            showMoveToSignerDialog(context, identityNsec),
+                        child: Text(l10n.moveToSigner),
+                      ),
                     ]),
                   ],
                 ],
@@ -201,6 +200,7 @@ class KeysScreen extends StatelessWidget {
               if (chat != null) ...[
                 const SizedBox(height: 12),
                 _MessageRelays(
+                  services: session.services,
                   chat: chat,
                   checks: session.messageRelayChecks,
                   npub: Npub(session.pubkey).encode(),
@@ -210,10 +210,7 @@ class KeysScreen extends StatelessWidget {
                 _InboxServers(editor: editor),
               if (session.relayList case final editor?) ...[
                 const SizedBox(height: 20),
-                _ProfileRelays(
-                  editor: editor,
-                  relayManager: session.services.relayManager,
-                ),
+                _ProfileRelays(editor: editor, services: session.services),
               ],
               const SizedBox(height: 28),
               _Heading(
@@ -226,6 +223,7 @@ class KeysScreen extends StatelessWidget {
                   npub: Npub(key.pubkey).encode(),
                   dataKey: key,
                   kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
+                  backupDue: session.backupDue,
                   // the backup of the account holds it already
                   onBackUp:
                       identityNsec == null &&
@@ -346,11 +344,13 @@ class _RelayFix extends StatelessWidget {
   }
 }
 
-/// Buttons whose first label lines up with the text above them.
+/// Buttons whose first label lines up with the text above them, or the last
+/// one with the end of the column when [atEnd].
 class _Actions extends StatelessWidget {
   final List<Widget> children;
+  final bool atEnd;
 
-  const _Actions(this.children);
+  const _Actions(this.children, {this.atEnd = false});
 
   /// What a text button keeps before its label.
   static const _padding = 12.0;
@@ -358,7 +358,9 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Transform.translate(
     offset: Offset(
-      Directionality.of(context) == TextDirection.rtl ? _padding : -_padding,
+      atEnd == (Directionality.of(context) == TextDirection.ltr)
+          ? _padding
+          : -_padding,
       0,
     ),
     child: Wrap(children: children),
@@ -446,6 +448,8 @@ class _IdentityTileState extends State<_IdentityTile> {
         final npub = shortNpub(widget.pubkey);
         return ListTile(
           contentPadding: EdgeInsets.zero,
+          // as tall without a name, which leaves out the second line
+          minTileHeight: 72,
           leading: Avatar(profiles: widget.profiles, pubkey: widget.pubkey),
           title: Text(
             name ?? npub,
@@ -462,7 +466,7 @@ class _IdentityTileState extends State<_IdentityTile> {
                   tooltip: _copied
                       ? context.l10n.copied
                       : context.l10n.copyNpub,
-                  icon: Icon(_copied ? Icons.check : Icons.copy),
+                  icon: Icon(_copied ? Icons.check : Icons.copy, size: 20),
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: _npub));
                     if (mounted) setState(() => _copied = true);
@@ -471,7 +475,7 @@ class _IdentityTileState extends State<_IdentityTile> {
               ),
               IconButton(
                 tooltip: context.l10n.showQrCode,
-                icon: const Icon(Icons.qr_code),
+                icon: const Icon(Icons.qr_code, size: 20),
                 onPressed: () => showNpubDialog(context, widget.pubkey),
               ),
             ],
@@ -487,6 +491,8 @@ class _DataKeyTile extends StatelessWidget {
   final DataKey dataKey;
   final String? kind;
 
+  final bool backupDue;
+
   /// Null when there is nothing for the user to back up here.
   final VoidCallback? onBackUp;
   final VoidCallback onReach;
@@ -496,6 +502,7 @@ class _DataKeyTile extends StatelessWidget {
     required this.npub,
     required this.dataKey,
     required this.kind,
+    required this.backupDue,
     required this.onBackUp,
     required this.onReach,
     required this.onRotate,
@@ -532,12 +539,15 @@ class _DataKeyTile extends StatelessWidget {
               ),
             ),
             if (reachable && dataKey.isActive)
-              TextButton(onPressed: onRotate, child: Text(l10n.replace)),
+              TextButton(onPressed: onRotate, child: Text(l10n.replaceKey)),
           ],
         ),
         const SizedBox(height: 2),
         Text(
-          '$status. ${_where(l10n)}.',
+          [
+            '$status. ${_where(l10n)}.',
+            if (backupDue && onBackUp != null) l10n.notBackedUpYet,
+          ].join(' '),
           style: TextStyle(
             color: reachable ? scheme.onSurfaceVariant : scheme.error,
           ),
@@ -588,6 +598,7 @@ class _CopyTextButtonState extends State<_CopyTextButton> {
 
 /// A list of relays under its title, with what they are for.
 class _RelaysSection extends StatelessWidget {
+  final Services services;
   final String title;
   final String body;
   final List<RelayUrl> relays;
@@ -605,6 +616,7 @@ class _RelaysSection extends StatelessWidget {
   final Widget? status;
 
   const _RelaysSection({
+    required this.services,
     required this.title,
     required this.body,
     required this.relays,
@@ -631,28 +643,32 @@ class _RelaysSection extends StatelessWidget {
                 ),
               ),
             ),
-            TextButton(
-              onPressed: onEdit,
-              // the screen has one of these per list
-              child: Text(l10n.edit, semanticsLabel: '${l10n.edit}, $title'),
-            ),
+            _Actions([
+              TextButton(
+                // a short label sits in the middle of the least width
+                style: TextButton.styleFrom(
+                  alignment: AlignmentDirectional.centerEnd,
+                ),
+                onPressed: onEdit,
+                // the screen has one of these per list
+                child: Text(l10n.edit, semanticsLabel: '${l10n.edit}, $title'),
+              ),
+            ], atEnd: true),
           ],
         ),
         Text(body),
         const SizedBox(height: 8),
         for (final relay in relays)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(relay),
-                if (notes[relay] case final note?) ...[
-                  RelayNoteText(note),
-                  if (note.level == RelayNoteLevel.problem) ?fixOf?.call(relay),
-                ],
+          RelayTile(
+            services: services,
+            relay: relay,
+            detailed: false,
+            children: [
+              if (notes[relay] case final note?) ...[
+                RelayNoteText(note),
+                if (note.level == RelayNoteLevel.problem) ?fixOf?.call(relay),
               ],
-            ),
+            ],
           ),
         ?status,
       ],
@@ -663,6 +679,7 @@ class _RelaysSection extends StatelessWidget {
 /// Where the identity receives its messages (kind 10050), each relay checked
 /// when the screen opens.
 class _MessageRelays extends StatefulWidget {
+  final Services services;
   final ChatService chat;
   final MessageRelayChecks checks;
 
@@ -670,6 +687,7 @@ class _MessageRelays extends StatefulWidget {
   final String npub;
 
   const _MessageRelays({
+    required this.services,
     required this.chat,
     required this.checks,
     required this.npub,
@@ -719,6 +737,13 @@ class _MessageRelaysState extends State<_MessageRelays> {
     });
   }
 
+  /// Those of [relays] that don't hold the data keys: they would see the
+  /// identity too.
+  List<String> _apartFromData(List<String> relays) => [
+    for (final relay in relays)
+      if (!_chat.dataRelays.contains(relay)) relay,
+  ];
+
   RelayNote? _noteOf(RelayUrl relay, AppLocalizations l10n) {
     if (_chat.messageRelayRefusals[relay] case final reason?) {
       return (
@@ -745,16 +770,19 @@ class _MessageRelaysState extends State<_MessageRelays> {
     final notes = {for (final relay in relays) relay: ?_noteOf(relay, l10n)};
     Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
       context,
+      services: widget.services,
       title: l10n.messageRelays,
       helper: l10n.messageRelaysHelper,
       initial: relays,
-      recommended: const [if (inboxRelay != '') inboxRelay],
+      offered: {l10n.recommendedRelays: _apartFromData(defaultMessageRelays)},
+      folded: {l10n.otherMessageRelays: _apartFromData(otherMessageRelays)},
       replacing: replacing,
       check: (relay) async =>
           messageRelayNote(l10n, await widget.checks.check(relay)),
       onSave: _chat.publishDmRelays,
     );
     return _RelaysSection(
+      services: widget.services,
       title: l10n.messageRelays,
       body: l10n.messageRelaysBody,
       relays: relays,
@@ -778,9 +806,9 @@ class _MessageRelaysState extends State<_MessageRelays> {
 /// the screen opens: an edit rewrites what they hold.
 class _ProfileRelays extends StatefulWidget {
   final RelayListEditor editor;
-  final RelayManager relayManager;
+  final Services services;
 
-  const _ProfileRelays({required this.editor, required this.relayManager});
+  const _ProfileRelays({required this.editor, required this.services});
 
   @override
   State<_ProfileRelays> createState() => _ProfileRelaysState();
@@ -826,6 +854,7 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
     final relays = current == null ? const <RelayUrl>[] : allRelaysOf(current);
     final notRead = _notRead;
     return _RelaysSection(
+      services: widget.services,
       title: l10n.profileRelays,
       body: l10n.profileRelaysBody,
       relays: relays,
@@ -833,10 +862,12 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
           ? null
           : () => showRelaysDialog(
               context,
+              services: widget.services,
               title: l10n.profileRelays,
               helper: l10n.profileRelaysHelper,
               initial: relays,
-              check: (relay) => noteIfSilent(widget.relayManager, relay, l10n),
+              check: (relay) =>
+                  noteIfSilent(widget.services.relayManager, relay, l10n),
               onSave: _save,
             ),
       status: _loading
