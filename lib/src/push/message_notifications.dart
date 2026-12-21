@@ -209,7 +209,8 @@ class MessageNotifications {
     final readAt = chat.readAt(conversation.id);
     return [
       for (final message in chat.messagesOf(conversation))
-        if (message.sender != chat.me && message.createdAt > readAt) message,
+        if (message.sender != chat.me && chat.orderOf(message) > readAt)
+          message,
     ];
   }
 

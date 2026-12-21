@@ -441,6 +441,8 @@ void main() {
       expect(answer.rumor.tags, [
         ['p', alice.publicKey],
         ['e', question.id, '', 'reply'],
+        ['ms', '${answer.time % 1000}'],
+        ['after', question.id, '${question.time}'],
       ]);
       expect(answer.content, 'at noon');
       expect(b.chat.repliedTo(answer), same(question));
@@ -747,6 +749,7 @@ void main() {
         ['p', alice.publicKey],
         ['e', message.id, '', alice.publicKey],
         ['k', '$kChatMessageKind'],
+        ['ms', '${timeOf(rumor) % 1000}'],
       ]);
       await until(() => dataOf(relay, bobData.publicKey).isNotEmpty);
       expect(wrapsFor(relay, alice.publicKey), hasLength(1));

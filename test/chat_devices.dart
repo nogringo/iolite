@@ -288,6 +288,5 @@ List<String> contentsOf(Device device) => [
     for (final message in conversation.messages) message.content,
 ];
 
-// two messages of the same second are not in the order they were sent
 ChatMessage named(Conversation conversation, String content) =>
     conversation.messages.singleWhere((m) => m.content == content);

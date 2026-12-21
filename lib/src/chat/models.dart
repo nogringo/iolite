@@ -39,6 +39,37 @@ String deletionOf(String id, String author) => '$id:$author';
 /// How it is kept that the user removed the message [id], whoever wrote it.
 String removalOf(String id) => '$id:';
 
+/// The time of [rumor] in milliseconds: its `created_at`, and the `ms` tag
+/// iolite adds to order what one device sends within a second.
+int timeOf(Nip01Event rumor) {
+  for (final tag in rumor.tags) {
+    if (tag.length < 2 || tag[0] != 'ms') continue;
+    final ms = int.tryParse(tag[1]);
+    if (ms != null && ms >= 0 && ms < 1000) return rumor.createdAt * 1000 + ms;
+  }
+  return rumor.createdAt * 1000;
+}
+
+/// The tags of a message iolite sends at [time], in milliseconds, when the
+/// last message its sender saw in the conversation is [followed].
+List<List<String>> orderTagsOf(int time, MessageHeader? followed) => [
+  ['ms', '${time % 1000}'],
+  if (followed != null) ['after', followed.id, '${followed.time}'],
+];
+
+final _eventId = RegExp(r'^[0-9a-f]{64}$');
+
+/// The message [rumor] says its sender saw last in its conversation, with the
+/// time of that message when it gives it.
+({String id, int? at})? _afterIn(Nip01Event rumor) {
+  for (final tag in rumor.tags) {
+    if (tag.length > 1 && tag[0] == 'after' && _eventId.hasMatch(tag[1])) {
+      return (id: tag[1], at: tag.length > 2 ? int.tryParse(tag[2]) : null);
+    }
+  }
+  return null;
+}
+
 /// A group name on one line, as it is sent and shown.
 String cleanSubject(String subject) =>
     subject.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -235,8 +266,17 @@ class ChatMessage {
   /// way, up to 1.16.0.
   final List<String> cited;
 
+  /// See [timeOf].
+  final int time;
+
+  /// The message its sender saw last in the conversation, null when it does
+  /// not say.
+  final ({String id, int? at})? after;
+
   ChatMessage._(this.rumor, this.participants, this.expiresAt)
     : conversationId = conversationIdOf(participants),
+      time = timeOf(rumor),
+      after = _afterIn(rumor),
       replyTo = _replyToIn(rumor),
       cited = _citedIn(rumor),
       file = rumor.kind == kFileMessageKind
@@ -319,7 +359,13 @@ class MessageHeader {
   final String id;
   final String conversationId;
   final String sender;
-  final int createdAt;
+
+  /// See [timeOf].
+  final int time;
+
+  /// See [ChatMessage.after].
+  final String? after;
+  final int? afterAt;
 
   /// See [ChatMessage.subject].
   final String? subject;
@@ -327,28 +373,45 @@ class MessageHeader {
   /// See [ChatMessage.expiresAt].
   final int? expiresAt;
 
-  const MessageHeader({
+  /// Where it goes among the messages of its conversation, in milliseconds:
+  /// its [time], or later, after the message it says it [after].
+  int order;
+
+  MessageHeader({
     required this.id,
     required this.conversationId,
     required this.sender,
-    required this.createdAt,
+    required this.time,
+    this.after,
+    this.afterAt,
     this.subject,
     this.expiresAt,
-  });
+  }) : order = time;
 
   MessageHeader.of(ChatMessage message)
     : this(
         id: message.id,
         conversationId: message.conversationId,
         sender: message.sender,
-        createdAt: message.createdAt,
+        time: message.time,
+        after: message.after?.id,
+        afterAt: message.after?.at,
         subject: message.subject,
         expiresAt: message.expiresAt,
       );
 
+  int get createdAt => time ~/ 1000;
+
   /// On one line, the subject last since it may hold spaces.
-  String encode() =>
-      '$conversationId $createdAt $sender${subject == null ? '' : ' $subject'}';
+  String encode() {
+    final followed = switch ((after, afterAt)) {
+      (null, _) => '-',
+      (final id?, null) => id,
+      (final id?, final at?) => '$id:$at',
+    };
+    return '$conversationId $createdAt.${time % 1000} $sender $followed'
+        '${subject == null ? '' : ' $subject'}';
+  }
 
   /// [shared] holds one copy of the keys that every message repeats.
   static MessageHeader? tryDecode(
@@ -360,25 +423,45 @@ class MessageHeader {
     final dateAt = line.indexOf(' ') + 1;
     final senderAt = line.indexOf(' ', dateAt) + 1;
     if (dateAt == 0 || senderAt == 0) return null;
-    final createdAt = int.tryParse(line.substring(dateAt, senderAt - 1));
-    if (createdAt == null) return null;
-    final subjectAt = line.indexOf(' ', senderAt);
+    final date = line.substring(dateAt, senderAt - 1);
+    // a line written before the order had neither milliseconds nor after
+    final dot = date.indexOf('.');
+    final seconds = int.tryParse(dot < 0 ? date : date.substring(0, dot));
+    final ms = dot < 0 ? 0 : int.tryParse(date.substring(dot + 1));
+    if (seconds == null || ms == null) return null;
+    var end = line.indexOf(' ', senderAt);
+    final sender = line.substring(senderAt, end < 0 ? line.length : end);
+    String? after;
+    int? afterAt;
+    if (dot >= 0) {
+      if (end < 0) return null;
+      final followedAt = end + 1;
+      end = line.indexOf(' ', followedAt);
+      final followed = line.substring(followedAt, end < 0 ? line.length : end);
+      if (followed != '-') {
+        final colon = followed.indexOf(':');
+        after = colon < 0 ? followed : followed.substring(0, colon);
+        afterAt = colon < 0
+            ? null
+            : int.tryParse(followed.substring(colon + 1));
+      }
+    }
     String share(String key) => shared.putIfAbsent(key, () => key);
     return MessageHeader(
       id: id,
       conversationId: share(line.substring(0, dateAt - 1)),
-      sender: share(
-        line.substring(senderAt, subjectAt < 0 ? line.length : subjectAt),
-      ),
-      createdAt: createdAt,
-      subject: subjectAt < 0 ? null : share(line.substring(subjectAt + 1)),
+      sender: share(sender),
+      time: seconds * 1000 + ms,
+      after: after,
+      afterAt: afterAt,
+      subject: end < 0 ? null : share(line.substring(end + 1)),
       expiresAt: expiresAt,
     );
   }
 
   int compareTo(MessageHeader other) {
-    final byTime = createdAt.compareTo(other.createdAt);
-    return byTime != 0 ? byTime : id.compareTo(other.id);
+    final byOrder = order.compareTo(other.order);
+    return byOrder != 0 ? byOrder : id.compareTo(other.id);
   }
 }
 
@@ -454,6 +537,39 @@ class Conversation {
     }
     messages.insertAll(0, older.reversed);
     return older;
+  }
+
+  /// The ids of the messages that would join those read once [headers] are
+  /// sorted again, as many being read as now.
+  List<String> unreadOnceSorted() {
+    final sorted = [...headers]..sort((a, b) => a.compareTo(b));
+    final read = {for (final message in messages) message.id};
+    return [
+      for (final header in sorted.skip(sorted.length - messages.length))
+        if (!read.contains(header.id)) header.id,
+    ];
+  }
+
+  /// Sorts [headers] again once some moved. The latest are read, as many as
+  /// before, from [messages] and [read]: as far as one is missing. Gives
+  /// those that are not read any more.
+  List<ChatMessage> resort(Map<String, ChatMessage> read) {
+    final count = messages.length;
+    final bodies = {
+      for (final message in messages) message.id: message,
+      ...read,
+    };
+    headers.sort((a, b) => a.compareTo(b));
+    final latest = <ChatMessage>[];
+    for (var at = headers.length - 1; at >= 0 && latest.length < count; at--) {
+      final message = bodies.remove(headers[at].id);
+      if (message == null) break;
+      latest.add(message);
+    }
+    messages
+      ..clear()
+      ..addAll(latest.reversed);
+    return bodies.values.toList();
   }
 
   void removeAll(Set<String> ids) {

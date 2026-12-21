@@ -717,4 +717,74 @@ void main() {
     expect(closed, isTrue);
     await tester.runAsync(relay.stop);
   });
+
+  testWidgets('a message from a clock behind draws no line for its day', (
+    tester,
+  ) async {
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    final giftWrap = GiftWrap(
+      signer: () => bob,
+      eventVerifier: Bip340EventVerifier(),
+      signerFactory: const Bip340SignerFactory(),
+    );
+    Nip01Event fromBob(String text, int createdAt, [String? after]) =>
+        Nip01Event(
+          pubkey: bob.publicKey,
+          kind: 14,
+          tags: [
+            ['p', chat.me],
+            if (after != null) ['after', after],
+          ],
+          content: text,
+          createdAt: createdAt,
+        );
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final behind = now - 2 * 86400;
+    final first = fromBob('sent today', now);
+    await tester.runAsync(() async {
+      for (final rumor in [first, fromBob('two days late', behind, first.id)]) {
+        await chat.receive(
+          await giftWrap.toGiftWrap(rumor: rumor, recipientPubkey: chat.me),
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: chat.conversations.single,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Today'), findsOneWidget);
+    final late = formatDay(tester.element(find.byType(ChatView)), behind);
+    expect(find.text(late), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('two days late')).dy,
+      greaterThan(tester.getTopLeft(find.text('sent today')).dy),
+    );
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
+    await tester.runAsync(relay.stop);
+  });
 }

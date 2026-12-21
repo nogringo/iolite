@@ -871,6 +871,15 @@ class _ChatViewState extends State<ChatView> {
     final pending = _chat.pendingFilesOf(_conversation);
     final scheduled = _chat.scheduledIn(_conversation);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
+    // a message from a clock behind draws no line for a day gone by
+    final startsDay = <int>{};
+    DateTime? day;
+    for (final (at, message) in messages.indexed) {
+      final its = DateUtils.dateOnly(_dateOf(message.createdAt));
+      if (day != null && !its.isAfter(day)) continue;
+      startsDay.add(at);
+      day = its;
+    }
     final blocked = _chat.everyoneBlocked(_conversation);
     final canSend = _chat.canWrite && _chat.canReach(_conversation);
     final timer = _chat.disappearAfter(_conversation.id);
@@ -890,14 +899,9 @@ class _ChatViewState extends State<ChatView> {
     Widget item(int at) {
       if (at < _screenful) unawaited(_chat.readOlder(_conversation));
       final message = messages[at];
-      final startsDay =
-          at == 0 ||
-          !DateUtils.isSameDay(
-            _dateOf(messages[at - 1].createdAt),
-            _dateOf(message.createdAt),
-          );
+      final isDayStart = startsDay.contains(at);
       // a bubble under the line of a new day or of a new name starts over
-      final previous = !startsDay && hasBubble(messages[at - 1])
+      final previous = !isDayStart && hasBubble(messages[at - 1])
           ? messages[at - 1]
           : null;
       final mine = message.sender == _chat.me;
@@ -908,7 +912,7 @@ class _ChatViewState extends State<ChatView> {
         key: ValueKey(message.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (startsDay) _DayLine(message.createdAt),
+          if (isDayStart) _DayLine(message.createdAt),
           if (renames.contains(message.id))
             _Renamed(
               message: message,

@@ -255,7 +255,7 @@ void main() {
     await b.chat.send({alice.publicKey}, 'after');
     await until(() => contentsOf(a).length == 2);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(contentsOf(a), unorderedEquals(['mine', 'after']));
+    expect(contentsOf(a), ['mine', 'after']);
   });
 
   test('a deletion that comes first holds the message back', () async {

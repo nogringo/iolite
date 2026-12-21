@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection' show ListQueue;
 import 'dart:convert';
 import 'dart:math';
 
@@ -280,6 +281,13 @@ class ChatService extends ChangeNotifier {
 
   /// The other way: the messages each version may have taken the place of.
   final _editedFrom = <String, Set<String>>{};
+
+  /// The messages that say they come after the message of each id.
+  final _followers = <String, Set<String>>{};
+
+  /// When this device last sent something, in milliseconds: what it sends
+  /// next comes later, also within the same millisecond.
+  var _lastSentAt = 0;
   final _knownEvents = <String>{};
 
   /// Those being opened.
@@ -488,13 +496,26 @@ class ChatService extends ChangeNotifier {
     return isEmpty ? null : conversation;
   }
 
-  int readAt(String conversationId) =>
-      int.tryParse(_state[readMarkerOf(conversationId)]?.content ?? '') ?? 0;
+  /// Up to where the user read [conversationId], as [MessageHeader.order]
+  /// gives it. A marker written in seconds covers its whole second.
+  int readAt(String conversationId) {
+    final at =
+        int.tryParse(_state[readMarkerOf(conversationId)]?.content ?? '') ?? 0;
+    return at < _inSecondsBelow ? at * 1000 + 999 : at;
+  }
+
+  /// A time in seconds stays below it until the year 5138, one in
+  /// milliseconds is above it since 1973.
+  static const _inSecondsBelow = 100000000000;
+
+  /// Where [message] goes in its conversation, see [MessageHeader.order].
+  int orderOf(ChatMessage message) =>
+      _headers[message.id]?.order ?? message.time;
 
   int unreadOf(Conversation conversation) {
     final since = readAt(conversation.id);
     return conversation.headers.reversed
-        .takeWhile((header) => header.createdAt > since)
+        .takeWhile((header) => header.order > since)
         .where((header) => header.sender != me && !isBlocked(header.sender))
         .length;
   }
@@ -549,7 +570,7 @@ class ChatService extends ChangeNotifier {
     final blocked = this.blocked;
     final oldestFirst = reactions.toList()
       ..sort((a, b) {
-        final byTime = a.rumor.createdAt.compareTo(b.rumor.createdAt);
+        final byTime = timeOf(a.rumor).compareTo(timeOf(b.rumor));
         return byTime != 0 ? byTime : a.id.compareTo(b.id);
       });
     final byEmoji = <String, Set<String>>{};
@@ -752,9 +773,14 @@ class ChatService extends ChangeNotifier {
           _isPast(header.expiresAt) || _isGone(header.id, header.sender);
       (isGone ? gone : kept).add(header);
     }
-    kept.sort((a, b) => b.compareTo(a));
-    final conversations = groupBy(kept, (header) => header.conversationId);
-    final latest = kept.take(_readAtLaunch).toSet();
+    // those that came meanwhile are held already
+    final stored = kept.whereNot((header) => holds(header.id)).toList()
+      ..sort((a, b) => a.time.compareTo(b.time));
+    stored.forEach(_hold);
+    _place(stored, fresh: true);
+    stored.sort((a, b) => b.compareTo(a));
+    final conversations = groupBy(stored, (header) => header.conversationId);
+    final latest = stored.take(_readAtLaunch).toSet();
     for (final headers in conversations.values) {
       for (final header in headers) {
         latest.add(header);
@@ -765,14 +791,12 @@ class ChatService extends ChangeNotifier {
     if (_disposed) return;
     conversations.forEach((id, headers) {
       final message = headers.map((header) => read[header.id]).nonNulls;
-      if (message.isEmpty) return;
+      if (message.isEmpty) return headers.forEach(_unhold);
       final conversation = _conversations.putIfAbsent(
         id,
         () => Conversation(id, message.first.participants),
       );
-      final stored = headers.whereNot((h) => holds(h.id)).toList();
-      stored.forEach(_hold);
-      conversation.addHeaders(stored);
+      conversation.addHeaders(headers);
       _keepRead(conversation.readBack(read));
     });
     await _readQuotedBy(_messages.values.toList());
@@ -830,7 +854,100 @@ class ChatService extends ChangeNotifier {
   void _hold(MessageHeader header) {
     _headers[header.id] = header;
     if (header.expiresAt != null) _expiring[header.id] = header;
+    if (header.after case final after?) {
+      (_followers[after] ??= {}).add(header.id);
+    }
   }
+
+  void _unhold(MessageHeader header) {
+    _headers.remove(header.id);
+    _expiring.remove(header.id);
+    if (header.after case final after?) {
+      final followers = _followers[after]?..remove(header.id);
+      if (followers?.isEmpty ?? false) _followers.remove(after);
+    }
+  }
+
+  /// Where [header] goes: at its time, or right after the message it says it
+  /// follows. The time it gives that message counts when this device does
+  /// not hold it, and one of another conversation does not count.
+  int _orderOf(MessageHeader header) {
+    final after = header.after;
+    if (after == null) return header.time;
+    final held = _heldIdOf(after);
+    final followed = held == null ? null : _headers[held];
+    if (followed == null) return max(header.time, (header.afterAt ?? -1) + 1);
+    if (followed.id == header.id ||
+        followed.conversationId != header.conversationId) {
+      return header.time;
+    }
+    return max(header.time, followed.order + 1);
+  }
+
+  /// Those that say they follow [header], or a version it took the place of.
+  Iterable<MessageHeader> _followersOf(MessageHeader header) => [
+    for (final version in _versionsOf(header.id, header.sender))
+      for (final id in _followers[version] ?? const <String>{})
+        if (id != header.id) ?_headers[id],
+  ];
+
+  /// How many times one message moves at most while others do: those that
+  /// say they follow each other in a loop would move forever.
+  static const _maxMoves = 64;
+
+  /// Places [headers], then those that follow them when they moved, or when
+  /// they are [fresh] and their followers waited for them. Gives the ids of
+  /// the conversations where some moved.
+  Set<String> _place(Iterable<MessageHeader> headers, {required bool fresh}) {
+    final next = ListQueue.of(headers);
+    final waited = {
+      if (fresh)
+        for (final header in headers) header.id,
+    };
+    final moves = <String, int>{};
+    final moved = <String>{};
+    while (next.isNotEmpty) {
+      final header = next.removeFirst();
+      if (!holds(header.id)) continue;
+      final count = moves[header.id] = (moves[header.id] ?? 0) + 1;
+      if (count > _maxMoves) continue;
+      final order = _orderOf(header);
+      final isMoved = order != header.order;
+      header.order = order;
+      if (isMoved) moved.add(header.conversationId);
+      if (isMoved || waited.remove(header.id)) {
+        next.addAll(_followersOf(header));
+      }
+    }
+    return moved;
+  }
+
+  /// Sorts the conversations [ids] again once messages moved there. The
+  /// latest stay read: one that moved among them is read now.
+  Future<void> _resort(Iterable<String> ids) async {
+    for (final id in ids) {
+      final conversation = _conversations[id];
+      if (conversation == null) continue;
+      final joining = [
+        for (final id in conversation.unreadOnceSorted()) ?_headers[id],
+      ];
+      final read = joining.isEmpty
+          ? const <String, ChatMessage>{}
+          : await _bodiesOf(joining);
+      for (final message in conversation.resort(read)) {
+        _messages.remove(message.id);
+      }
+      _keepRead(conversation.messages);
+    }
+    if (ids.isNotEmpty) _changed();
+  }
+
+  /// Places again those that follow [headers], which moved or left.
+  Future<void> _moveFollowersOf(Iterable<MessageHeader> headers) => _resort(
+    _place([
+      for (final header in headers) ..._followersOf(header),
+    ], fresh: false),
+  );
 
   void _keepRead(Iterable<ChatMessage> messages) {
     for (final message in messages) {
@@ -858,8 +975,9 @@ class ChatService extends ChangeNotifier {
     final lost = headers.whereNot((header) => read.containsKey(header.id));
     if (lost.isNotEmpty) {
       final ids = [for (final header in lost) header.id];
-      _takeOut(ids);
+      final (reactions: _, :removed) = _takeOut(ids);
       await store.deleteMessages(ids);
+      await _moveFollowersOf(removed);
     }
     _keepRead(conversation.readBack(read));
     _changed();
@@ -1606,6 +1724,7 @@ class ChatService extends ChangeNotifier {
     final added = _addMessage(message);
     await _keepCopies(rumor.id, copies);
     if (!added) return;
+    await _resort(_place([_headers[message.id]!], fresh: true));
     await store.putMessage(message);
     _unsaved.remove(message.id);
     _scheduleExpiry();
@@ -1723,6 +1842,7 @@ class ChatService extends ChangeNotifier {
     if (holds(message.id)) return false;
     final header = MessageHeader.of(message);
     _hold(header);
+    header.order = _orderOf(header);
     _unsaved[message.id] = message;
     final isRead = _conversations
         .putIfAbsent(
@@ -1768,9 +1888,10 @@ class ChatService extends ChangeNotifier {
           ?_conversations[header.conversationId],
     }.where(isAccepted).toList();
     final left = ids.where(holds).toList();
-    final reactions = _takeOut(left, edited: edited);
+    final (:reactions, :removed) = _takeOut(left, edited: edited);
     _scheduleExpiry();
     if (left.isEmpty) return;
+    await _moveFollowersOf(removed);
     _keepAccepted(accepted);
     _changed();
     await store.deleteMessages(left);
@@ -1788,16 +1909,21 @@ class ChatService extends ChangeNotifier {
     await _readLasts();
   }
 
-  /// Takes the messages [ids] out of memory, and gives the ids of the
-  /// reactions that go with them, none when an edit took them.
-  List<String> _takeOut(Iterable<String> ids, {bool edited = false}) {
+  /// Takes the messages [ids] out of memory. Gives the ids of the reactions
+  /// that go with them, none when an edit took them, and their headers.
+  ({List<String> reactions, List<MessageHeader> removed}) _takeOut(
+    Iterable<String> ids, {
+    bool edited = false,
+  }) {
     final reactions = <String>[];
+    final removed = <MessageHeader>[];
     final byConversation = <String, Set<String>>{};
     for (final id in ids) {
-      final header = _headers.remove(id);
+      final header = _headers[id];
       if (header == null) continue;
+      _unhold(header);
+      removed.add(header);
       byConversation.putIfAbsent(header.conversationId, () => {}).add(id);
-      _expiring.remove(id);
       _messages.remove(id);
       _quoted.remove(id);
       _forgetCopies(id);
@@ -1805,7 +1931,7 @@ class ChatService extends ChangeNotifier {
       if (!edited) reactions.addAll(_forgetReactionsTo(id, header.sender));
     }
     byConversation.forEach((id, ids) => _conversations[id]?.removeAll(ids));
-    return reactions;
+    return (reactions: reactions, removed: removed);
   }
 
   /// NIP-17: a kind 5 that came in a wrap takes back the messages and the
@@ -1878,6 +2004,12 @@ class ChatService extends ChangeNotifier {
         !isRead(into)) {
       (await _bodiesOf([header])).forEach((id, m) => _quoted[id] = m);
     }
+    await _resort(
+      _place([
+        for (final follower in _followers[id] ?? const <String>{})
+          ?_headers[follower],
+      ], fresh: false),
+    );
     _changed();
   }
 
@@ -2058,9 +2190,11 @@ class ChatService extends ChangeNotifier {
         if (reaction.sender == me && reaction.emoji == emoji) reaction,
     ];
     if (given.isEmpty) {
+      final at = _nextSendTime();
       final rumor = Nip01Event(
         pubkey: me,
         kind: kReactionKind,
+        createdAt: at ~/ 1000,
         tags: [
           // NIP-25: the author of the message is the last `p`
           for (final pubkey in others)
@@ -2068,6 +2202,7 @@ class ChatService extends ChangeNotifier {
           ['p', message.sender],
           ['e', message.id, '', message.sender],
           ['k', '${message.rumor.kind}'],
+          ...orderTagsOf(at, null),
         ],
         content: emoji,
       );
@@ -2343,11 +2478,13 @@ class ChatService extends ChangeNotifier {
     if (keys.isEmpty) {
       throw StateError('No data key of the dm scope is reachable here');
     }
+    // nothing it follows: it goes at its time, and the same one twice is
+    // the same rumor
     final rumor = _rumorFor(
       others,
       kind: kind,
       content: content,
-      tags: tags,
+      tags: [...tags, ...orderTagsOf(at.millisecondsSinceEpoch, null)],
       createdAt: at.millisecondsSinceEpoch ~/ 1000,
     );
     if (scheduled.has(rumor.id)) return (rumor, const <Scheduler>[]);
@@ -3066,8 +3203,23 @@ class ChatService extends ChangeNotifier {
     bool stays = false,
     String? fileKey,
   }) async {
-    final rumor = _rumorFor(others, kind: kind, content: content, tags: tags);
-    final timer = stays ? 0 : disappearAfter(conversationIdOf({me, ...others}));
+    final conversationId = conversationIdOf({me, ...others});
+    final conversation = _conversations[conversationId];
+    final at = _nextSendTime();
+    final rumor = _rumorFor(
+      others,
+      kind: kind,
+      content: content,
+      tags: [
+        ...tags,
+        ...orderTagsOf(
+          at,
+          conversation == null ? null : _lastHeaderOf(conversation),
+        ),
+      ],
+      createdAt: at ~/ 1000,
+    );
+    final timer = stays ? 0 : disappearAfter(conversationId);
     final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
     if (fileKey != null) _fileKeys[rumor.id] = fileKey;
     final Map<String, String> copies;
@@ -3081,6 +3233,10 @@ class ChatService extends ChangeNotifier {
     await _keepMessage(rumor, expiresAt: expiresAt, copies: copies);
     return rumor;
   }
+
+  /// Now, in milliseconds, and after what this device sent before.
+  int _nextSendTime() =>
+      _lastSentAt = max(DateTime.now().millisecondsSinceEpoch, _lastSentAt + 1);
 
   Nip01Event _rumorFor(
     Set<String> others, {
@@ -3350,8 +3506,8 @@ class ChatService extends ChangeNotifier {
 
   void markRead(Conversation conversation) {
     final last = _lastHeaderOf(conversation);
-    if (last == null || last.createdAt <= readAt(conversation.id)) return;
-    _setState(readMarkerOf(conversation.id), '${last.createdAt}');
+    if (last == null || last.order <= readAt(conversation.id)) return;
+    _setState(readMarkerOf(conversation.id), '${last.order}');
   }
 
   void setDraft(String conversationId, String text) =>
