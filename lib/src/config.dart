@@ -99,10 +99,29 @@ const otherDataRelays = [
   'wss://nostr.computingcache.com',
 ];
 
-/// Where files go when an account lists no Blossom server (kind 10063).
+/// What a new identity lists as its Blossom servers (kind 10063), and where
+/// files go when an account lists none.
+///
+/// Checked on 2026-12-21, as [otherBlossomServers]: both still serve files of
+/// 187 days ago. blossom.primal.net takes pictures but no encrypted file.
 const defaultBlossomServers = [
-  'https://blossom.primal.net',
+  'https://blossom.yakihonne.com',
   'https://nostr.download',
+];
+
+/// Offered to who wants other ones: those found on 2026-12-21, among the 825
+/// that people list, that take an encrypted file of 25 MB and a picture from
+/// unknown keys, give both back unchanged, to a web page too, and delete them.
+/// Left out: those that fewer than ten people list, which may not be meant for
+/// everyone, and those that lost their old files.
+///
+/// The first two still serve files of 120 days ago. How long the others keep
+/// one is not known.
+const otherBlossomServers = [
+  'https://blossom.ditto.pub',
+  'https://blossom.dreamith.to',
+  'https://blossom.data.haus',
+  'https://blssm.us',
 ];
 
 /// Holds the messages to send later and sends them (kind 5905), on the relay

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
+import 'address_field.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'relay_note.dart';
@@ -83,8 +84,6 @@ class _RelaysDialog extends StatefulWidget {
 }
 
 class _RelaysDialogState extends State<_RelaysDialog> {
-  static final _separators = RegExp(r'[\s,]+');
-
   late final _initial = widget.initial
       .map(RelayUrl.tryParse)
       .nonNulls
@@ -93,10 +92,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
   late final _relays = [..._initial]..remove(widget.replacing);
   late final _offered = _parsed(widget.offered);
   late final _folded = _parsed(widget.folded);
-  final _typed = TextEditingController();
-
-  /// What was typed that is not a relay address. It stays in the field.
-  var _notRelays = const <String>[];
+  final _typed = AddressController(RelayUrl.fromUserInput);
 
   /// The relays being checked.
   final _checking = <RelayUrl, Future<void>>{};
@@ -162,32 +158,8 @@ class _RelaysDialogState extends State<_RelaysDialog> {
   /// Moves the addresses in the field to the list, and says whether the field
   /// held nothing else.
   bool _addTyped() {
-    final added = <RelayUrl>[];
-    final notRelays = <String>[];
-    for (final input in _typed.text.split(_separators)) {
-      if (input.isEmpty) continue;
-      final relay = RelayUrl.fromUserInput(input);
-      relay == null ? notRelays.add(input) : added.add(relay);
-    }
-    final rest = notRelays.join(' ');
-    setState(() {
-      added.forEach(_add);
-      _notRelays = notRelays;
-      _typed.value = TextEditingValue(
-        text: rest,
-        selection: TextSelection.collapsed(offset: rest.length),
-      );
-    });
-    return notRelays.isEmpty;
-  }
-
-  void _onTyped(String text) {
-    // a pasted list, or Enter where it breaks the line
-    if (text.contains('\n')) {
-      _addTyped();
-    } else {
-      setState(() => _notRelays = const []);
-    }
+    setState(() => _typed.take().forEach(_add));
+    return _typed.refused.isEmpty;
   }
 
   void _remove(RelayUrl relay) => setState(() {
@@ -245,7 +217,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final typed = _typed.text.trim().isNotEmpty;
+    final typed = !_typed.isBlank;
     final changed = typed || !listEquals(_relays, _initial);
     final offered = _leftOf(_offered);
     final folded = _leftOf(_folded);
@@ -293,39 +265,18 @@ class _RelaysDialogState extends State<_RelaysDialog> {
                 ],
               ),
             const SizedBox(height: 12),
-            TextField(
+            AddressField(
               controller: _typed,
               enabled: !_busy,
               // the keyboard would hide the relays offered
               autofocus:
                   widget.replacing != null && offered.isEmpty && folded.isEmpty,
-              // not one line, which would glue the lines of a pasted list
-              minLines: 1,
-              maxLines: 4,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.done,
-              autocorrect: false,
-              enableSuggestions: false,
-              onChanged: _onTyped,
-              // in place of the default, which would leave the field
-              onEditingComplete: _addTyped,
-              decoration: InputDecoration(
-                labelText: l10n.addRelay,
-                hintText: 'wss://',
-                errorMaxLines: 3,
-                errorText: switch (_notRelays) {
-                  [] => null,
-                  [final input] => l10n.notARelayAddress(input),
-                  _ => l10n.notRelayAddresses(
-                    _notRelays.map((input) => '"$input"').join(', '),
-                  ),
-                },
-                suffixIcon: IconButton(
-                  tooltip: l10n.addRelay,
-                  icon: const Icon(Icons.add),
-                  onPressed: _busy ? null : _addTyped,
-                ),
-              ),
+              label: l10n.addRelay,
+              hint: 'wss://',
+              refusedOne: l10n.notARelayAddress,
+              refusedMany: l10n.notRelayAddresses,
+              onAdd: _addTyped,
+              onChanged: () => setState(() {}),
             ),
             if (_failure case final failure?) ...[
               const SizedBox(height: 12),
@@ -342,21 +293,15 @@ class _RelaysDialogState extends State<_RelaysDialog> {
               for (final relay in relays) _offer(relay),
             ],
             for (final MapEntry(key: title, value: relays) in folded.entries)
-              ExpansionTile(
-                key: PageStorageKey(title),
-                title: Text(title, style: theme.textTheme.labelLarge),
-                tilePadding: const EdgeInsetsDirectional.only(end: 8),
-                shape: const Border(),
-                collapsedShape: const Border(),
-                children: [
-                  _OnceAnswered(
-                    services: widget.services,
-                    relays: relays,
-                    child: Column(
-                      children: [for (final relay in relays) _offer(relay)],
-                    ),
+              FoldedChoices(
+                title: title,
+                child: _OnceAnswered(
+                  services: widget.services,
+                  relays: relays,
+                  child: Column(
+                    children: [for (final relay in relays) _offer(relay)],
                   ),
-                ],
+                ),
               ),
           ],
         ),

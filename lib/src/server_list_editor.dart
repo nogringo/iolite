@@ -5,17 +5,16 @@ import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 
-import 'chat/file_servers.dart';
-
-/// No relay answered, so which inbox servers the identity has is unknown.
-class InboxServersNotReadException implements Exception {
+/// No relay answered, so which servers the list of the identity names is
+/// unknown.
+class ServerListNotReadException implements Exception {
   /// What each relay did, in English.
   final String reason;
 
-  const InboxServersNotReadException(this.reason);
+  const ServerListNotReadException(this.reason);
 
   @override
-  String toString() => 'InboxServersNotReadException: $reason';
+  String toString() => 'ServerListNotReadException: $reason';
 }
 
 /// The servers a kind 11708 names, as origins.
@@ -24,20 +23,21 @@ List<String> inboxServersIn(Nip01Event? list) => [
     for (final server in blossomServersOf(list)) Uri.parse('$server').origin,
 ];
 
-/// Reads where the identity receives the files sent to it (kind 11708, BUD
-/// inbox servers) and rewrites it. One signature of the identity.
-class InboxServersEditor {
+/// Reads a list of file servers of the identity and rewrites it: where it
+/// receives files (kind 11708, BUD inbox servers), or where it puts its own
+/// (kind 10063, BUD-03). One signature of the identity.
+class ServerListEditor {
   final NostrSigner identity;
 
-  /// Asks the relays each time: the list is replaced whole. What is saved
-  /// goes to its cache.
+  /// Finds the kind of list to edit. Asks the relays each time: the list is
+  /// replaced whole. What is saved goes to its cache.
   final ReplaceableFetcher fetcher;
   final PublishQueue queue;
 
   /// Where clients look for it, besides the write relays of the identity.
   final List<RelayUrl> indexers;
 
-  InboxServersEditor({
+  ServerListEditor({
     required this.identity,
     required this.fetcher,
     required this.queue,
@@ -46,16 +46,14 @@ class InboxServersEditor {
 
   String get me => identity.publicKey;
 
-  /// The kind 11708 of the identity, null when it has none.
+  /// The list of the identity, null when it has none.
   ///
-  /// Throws an [InboxServersNotReadException] when no relay answered:
+  /// Throws a [ServerListNotReadException] when no relay answered:
   /// rewriting the list then would erase what it says.
   Future<Nip01Event?> read() async => switch (await fetcher.lookup(me)) {
     EventFound(:final event) => event,
     EventNotFound() => null,
-    EventUnavailable(:final reason) => throw InboxServersNotReadException(
-      reason,
-    ),
+    EventUnavailable(:final reason) => throw ServerListNotReadException(reason),
   };
 
   /// Publishes [current], what [read] gave, with [servers] in place of the
@@ -68,7 +66,7 @@ class InboxServersEditor {
     final list = await identity.sign(
       Nip01Event(
         pubkey: me,
-        kind: kInboxServersKind,
+        kind: fetcher.kind,
         tags: [
           for (final server in servers.toSet()) ['server', server],
           for (final tag in current?.tags ?? const <List<String>>[])

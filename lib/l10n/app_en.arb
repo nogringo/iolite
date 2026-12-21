@@ -615,8 +615,40 @@
       }
     }
   },
-  "inboxServersNotRead": "Your list of file servers could not be read, so iolite will not rewrite it: {detail}",
-  "@inboxServersNotRead": {
+  "blossomServers": "Files you send",
+  "blossomServersBody": "Where iolite puts your profile picture and, encrypted, the files you send. A file for someone who has servers of their own goes to those first.",
+  "blossomServersNone": "You have not chosen any. iolite uses these: {servers}.",
+  "@blossomServersNone": {
+    "description": "The servers are separated by commas",
+    "placeholders": {
+      "servers": {
+        "type": "String",
+        "example": "files.example.com, media.example.com"
+      }
+    }
+  },
+  "blossomServersHelper": "Each file goes to all of them. Your data key signs the files there, and your identity signs your picture: a server for its members has to let both in.",
+  "otherBlossomServers": "Other servers that take your files",
+  "@otherBlossomServers": {
+    "description": "Title of a list of file servers that opens, under the recommended ones"
+  },
+  "addServer": "Add a server",
+  "notAServerAddress": "\"{input}\" is not a server address.",
+  "@notAServerAddress": {
+    "placeholders": {
+      "input": {"type": "String"}
+    }
+  },
+  "notServerAddresses": "These are not server addresses: {inputs}.",
+  "@notServerAddresses": {
+    "description": "The inputs are quoted and separated by commas",
+    "placeholders": {
+      "inputs": {"type": "String"}
+    }
+  },
+  "saveServers": "Save servers",
+  "serverListNotRead": "Your list of file servers could not be read, so iolite will not rewrite it: {detail}",
+  "@serverListNotRead": {
     "placeholders": {
       "detail": {
         "type": "String"

@@ -20,7 +20,7 @@ import '../data_keys/data_events.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_outbox.dart';
 import '../data_keys/data_signers.dart';
-import '../inbox_servers.dart';
+import '../server_list_editor.dart';
 import 'chat_store.dart';
 import 'deliveries.dart';
 import 'file_cipher.dart';

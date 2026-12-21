@@ -21,6 +21,7 @@ A NIP-17 client that applies [Separation of Identity and Data](https://jumble.so
 - One signature per report of an account (NIP-56), which is public.
 - One signature to delete the account from Nostr (NIP-62), and none to delete it from a device.
 - One signature when the name or the picture of the profile changes, and one more to upload a new picture.
+- One signature when the servers where it puts its own files (kind 10063) change.
 - One signature when the servers where it receives files (kind 11708) change.
 - One signature a day for each of those servers, the first time the user opens a file sent there. Nothing to open a file sent by link.
 
@@ -61,7 +62,7 @@ The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two 
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.
-- [lib/src/inbox_servers.dart](lib/src/inbox_servers.dart): where the identity receives the files sent to it (kind 11708).
+- [lib/src/server_list_editor.dart](lib/src/server_list_editor.dart): how the identity changes its file servers, those where it receives files (kind 11708) and those where it puts its own (kind 10063).
 - [lib/src/vanish.dart](lib/src/vanish.dart): how the relays are asked to forget a key, when the account is deleted or a data key is replaced.
 - [lib/src/push/](lib/src/push/): the notifications of Android. [push_subscriptions.dart](lib/src/push/push_subscriptions.dart) has the message relays wake the device, [push_delivery.dart](lib/src/push/push_delivery.dart) turns a push into a message, and [message_notifications.dart](lib/src/push/message_notifications.dart) shows it. What strangers write is neither named nor quoted there.
 - [lib/src/links.dart](lib/src/links.dart): the `nostr:` links the system gives iolite on Android, iOS and macOS. Those of a person open the conversation with them.

@@ -14,10 +14,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
-import 'package:iolite/src/inbox_servers.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
+import 'package:iolite/src/server_list_editor.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/keys_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
@@ -58,6 +58,19 @@ class _NotBackedUp extends Session {
 }
 
 class _NoDataSigners implements DataSigners {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Fails to read the list as long as [silent].
+class _SilentRelays implements ServerListEditor {
+  var silent = true;
+
+  @override
+  Future<Nip01Event?> read() async => silent
+      ? throw const ServerListNotReadException('wss://relay.test: timeout')
+      : null;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -376,7 +389,7 @@ void main() {
         _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
           ..chat = chat
           ..dataSigners = chat.dataSigners
-          ..inboxServers = InboxServersEditor(
+          ..inboxServers = ServerListEditor(
             identity: chat.identity,
             fetcher: OutboxFetcher(
               reqs: chat.reqs,
@@ -415,6 +428,172 @@ void main() {
     await tester.runAsync(relayManager.dispose);
     await tester.runAsync(relay.stop);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('the identity chooses where it puts its files', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = LocalOnly();
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    final session =
+        _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
+          ..chat = chat
+          ..dataSigners = chat.dataSigners
+          ..blossomServers = ServerListEditor(
+            identity: chat.identity,
+            fetcher: BlossomServersFetcher(
+              reqs: chat.reqs,
+              relays: [relay.url],
+              timeout: const Duration(minutes: 1),
+              maxAge: Duration.zero,
+            ),
+            queue: chat.queue,
+            indexers: [relay.url],
+          );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(session: session),
+      ),
+    );
+    final none = find.text(
+      'You have not chosen any. '
+      'iolite uses these: blossom.yakihonne.com, nostr.download.',
+    );
+    await until(() => none.evaluate().isNotEmpty);
+    expect(find.text('Files you send'), findsOneWidget);
+
+    // after the message relays
+    final edit = find.widgetWithText(TextButton, 'Edit').at(1);
+    final save = find.widgetWithText(FilledButton, 'Save servers');
+    final field = find.byType(TextField);
+    List<List<String>>? saved() => relay
+        .matchingEvents(Filter(authors: [chat.me], kinds: [10063]))
+        .singleOrNull
+        ?.tags;
+    bool canSave() => tester.widget<FilledButton>(save).onPressed != null;
+
+    await tester.tap(edit);
+    await tester.pump();
+    expect(canSave(), isFalse);
+    // a pasted list, each server once however it was written
+    await tester.enterText(
+      field,
+      'files.example.com/\nhttps://FILES.example.com nope',
+    );
+    await tester.pump();
+    expect(find.text('https://files.example.com'), findsOneWidget);
+    expect(find.text('"nope" is not a server address.'), findsOneWidget);
+    await tester.tap(save);
+    await tester.pump();
+    expect(saved(), isNull);
+
+    await tester.enterText(field, '');
+    await tester.pump();
+    final [kept, _] = defaultBlossomServers;
+    await tester.tap(find.byTooltip('Add $kept'));
+    await tester.pump();
+    expect(find.byTooltip('Add $kept'), findsNothing);
+    await tester.tap(save);
+    await until(() => save.evaluate().isEmpty && saved() != null);
+    expect(saved(), [
+      ['server', 'https://files.example.com'],
+      ['server', kept],
+    ]);
+    expect(none, findsNothing);
+    expect(find.text('https://files.example.com'), findsOneWidget);
+
+    // more servers are offered to who asks for them
+    await tester.tap(edit);
+    await tester.pump();
+    final [picked, ...others] = otherBlossomServers;
+    expect(find.byTooltip('Add $picked'), findsNothing);
+    await tester.tap(find.text('Other servers that take your files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add $picked'));
+    await tester.pump();
+    expect(find.byTooltip('Add $picked'), findsNothing);
+    for (final other in others) {
+      expect(find.byTooltip('Add $other'), findsOneWidget);
+    }
+    await tester.tap(save);
+    await until(() => save.evaluate().isEmpty && saved()!.length == 3);
+    expect(saved()!.last, ['server', picked]);
+
+    // without a server, the default ones are used again
+    await tester.tap(edit);
+    await tester.pump();
+    for (final server in ['https://files.example.com', kept, picked]) {
+      await tester.tap(find.byTooltip('Remove $server'));
+      await tester.pump();
+    }
+    await tester.pump();
+    await tester.tap(save);
+    await until(() => save.evaluate().isEmpty && saved()!.isEmpty);
+    expect(none, findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relayManager.dispose);
+    await tester.runAsync(relay.stop);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a list of file servers that was not read is not edited', (
+    tester,
+  ) async {
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    addTearDown(relayManager.dispose);
+    final editor = _SilentRelays();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(
+          session:
+              Session(
+                  _Services(Profiles(NoProfile()), relayManager),
+                  const Bip340SignerFactory().createWithNewKeyPair(),
+                )
+                ..dataSigners = _NoDataSigners()
+                ..blossomServers = editor,
+        ),
+      ),
+    );
+    await tester.pump();
+    // of the files, then of the data relays
+    final edit = find.widgetWithText(TextButton, 'Edit').first;
+    bool canEdit() => tester.widget<TextButton>(edit).onPressed != null;
+    expect(find.textContaining('iolite will not rewrite it'), findsOneWidget);
+    expect(find.textContaining('You have not chosen any'), findsNothing);
+    expect(canEdit(), isFalse);
+
+    editor.silent = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(find.textContaining('You have not chosen any'), findsOneWidget);
+    expect(canEdit(), isTrue);
   });
 
   group('the nsec of the identity', () {

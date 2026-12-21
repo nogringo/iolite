@@ -6,17 +6,19 @@ typedef AddressedEvent = ({Nip01Event event, List<RelayUrl> relays});
 
 /// What a new identity publishes for others to write to it: its relay list
 /// (kind 10002), which names [relays], where it receives messages (kind
-/// 10050), [messageRelays], and where it receives files (kind 11708),
+/// 10050), [messageRelays], where it puts its files (kind 10063),
+/// [blossomServers], and where it receives files (kind 11708),
 /// [inboxServers], when there are some.
 ///
 /// The relay list also goes to [indexers], where clients look for it. The
 /// list of message relays goes to the relays it names, which may take
 /// messages only for who has such a list there, and to [relays], where
-/// senders look for it, as the list of inbox servers does.
+/// senders look for it, as they do for the lists of servers.
 Future<List<AddressedEvent>> newIdentityLists({
   required NostrSigner signer,
   required List<RelayUrl> relays,
   required List<RelayUrl> messageRelays,
+  required List<String> blossomServers,
   List<String> inboxServers = const [],
   required List<RelayUrl> indexers,
 }) async {
@@ -39,6 +41,10 @@ Future<List<AddressedEvent>> newIdentityLists({
     (
       event: await list(10050, 'relay', messageRelays),
       relays: {...messageRelays, ...relays}.toList(),
+    ),
+    (
+      event: await list(10063, 'server', blossomServers),
+      relays: {...relays, ...indexers}.toList(),
     ),
     if (inboxServers.isNotEmpty)
       (

@@ -7,6 +7,8 @@ import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/blossom_uploads.dart';
+import 'package:iolite/src/config.dart';
 import 'package:iolite/src/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -58,6 +60,28 @@ void main() {
     await services.eraseAccount();
     expect(services.session.value, isNull);
     expect(await traces(services, kept.publicKey), isEmpty);
+    await services.queue.dispose();
+  });
+
+  test('a new identity lists its file servers, and the next upload goes to '
+      'those it changes them for', () async {
+    final services = await Services.create();
+    await services.createIdentity();
+    final session = services.session.value!;
+    Future<List<String>> used() => blossomServersFor(
+      services.blossomServers,
+      session.pubkey,
+      fallback: ['none listed'],
+    );
+    expect(await used(), defaultBlossomServers);
+
+    final editor = session.blossomServers!;
+    await editor.save(
+      current: await editor.read(),
+      servers: ['https://files.example.com'],
+    );
+    expect(await used(), ['https://files.example.com']);
+    await services.eraseAccount();
     await services.queue.dispose();
   });
 

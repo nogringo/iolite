@@ -14,10 +14,11 @@ void main() {
 
   test('a new identity says where it writes and where it receives', () async {
     final signer = const Bip340SignerFactory().createWithNewKeyPair();
-    final [relayList, dmRelays] = await newIdentityLists(
+    final [relayList, dmRelays, blossomServers] = await newIdentityLists(
       signer: signer,
       relays: [own],
       messageRelays: [inbox, own],
+      blossomServers: ['https://one.example.com', 'https://two.example.com'],
       indexers: [indexer, own],
     );
 
@@ -31,7 +32,14 @@ void main() {
     expect(dmRelaysOf(dmRelays.event), [inbox, own]);
     expect(dmRelays.relays, [inbox, own]);
 
-    for (final (:event, relays: _) in [relayList, dmRelays]) {
+    expect(blossomServers.event.kind, 10063);
+    expect(blossomServersOf(blossomServers.event), [
+      'https://one.example.com',
+      'https://two.example.com',
+    ]);
+    expect(blossomServers.relays, [own, indexer]);
+
+    for (final (:event, relays: _) in [relayList, dmRelays, blossomServers]) {
       expect(event.pubkey, signer.publicKey);
       expect(await Bip340EventVerifier().verify(event), isTrue);
     }
@@ -43,14 +51,16 @@ void main() {
       signer: signer,
       relays: [own],
       messageRelays: [inbox],
+      blossomServers: defaultBlossomServers,
       indexers: [indexer],
     );
-    expect(lists, hasLength(2), reason: 'no inbox server, no list');
+    expect(lists, hasLength(3), reason: 'no inbox server, no list');
 
-    final [_, _, inboxServers] = await newIdentityLists(
+    final [_, _, _, inboxServers] = await newIdentityLists(
       signer: signer,
       relays: [own],
       messageRelays: [inbox],
+      blossomServers: defaultBlossomServers,
       inboxServers: ['https://files.example.com'],
       indexers: [indexer],
     );

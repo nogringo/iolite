@@ -29,7 +29,6 @@ import 'data_keys/data_key_list.dart';
 import 'data_keys/data_signers.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
-import 'inbox_servers.dart';
 import 'language.dart';
 import 'links.dart';
 import 'message_relay_checks.dart';
@@ -44,6 +43,7 @@ import 'push/push_server.dart';
 import 'push/push_subscriptions.dart';
 import 'relay_list_editor.dart';
 import 'self_list.dart';
+import 'server_list_editor.dart';
 import 'signers/saved_identities.dart';
 import 'signers/signer_codec.dart';
 import 'storage/local_decryption_cache.dart';
@@ -162,6 +162,8 @@ class Services {
     final blossomServers = BlossomServersFetcher(
       reqs: reqs,
       nip65Fetcher: nip65,
+      cache: cache,
+      checks: checks,
     );
     // Its own keychain service, or it would share its entries with every app
     // that uses the default one. The data protection keychain needs an
@@ -432,12 +434,13 @@ class Services {
       signer: signer,
       relays: fallbackRelays.map(RelayUrl.parse).toList(),
       messageRelays: defaultMessageRelays.map(RelayUrl.parse).toList(),
+      blossomServers: defaultBlossomServers,
       inboxServers: [if (fileServer != '') fileServer],
       indexers: defaultIndexerRelays,
     );
     await _saved.add(signer);
     for (final (:event, :relays) in lists) {
-      // the fetchers of both lists share it
+      // the fetchers of these lists share it
       await nip65.cache?.save(event);
       await queue.publish(
         event,
@@ -570,7 +573,12 @@ class Session extends ChangeNotifier {
   ChatService? chat;
   ProfileEditor? profile;
   RelayListEditor? relayList;
-  InboxServersEditor? inboxServers;
+
+  /// Where the identity receives files.
+  ServerListEditor? inboxServers;
+
+  /// Where the identity puts the files it sends by link.
+  ServerListEditor? blossomServers;
   late final messageRelayChecks = MessageRelayChecks(
     relayManager: services.relayManager,
     reqs: services.reqs,
@@ -731,13 +739,23 @@ class Session extends ChangeNotifier {
       ],
       onSaved: (list) async => chat?.useRelayList(list),
     );
-    inboxServers = InboxServersEditor(
+    inboxServers = ServerListEditor(
       identity: identity,
       fetcher: OutboxFetcher(
         reqs: services.reqs,
         kind: kInboxServersKind,
         nip65Fetcher: services.nip65,
         cache: services.inboxServers.cache,
+        maxAge: Duration.zero,
+      ),
+      queue: services.queue,
+    );
+    blossomServers = ServerListEditor(
+      identity: identity,
+      fetcher: BlossomServersFetcher(
+        reqs: services.reqs,
+        nip65Fetcher: services.nip65,
+        cache: services.blossomServers.cache,
         maxAge: Duration.zero,
       ),
       queue: services.queue,

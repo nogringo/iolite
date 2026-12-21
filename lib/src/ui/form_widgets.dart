@@ -48,6 +48,24 @@ class KeyRole extends StatelessWidget {
   );
 }
 
+/// More choices under a title, which show once the user asks for them.
+class FoldedChoices extends StatelessWidget {
+  final String title;
+  final Widget child;
+
+  FoldedChoices({required this.title, required this.child})
+    : super(key: PageStorageKey(title));
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    title: Text(title, style: Theme.of(context).textTheme.labelLarge),
+    tilePadding: const EdgeInsetsDirectional.only(end: 8),
+    shape: const Border(),
+    collapsedShape: const Border(),
+    children: [child],
+  );
+}
+
 /// What went wrong, read out by a screen reader when it appears.
 class ErrorText extends StatelessWidget {
   final String text;

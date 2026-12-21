@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
@@ -9,15 +10,16 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_service.dart';
 import '../config.dart';
 import '../data_keys/data_key_list.dart';
-import '../inbox_servers.dart';
 import '../message_relay_checks.dart';
 import '../profiles.dart';
 import '../publish_refusals.dart';
 import '../relay_list_editor.dart';
+import '../server_list_editor.dart';
 import '../services.dart';
 import '../signers/signer_codec.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
+import 'file_servers_dialog.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'move_to_signer_dialog.dart';
@@ -213,6 +215,10 @@ class KeysScreen extends StatelessWidget {
               ],
               if (session.inboxServers case final editor?)
                 _InboxServers(editor: editor),
+              if (session.blossomServers case final editor?) ...[
+                const SizedBox(height: 20),
+                _BlossomServers(editor: editor),
+              ],
               if (session.relayList case final editor?) ...[
                 const SizedBox(height: 20),
                 _ProfileRelays(
@@ -605,6 +611,40 @@ class _CopyTextButtonState extends State<_CopyTextButton> {
   );
 }
 
+/// The title of a list, with the button that edits it.
+class _EditableTitle extends StatelessWidget {
+  final String title;
+
+  /// Null while the list can't be edited.
+  final VoidCallback? onEdit;
+
+  const _EditableTitle({required this.title, required this.onEdit});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          ),
+        ),
+        _Actions([
+          TextButton(
+            // no least width: a short label would sit in the middle of it
+            style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
+            onPressed: onEdit,
+            // the screen has one of these per list
+            child: Text(l10n.edit, semanticsLabel: '${l10n.edit}, $title'),
+          ),
+        ], atEnd: true),
+      ],
+    );
+  }
+}
+
 /// A list of relays under its title, with what they are for.
 class _RelaysSection extends StatelessWidget {
   final Services services;
@@ -636,51 +676,27 @@ class _RelaysSection extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _EditableTitle(title: title, onEdit: onEdit),
+      Text(body),
+      const SizedBox(height: 8),
+      for (final relay in relays)
+        RelayTile(
+          services: services,
+          relay: relay,
+          detailed: false,
           children: [
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ),
-            _Actions([
-              TextButton(
-                // no least width: a short label would sit in the middle of it
-                style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
-                onPressed: onEdit,
-                // the screen has one of these per list
-                child: Text(l10n.edit, semanticsLabel: '${l10n.edit}, $title'),
-              ),
-            ], atEnd: true),
+            if (notes[relay] case final note?) ...[
+              RelayNoteText(note),
+              if (note.level == RelayNoteLevel.problem) ?fixOf?.call(relay),
+            ],
           ],
         ),
-        Text(body),
-        const SizedBox(height: 8),
-        for (final relay in relays)
-          RelayTile(
-            services: services,
-            relay: relay,
-            detailed: false,
-            children: [
-              if (notes[relay] case final note?) ...[
-                RelayNoteText(note),
-                if (note.level == RelayNoteLevel.problem) ?fixOf?.call(relay),
-              ],
-            ],
-          ),
-        ?status,
-      ],
-    );
-  }
+      ?status,
+    ],
+  );
 }
 
 /// Where the identity receives its messages (kind 10050), each relay checked
@@ -934,30 +950,15 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
   );
 }
 
-/// Where the identity receives the files sent to it (kind 11708), read when
-/// the screen opens. Shown once there is a server to offer or to take off.
-class _InboxServers extends StatefulWidget {
-  final InboxServersEditor editor;
-
-  const _InboxServers({required this.editor});
-
-  @override
-  State<_InboxServers> createState() => _InboxServersState();
-}
-
-class _InboxServersState extends State<_InboxServers> {
+/// Reads a list of file servers when the screen opens.
+mixin _ServerListReader<W extends StatefulWidget> on State<W> {
   Nip01Event? _current;
   var _loading = true;
-  var _saving = false;
 
   /// Why the list was not read. Nothing is saved then.
   String? _notRead;
-  String? _failure;
 
-  /// It stays once it showed a server, which the user may have taken off.
-  var _isShown = false;
-
-  static final _offered = fileServer == '' ? null : Uri.parse(fileServer);
+  ServerListEditor get _editor;
 
   @override
   void initState() {
@@ -971,14 +972,111 @@ class _InboxServersState extends State<_InboxServers> {
       _notRead = null;
     });
     try {
-      final current = await widget.editor.read();
+      final current = await _editor.read();
       if (!mounted) return;
       _current = current;
-    } on InboxServersNotReadException catch (e) {
+    } on ServerListNotReadException catch (e) {
       _notRead = e.reason;
     }
     if (mounted) setState(() => _loading = false);
   }
+}
+
+/// Where the identity puts the files it sends by link and its picture (kind
+/// 10063).
+class _BlossomServers extends StatefulWidget {
+  final ServerListEditor editor;
+
+  const _BlossomServers({required this.editor});
+
+  @override
+  State<_BlossomServers> createState() => _BlossomServersState();
+}
+
+class _BlossomServersState extends State<_BlossomServers>
+    with _ServerListReader {
+  @override
+  ServerListEditor get _editor => widget.editor;
+
+  /// Used while the identity names none.
+  static final _defaultHosts = [
+    if (fileServer != '') fileServer,
+    ...defaultBlossomServers,
+  ].map((server) => Uri.parse(server).authority).join(', ');
+
+  Future<void> _save(List<String> servers) async {
+    final saved = await _editor.save(current: _current, servers: servers);
+    if (mounted) setState(() => _current = saved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final current = _current;
+    final servers = current == null
+        ? const <BlossomServerUrl>[]
+        : blossomServersOf(current);
+    final notRead = _notRead;
+    final none = l10n.blossomServersNone(_defaultHosts);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _EditableTitle(
+          title: l10n.blossomServers,
+          onEdit: _loading || notRead != null
+              ? null
+              : () => showFileServersDialog(
+                  context,
+                  title: l10n.blossomServers,
+                  helper: l10n.blossomServersHelper,
+                  whenEmpty: none,
+                  initial: servers,
+                  offered: defaultBlossomServers,
+                  foldedTitle: l10n.otherBlossomServers,
+                  folded: otherBlossomServers,
+                  onSave: _save,
+                ),
+        ),
+        Text(l10n.blossomServersBody),
+        const SizedBox(height: 8),
+        if (_loading)
+          LinearProgressIndicator(semanticsLabel: l10n.loading)
+        else if (notRead != null)
+          _RelaysProblem(text: l10n.serverListNotRead(notRead), onRetry: _load)
+        else if (servers.isEmpty)
+          Text(none),
+        for (final server in servers)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(server),
+          ),
+      ],
+    );
+  }
+}
+
+/// Where the identity receives the files sent to it (kind 11708), read when
+/// the screen opens. Shown once there is a server to offer or to take off.
+class _InboxServers extends StatefulWidget {
+  final ServerListEditor editor;
+
+  const _InboxServers({required this.editor});
+
+  @override
+  State<_InboxServers> createState() => _InboxServersState();
+}
+
+class _InboxServersState extends State<_InboxServers> with _ServerListReader {
+  @override
+  ServerListEditor get _editor => widget.editor;
+
+  var _saving = false;
+  String? _failure;
+
+  /// It stays once it showed a server, which the user may have taken off.
+  var _isShown = false;
+
+  static final _offered = fileServer == '' ? null : Uri.parse(fileServer);
 
   Future<void> _save(List<String> servers) async {
     final l10n = context.l10n;
@@ -987,10 +1085,7 @@ class _InboxServersState extends State<_InboxServers> {
       _failure = null;
     });
     try {
-      final saved = await widget.editor.save(
-        current: _current,
-        servers: servers,
-      );
+      final saved = await _editor.save(current: _current, servers: servers);
       if (mounted) _current = saved;
     } on SignerRequestException catch (e) {
       _failure = l10n.signerDidNotAnswer('$e');
@@ -1027,7 +1122,7 @@ class _InboxServersState extends State<_InboxServers> {
             LinearProgressIndicator(semanticsLabel: l10n.loading)
           else if (notRead != null)
             _RelaysProblem(
-              text: l10n.inboxServersNotRead(notRead),
+              text: l10n.serverListNotRead(notRead),
               onRetry: _load,
             )
           else if (servers.isEmpty)
