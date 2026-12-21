@@ -604,8 +604,9 @@
   "messageRelays": "Message relays",
   "messageRelaysBody": "Where others send you their messages. One to three are enough, and the best ones show them to nobody else.",
   "inboxServers": "Files sent to you",
-  "inboxServersBody": "Where others put the files they send you. Nobody else can download them there, but the server learns who they are for.",
+  "inboxServersBody": "Where others put the files they send you. A server made for this lets nobody else download them, but learns who they are for.",
   "inboxServersNone": "None. The files sent to you go by link: whoever has it can download them, encrypted.",
+  "inboxServersHelper": "Each file goes to all of them, three at most. Choose servers that keep a file for its recipient: an ordinary Blossom server lets whoever has the link download it, encrypted.",
   "receiveFilesOn": "Receive files on {server}",
   "@receiveFilesOn": {
     "placeholders": {

@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/blossom_uploads.dart';
 import 'package:iolite/src/config.dart';
+import 'package:iolite/src/server_list_editor.dart';
 import 'package:iolite/src/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -81,6 +82,16 @@ void main() {
       servers: ['https://files.example.com'],
     );
     expect(await used(), ['https://files.example.com']);
+    await services.eraseAccount();
+    await services.queue.dispose();
+  });
+
+  test('a new identity receives files on the server of iolite', () async {
+    final services = await Services.create();
+    await services.createIdentity();
+    final list = await services.session.value!.inboxServers!.read();
+    expect(inboxServersIn(list), [defaultInboxServer]);
+    expect(defaultBlossomServers, isNot(contains(defaultInboxServer)));
     await services.eraseAccount();
     await services.queue.dispose();
   });

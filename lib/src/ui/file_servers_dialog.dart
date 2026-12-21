@@ -11,7 +11,7 @@ import 'l10n.dart';
 /// happens then. What it throws is shown, and the dialog stays open.
 ///
 /// The servers of [offered] that the list lacks are shown under it. Those of
-/// [folded] too, under [foldedTitle], once the user asks for them.
+/// [folded] too, each list under its title, once the user asks for them.
 Future<void> showFileServersDialog(
   BuildContext context, {
   required String title,
@@ -19,8 +19,7 @@ Future<void> showFileServersDialog(
   required String whenEmpty,
   required List<BlossomServerUrl> initial,
   required List<String> offered,
-  required String foldedTitle,
-  required List<String> folded,
+  Map<String, List<String>> folded = const {},
   required Future<void> Function(List<BlossomServerUrl> servers) onSave,
 }) => showDialog<void>(
   context: context,
@@ -30,7 +29,6 @@ Future<void> showFileServersDialog(
     whenEmpty: whenEmpty,
     initial: initial,
     offered: offered,
-    foldedTitle: foldedTitle,
     folded: folded,
     onSave: onSave,
   ),
@@ -42,8 +40,7 @@ class _FileServersDialog extends StatefulWidget {
   final String whenEmpty;
   final List<BlossomServerUrl> initial;
   final List<String> offered;
-  final String foldedTitle;
-  final List<String> folded;
+  final Map<String, List<String>> folded;
   final Future<void> Function(List<BlossomServerUrl> servers) onSave;
 
   const _FileServersDialog({
@@ -52,7 +49,6 @@ class _FileServersDialog extends StatefulWidget {
     required this.whenEmpty,
     required this.initial,
     required this.offered,
-    required this.foldedTitle,
     required this.folded,
     required this.onSave,
   });
@@ -141,7 +137,10 @@ class _FileServersDialogState extends State<_FileServersDialog> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final offered = _leftOf(widget.offered);
-    final folded = _leftOf(widget.folded);
+    final folded = {
+      for (final MapEntry(key: title, value: servers) in widget.folded.entries)
+        title: _leftOf(servers),
+    };
     return AlertDialog(
       title: Text(widget.title),
       scrollable: true,
@@ -192,13 +191,14 @@ class _FileServersDialogState extends State<_FileServersDialog> {
               Text(l10n.recommendedRelays, style: theme.textTheme.labelLarge),
               for (final server in offered) _offer(server),
             ],
-            if (folded.isNotEmpty)
-              FoldedChoices(
-                title: widget.foldedTitle,
-                child: Column(
-                  children: [for (final server in folded) _offer(server)],
+            for (final MapEntry(key: title, value: servers) in folded.entries)
+              if (servers.isNotEmpty)
+                FoldedChoices(
+                  title: title,
+                  child: Column(
+                    children: [for (final server in servers) _offer(server)],
+                  ),
                 ),
-              ),
           ],
         ),
       ),

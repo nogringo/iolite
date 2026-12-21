@@ -1032,8 +1032,7 @@ class _BlossomServersState extends State<_BlossomServers>
                   whenEmpty: none,
                   initial: servers,
                   offered: defaultBlossomServers,
-                  foldedTitle: l10n.otherBlossomServers,
-                  folded: otherBlossomServers,
+                  folded: {l10n.otherBlossomServers: otherBlossomServers},
                   onSave: _save,
                 ),
         ),
@@ -1056,7 +1055,7 @@ class _BlossomServersState extends State<_BlossomServers>
 }
 
 /// Where the identity receives the files sent to it (kind 11708), read when
-/// the screen opens. Shown once there is a server to offer or to take off.
+/// the screen opens.
 class _InboxServers extends StatefulWidget {
   final ServerListEditor editor;
 
@@ -1073,20 +1072,30 @@ class _InboxServersState extends State<_InboxServers> with _ServerListReader {
   var _saving = false;
   String? _failure;
 
-  /// It stays once it showed a server, which the user may have taken off.
-  var _isShown = false;
-
-  static final _offered = fileServer == '' ? null : Uri.parse(fileServer);
+  static final _offered = Uri.parse(defaultInboxServer);
 
   Future<void> _save(List<String> servers) async {
+    final saved = await _editor.save(
+      current: _current,
+      servers: [for (final server in servers) Uri.parse(server).origin],
+    );
+    if (mounted) {
+      setState(() {
+        _current = saved;
+        _failure = null;
+      });
+    }
+  }
+
+  /// Adds the server offered under the list, in one click.
+  Future<void> _addOffered(List<String> servers) async {
     final l10n = context.l10n;
     setState(() {
       _saving = true;
       _failure = null;
     });
     try {
-      final saved = await _editor.save(current: _current, servers: servers);
-      if (mounted) _current = saved;
+      await _save([...servers, _offered.origin]);
     } on SignerRequestException catch (e) {
       _failure = l10n.signerDidNotAnswer('$e');
     }
@@ -1097,11 +1106,7 @@ class _InboxServersState extends State<_InboxServers> with _ServerListReader {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final servers = inboxServersIn(_current);
-    final offered = _offered;
-    final canOffer =
-        offered != null && !servers.contains(offered.origin) && !_loading;
-    _isShown |= servers.isNotEmpty || offered != null;
-    if (!_isShown) return const SizedBox.shrink();
+    final canOffer = !servers.contains(_offered.origin) && !_loading;
     final notRead = _notRead;
     final canEdit = !_loading && !_saving && notRead == null;
     return Padding(
@@ -1109,12 +1114,19 @@ class _InboxServersState extends State<_InboxServers> with _ServerListReader {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              l10n.inboxServers,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+          _EditableTitle(
+            title: l10n.inboxServers,
+            onEdit: canEdit
+                ? () => showFileServersDialog(
+                    context,
+                    title: l10n.inboxServers,
+                    helper: l10n.inboxServersHelper,
+                    whenEmpty: l10n.inboxServersNone,
+                    initial: servers.map(BlossomServerUrl.parse).toList(),
+                    offered: const [defaultInboxServer],
+                    onSave: _save,
+                  )
+                : null,
           ),
           Text(l10n.inboxServersBody),
           const SizedBox(height: 8),
@@ -1128,26 +1140,16 @@ class _InboxServersState extends State<_InboxServers> with _ServerListReader {
           else if (servers.isEmpty)
             Text(l10n.inboxServersNone),
           for (final server in servers)
-            Row(
-              children: [
-                Expanded(child: Text(server)),
-                IconButton(
-                  tooltip: l10n.removeRelay(server),
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: canEdit
-                      ? () => _save([...servers]..remove(server))
-                      : null,
-                ),
-              ],
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(server),
             ),
           if (canOffer && notRead == null)
             _Actions([
               TextButton.icon(
                 icon: const Icon(Icons.add, size: 18),
-                label: Text(l10n.receiveFilesOn(offered.host)),
-                onPressed: canEdit
-                    ? () => _save([...servers, offered.origin])
-                    : null,
+                label: Text(l10n.receiveFilesOn(_offered.host)),
+                onPressed: canEdit ? () => _addOffered(servers) : null,
               ),
             ]),
           if (_failure case final failure?) ErrorText(failure),

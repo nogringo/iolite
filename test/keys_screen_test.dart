@@ -349,7 +349,7 @@ void main() {
   });
 
   testWidgets('the identity takes off a server where it receives '
-      'files', (tester) async {
+      'files, takes the one offered, and adds another', (tester) async {
     tester.view.physicalSize = const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -411,8 +411,17 @@ void main() {
     await until(() => find.text(server).evaluate().isNotEmpty);
     expect(find.text('Files sent to you'), findsOneWidget);
 
+    // after the message relays
+    final edit = find.widgetWithText(TextButton, 'Edit').at(1);
+    final save = find.widgetWithText(FilledButton, 'Save servers');
+    expect(find.byTooltip('Remove $server'), findsNothing);
+    await tester.tap(edit);
+    await tester.pump();
     await tester.tap(find.byTooltip('Remove $server'));
-    await until(() => find.textContaining('go by link').evaluate().isNotEmpty);
+    await tester.pump();
+    await tester.tap(save);
+    await until(() => save.evaluate().isEmpty);
+    expect(find.textContaining('go by link'), findsOneWidget);
     List<Nip01Event> held() => relay.matchingEvents(
       Filter(authors: [chat.me], kinds: [kInboxServersKind]),
     );
@@ -420,6 +429,30 @@ void main() {
     expect(held().single.tags, [
       ['client', 'another app'],
     ]);
+
+    final offered = Uri.parse(defaultInboxServer).host;
+    await tester.tap(find.text('Receive files on $offered'));
+    await until(() => find.text(defaultInboxServer).evaluate().isNotEmpty);
+    await until(() => held().single.tags.length == 2);
+    expect(held().single.tags, [
+      ['server', defaultInboxServer],
+      ['client', 'another app'],
+    ]);
+    expect(find.text('Receive files on $offered'), findsNothing);
+
+    await tester.tap(edit);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'other.example.com/files');
+    await tester.pump();
+    await tester.tap(save);
+    await until(() => save.evaluate().isEmpty);
+    await until(() => held().single.tags.length == 3);
+    expect(held().single.tags, [
+      ['server', defaultInboxServer],
+      ['server', 'https://other.example.com'],
+      ['client', 'another app'],
+    ]);
+    expect(find.text('https://other.example.com'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     var closed = false;

@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. A new identity receives its messages on its relay, and iolite shows nothing of the other services until it is built with their addresses: see its [README](../README.md#run) and the [open points](#open-points).
+Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. A new identity receives its messages on its relay and its files on its file server, and iolite uses nothing else of it until it is built with the addresses of its services: see its [README](../README.md#run) and the [open points](#open-points).
 
 ## Principles
 
@@ -300,9 +300,9 @@ The default scheduler becomes the one of this server: its address and its key, w
 2. **One key per file.** On this server, each upload is signed by a key made for it, kept under the data keys with the copy of the message, to delete the file from any device. A data key would be seen from the same address as the identity on the relay. The public servers get that key too, so that they cannot tell that two files come from the same person. The servers of the user's kind 10063 still get the data key, which they may have allowed. A new identity lists the two public ones there, so they get its data key.
 3. **Where a file goes.** In this order:
     1. In a conversation between two people, when the recipient has a kind 11708: to the servers it lists, for the recipient and the key made for the file. With that key, the other devices of the sender can read the file too.
-    2. Otherwise by link: to the servers of the user's kind 10063 when there are some, or else to this one, and to the public ones of today when it does not take it. A new identity has a kind 10063, without this server, which would forget its profile picture: what it sends by link does not come here.
+    2. Otherwise by link: to the servers of the user's kind 10063 when there are some, or else to this one, when iolite is built with its address, and to the public ones of today when it does not take it. A new identity has a kind 10063, without this server, which would forget its profile picture: what it sends by link does not come here.
 4. **A file for a group goes by link.** The token of the upload would list the members of the group to the server. Between two people it names one recipient, as the gift wrap does on the relay.
-5. **A new identity lists this server in its kind 11708**, next to its kind 10050. An existing one is offered it on the screen of its keys and relays, where it also takes a server off.
+5. **A new identity lists this server in its kind 11708**, next to its kind 10050. An existing one is offered it on the screen of its keys and relays, where it also takes a server off, or adds another by its address. Both are so since 2026-12-21, without any address to build iolite with.
 6. **Reading a file sent to the user's inbox server** needs a token signed by the identity. One token without an `x` tag serves every file of a server for a day, and iolite asks for it when the user opens a file, not before. This adds an entry to the list of what the identity signs in [data-keys.md](data-keys.md#who-signs-what).
 7. **Scheduled files go to the public servers of today.** They may leave up to a year later, and this one would have deleted them.
 8. **The profile picture stays where it is**, on servers that keep it.
@@ -408,7 +408,7 @@ Each step is useful without the next.
 
 ## Open points
 
-1. **The domain.** `inbox.iolite.uid.ovh`, one name for everything, which leaves `iolite.uid.ovh` free for the web app. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them. Since 2026-12-21, each new identity names it in its kind 10050. A domain of iolite's own can still take its place at little cost until a public build.
+1. **The domain.** `inbox.iolite.uid.ovh`, one name for everything, which leaves `iolite.uid.ovh` free for the web app. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them. Since 2026-12-21, each new identity names it in both. A domain of iolite's own can still take its place at little cost until a public build.
 2. **The limits.** The figures of this document are first guesses, to set again with real use.
 3. **The size of the scheduler.** One address can schedule 100 MB a day, up to a year ahead, and nothing limits all of them together. The store of scheduler-dvm needs a limit in bytes, as the relay and the files have.
 4. **Scheduled files.** With the scheduler and the files in one place, a file could be kept until four weeks after its message goes out. The server would have to learn which file goes with which request.

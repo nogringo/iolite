@@ -435,7 +435,7 @@ class Services {
       relays: fallbackRelays.map(RelayUrl.parse).toList(),
       messageRelays: defaultMessageRelays.map(RelayUrl.parse).toList(),
       blossomServers: defaultBlossomServers,
-      inboxServers: [if (fileServer != '') fileServer],
+      inboxServers: [defaultInboxServer],
       indexers: defaultIndexerRelays,
     );
     await _saved.add(signer);

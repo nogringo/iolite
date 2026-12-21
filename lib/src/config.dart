@@ -13,9 +13,8 @@ const appName = 'iolite';
 const fallbackRelays = ['wss://relay.primal.net', 'wss://offchain.pub'];
 
 /// Those of an iolite-server (docs/services.md) to use in place of the one at
-/// inbox.iolite.uid.ovh, of which iolite only uses the relay until a public
-/// build: a list that names the relay or the file server costs each user a
-/// signature to change. To try one, see the README.
+/// inbox.iolite.uid.ovh, of which iolite only uses the relay, and the file
+/// server to receive files, until a public build. To try one, see the README.
 const inboxRelay = String.fromEnvironment('INBOX_RELAY');
 const pushServer = String.fromEnvironment('PUSH_SERVER');
 const fileServer = String.fromEnvironment('FILE_SERVER');
@@ -98,6 +97,16 @@ const otherDataRelays = [
   'wss://relay.nostu.be',
   'wss://nostr.computingcache.com',
 ];
+
+/// Where a new identity receives the files sent to it (kind 11708), and what is
+/// offered to the others. It serves a file to its recipient alone, and forgets
+/// it after four weeks: the device keeps those it opened. That is why it is not
+/// in [defaultBlossomServers], which have the picture of the profile.
+///
+/// Checked on 2026-12-21: it takes an encrypted file from an unknown key.
+const defaultInboxServer = fileServer == ''
+    ? 'https://inbox.iolite.uid.ovh'
+    : fileServer;
 
 /// What a new identity lists as its Blossom servers (kind 10063), and where
 /// files go when an account lists none.

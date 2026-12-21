@@ -37,7 +37,7 @@ flutter run
 flutter test
 ```
 
-A new identity receives its messages on the relay of the [iolite-server](docs/services.md) at `inbox.iolite.uid.ovh`, and on `relay.nostrcheck.me`. The rest of a server is used only when iolite is built with its addresses, one per service: a new identity then receives its files there too, and the messages to send later go to its scheduler. `INBOX_RELAY` takes the place of `inbox.iolite.uid.ovh`. Notifications, on Android, also need an app that delivers [UnifiedPush](https://unifiedpush.org/), such as ntfy or Sunup. From an emulator, with a server that runs on the same machine:
+A new identity receives its messages on the relay of the [iolite-server](docs/services.md) at `inbox.iolite.uid.ovh`, and on `relay.nostrcheck.me`. It receives its files on the file server of that iolite-server. `INBOX_RELAY` and `FILE_SERVER` take the place of `inbox.iolite.uid.ovh`, each for its service. The rest of a server is used only when iolite is built with its addresses: the messages to send later then go to its scheduler, and, with `FILE_SERVER`, the files of an account that lists no Blossom server go there first. Notifications, on Android, also need an app that delivers [UnifiedPush](https://unifiedpush.org/), such as ntfy or Sunup. From an emulator, with a server that runs on the same machine:
 
 ```bash
 flutter run \
