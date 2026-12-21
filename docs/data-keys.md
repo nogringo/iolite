@@ -440,7 +440,7 @@ A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxin
 ## Open points
 
 1. **Kind number of the list.** 10444 is a placeholder.
-2. **NIP-07.** The working tree of dostr already passes `current_user` on encryption and decryption, uncommitted. iolite builds against it. To add a data key, the user switches the extension to the data account and iolite reads its pubkey with `getPublicKey`: whether the fork offers a better way to pick the key still has to be read from its spec.
+2. **NIP-07.** To add a data key, the user switches the extension to the data account and iolite reads its pubkey with `getPublicKey`: whether the fork offers a better way to pick the key still has to be read from its spec.
 3. **Default number of keys.** Proposal: one, with duplication as an opt-in setting.
 4. **Archiving incoming messages.** Done without deleting anything: see [Copy of a received message](#copy-of-a-received-message). The inbox relay of iolite-server forgets on its own.
 5. **Scope of the first version.** Proposal: one-to-one and group text (kind 14), read markers and drafts. Files (kind 15) and reactions (kind 7) came next.
