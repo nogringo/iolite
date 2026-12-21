@@ -2,6 +2,8 @@
 
 A NIP-17 client that applies [Separation of Identity and Data](https://jumble.social/notes/naddr1qvzqqqr4gupzpv3tq6c9rl2jx2tx4y6y5c6dj4krmse60a0vmjkea5gam3qjpfljq9v8wumn8ghj7un9d3shjtnrd3skgmmwd9sjumn9wshkuur4vgckkee5wdj8v73nds6xvu3e89hry6ny0ge8vercv5ex6urpvdmxzwphdp4kget5wcmnv7thv93hxen3x4kx2ut3w4mn2ar9qythwumn8ghj7un9d3shjtnswf5k6ctv9ehx2ap0qqg8zuj8t9mnwutewfax24t32dh85svadm3): the identity signs and opens only what involves other people, and data keys keep everything the user writes for themselves.
 
+The web version runs at https://nogringo.github.io/iolite/. Each push to `main` [builds and deploys it](.github/workflows/pages.yml).
+
 [docs/data-keys.md](docs/data-keys.md) is the protocol: the event that lists the data keys, the relays that hold their data, what is stored under them, and how each signer type reaches them.
 
 ## What the identity is asked
