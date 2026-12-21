@@ -184,6 +184,7 @@
   "noConversations": "No conversations yet.",
   "shareYourAddress": "Share your address: whoever has it can write to you, from iolite or another Nostr messaging app.",
   "copyYourAddress": "Copy your address",
+  "addYourName": "Add your name",
   "writeToSomeone": "Write to someone",
   "pickConversation": "Pick a conversation.",
   "search": "Search",
@@ -706,6 +707,10 @@
   "chooseOtherRelays": "Choose others",
   "identityPublishesDataRelays": "Your identity publishes them, encrypted, as its private relays (NIP-37). Other apps that know this list use them too.",
   "showQrCode": "Show QR code",
+  "yourAddress": "Your address",
+  "@yourAddress": {
+    "description": "Entry of the account menu that shows the npub and its QR code"
+  },
   "yourNpub": "Your Nostr address (npub)",
   "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the address.",
   "keyActive": "Active",

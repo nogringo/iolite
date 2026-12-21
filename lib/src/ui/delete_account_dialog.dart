@@ -83,12 +83,15 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       failure = e;
     }
     if (!mounted) return;
-    if (failure == null && !_fromNostr) return Navigator.of(context).pop();
+    if (failure == null && !_fromNostr) return _leave();
     setState(() {
       _step = _Step.deleted;
       _error = failure == null ? null : l10n.notAllDeleted('$failure');
     });
   }
+
+  /// Closes the screens under this dialog too: their account is gone.
+  void _leave() => Navigator.of(context).popUntil((route) => route.isFirst);
 
   void _pick(bool? fromNostr) => setState(() {
     _fromNostr = fromNostr!;
@@ -98,7 +101,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: _step != _Step.deleting,
+    canPop: _step == _Step.choosing || _step == _Step.signing,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && _step == _Step.deleted) _leave();
+    },
     child: _step == _Step.deleted ? _result(context) : _choice(context),
   );
 
@@ -126,12 +132,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.close),
-        ),
-      ],
+      actions: [TextButton(onPressed: _leave, child: Text(l10n.close))],
     );
   }
 

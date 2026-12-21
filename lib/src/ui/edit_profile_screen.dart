@@ -17,6 +17,13 @@ import 'theme.dart';
 Future<Uint8List?> _pickImage() async =>
     (await pickAttachment(fromGallery: true))?.bytes;
 
+void openProfile(BuildContext context, ProfileEditor editor) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EditProfileScreen(editor: editor),
+      ),
+    );
+
 /// Changes the name and the picture others see next to the identity.
 class EditProfileScreen extends StatefulWidget {
   final ProfileEditor editor;

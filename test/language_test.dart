@@ -116,6 +116,8 @@ void main() {
 
     await tester.tap(find.byTooltip('Account'));
     await tester.pumpAndSettle();
+    // the settings hold it once the account is set up
+    expect(find.text('Delete account'), findsOneWidget);
     await tester.tap(find.text('Language'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Français'));

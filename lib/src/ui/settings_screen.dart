@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../push/push_subscriptions.dart';
 import '../services.dart';
 import 'centered_scroll.dart';
+import 'delete_account_dialog.dart';
 import 'edit_profile_screen.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
@@ -32,8 +33,15 @@ class SettingsScreen extends StatelessWidget {
         Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => screen));
 
-    Widget entry(IconData icon, String title, VoidCallback onTap) => ListTile(
+    Widget entry(
+      IconData icon,
+      String title,
+      VoidCallback onTap, {
+      Color? color,
+    }) => ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: _gutter),
+      iconColor: color,
+      textColor: color,
       leading: Icon(icon),
       title: Text(title),
       onTap: onTap,
@@ -54,7 +62,7 @@ class SettingsScreen extends StatelessWidget {
             entry(
               Icons.person_outline,
               l10n.editProfile,
-              () => open(EditProfileScreen(editor: session.profile!)),
+              () => openProfile(context, session.profile!),
             ),
             entry(
               Icons.key_outlined,
@@ -77,6 +85,13 @@ class SettingsScreen extends StatelessWidget {
               Icons.language,
               l10n.language,
               () => showLanguageDialog(context, services.language),
+            ),
+            const Divider(height: 17, indent: _gutter, endIndent: _gutter),
+            entry(
+              Icons.delete_outline,
+              l10n.deleteAccount,
+              () => showDeleteAccountDialog(context, session),
+              color: Theme.of(context).colorScheme.error,
             ),
           ],
         ),

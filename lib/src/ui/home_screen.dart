@@ -10,6 +10,7 @@ import '../chat/models.dart';
 import '../chat/search.dart';
 import '../config.dart';
 import '../links.dart';
+import '../profile_editor.dart';
 import '../profiles.dart';
 import '../push/message_notifications.dart' show NotificationTarget;
 import '../push/push_subscriptions.dart';
@@ -17,6 +18,7 @@ import '../services.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
+import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
@@ -257,7 +259,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           )
                         : _chat.conversations.isEmpty
                         ? _Welcome(
-                            me: _chat.me,
+                            session: widget.session,
                             wide: true,
                             onNew: () => _newChat(wide: true),
                           )
@@ -294,21 +296,7 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => _newChat(wide: wide),
           ),
-          IdentityMenu(
-            session: widget.session,
-            actions: [
-              if (widget.session.backupDue)
-                PopupMenuItem(
-                  value: () => showBackupDialog(context, widget.session),
-                  child: Text(
-                    holdsIdentityKey(widget.session)
-                        ? l10n.backUpAccount
-                        : l10n.backUpDataKey,
-                  ),
-                ),
-              PopupMenuItem(value: _openSettings, child: Text(l10n.settings)),
-            ],
-          ),
+          IdentityMenu(session: widget.session, onSettings: _openSettings),
         ],
       ),
       body: Column(
@@ -399,7 +387,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? wide
                       ? _Quiet(l10n.noConversations)
                       : _Welcome(
-                          me: _chat.me,
+                          session: widget.session,
                           wide: false,
                           onNew: () => _newChat(wide: false),
                         )
@@ -907,17 +895,20 @@ class _Notice extends StatelessWidget {
   );
 }
 
-/// Nobody to read yet: how to be written to, and how to write first.
 /// How to be written to, and how to write first, for who has no conversation.
 class _Welcome extends StatefulWidget {
-  final String me;
+  final Session session;
 
   /// Whether it stands next to the list, which then says that it is empty,
   /// with the room to show the QR code at once.
   final bool wide;
   final VoidCallback onNew;
 
-  const _Welcome({required this.me, required this.wide, required this.onNew});
+  const _Welcome({
+    required this.session,
+    required this.wide,
+    required this.onNew,
+  });
 
   @override
   State<_Welcome> createState() => _WelcomeState();
@@ -930,12 +921,15 @@ class _WelcomeState extends State<_Welcome> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final npub = Npub(widget.me).encode();
+    final session = widget.session;
+    final npub = Npub(session.pubkey).encode();
     return CenteredScroll(
       maxWidth: 320,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (session.profile case final editor?)
+            _NameOffer(editor: editor, profiles: session.services.profiles),
           if (widget.wide) ...[
             Center(child: QrCodeView(data: 'nostr:$npub')),
             const SizedBox(height: 20),
@@ -964,7 +958,7 @@ class _WelcomeState extends State<_Welcome> {
             OutlinedButton.icon(
               icon: const Icon(Icons.qr_code, size: 18),
               label: Text(l10n.showQrCode),
-              onPressed: () => showNpubDialog(context, widget.me),
+              onPressed: () => showNpubDialog(context, session.pubkey),
             ),
             const SizedBox(height: 8),
           ],
@@ -973,6 +967,63 @@ class _WelcomeState extends State<_Welcome> {
       ),
     );
   }
+}
+
+/// Offers a name to an identity that has none: whoever it writes to would see
+/// an npub. Says nothing when the profile could not be read.
+class _NameOffer extends StatefulWidget {
+  final ProfileEditor editor;
+  final Profiles profiles;
+
+  const _NameOffer({required this.editor, required this.profiles});
+
+  @override
+  State<_NameOffer> createState() => _NameOfferState();
+}
+
+class _NameOfferState extends State<_NameOffer> {
+  late final Future<bool> _nameless = _isNameless();
+
+  Future<bool> _isNameless() async {
+    try {
+      final profile = await widget.editor.read();
+      return profile == null ||
+          Profile.fromContent(profile.content).name == null;
+    } on ProfileNotReadException {
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.profiles,
+    builder: (context, _) => FutureBuilder(
+      future: _nameless,
+      builder: (context, nameless) {
+        if (nameless.data == false ||
+            widget.profiles.known(widget.editor.me)?.name != null) {
+          return const SizedBox.shrink();
+        }
+        // its place is kept, so that nothing moves once the relays answered
+        return Visibility(
+          visible: nameless.hasData,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Center(
+              child: TextButton.icon(
+                icon: const Icon(Icons.person_outline, size: 18),
+                label: Text(context.l10n.addYourName),
+                onPressed: () => openProfile(context, widget.editor),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 /// What is not there, said in the middle of its place.

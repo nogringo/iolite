@@ -12,13 +12,16 @@ import 'package:iolite/src/backup.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/links.dart';
+import 'package:iolite/src/profile_editor.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/ui/edit_profile_screen.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/login_screen.dart';
 import 'package:iolite/src/ui/qr_code.dart';
+import 'package:iolite/src/ui/settings_screen.dart';
 import 'package:iolite/src/vanish.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,7 +39,7 @@ class _Services implements Services {
   @override
   final profiles = Profiles(NoProfile());
   @override
-  final identities = const [];
+  List<String> identities = const [];
 
   var created = 0;
   Exception? failure;
@@ -61,6 +64,44 @@ class _Services implements Services {
 
   @override
   Future<void> eraseAccount() async => erased = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The profile of an identity that has none yet.
+class _Editor implements ProfileEditor {
+  @override
+  final NostrSigner identity;
+  @override
+  final Profiles profiles;
+  String? notRead;
+
+  _Editor(this.identity, this.profiles);
+
+  @override
+  String get me => identity.publicKey;
+
+  @override
+  Future<Nip01Event?> read() async {
+    if (notRead case final reason?) throw ProfileNotReadException(reason);
+    return null;
+  }
+
+  @override
+  Future<void> save({
+    required Nip01Event? current,
+    required String name,
+    Uint8List? picture,
+    bool removePicture = false,
+  }) async => profiles.show(
+    Nip01Event(
+      pubkey: me,
+      kind: 0,
+      tags: const [],
+      content: editedProfileContent(null, name: name),
+    ),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -192,11 +233,13 @@ void main() {
     late ChatService chat;
     late Future<void> Function() closeChat;
     late _NewSession session;
+    late _Editor editor;
 
     Future<void> open(
       WidgetTester tester, {
       bool inSigner = false,
       Size size = const Size(390, 844),
+      String? profileNotRead,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -212,6 +255,9 @@ void main() {
         chat,
         account: inSigner ? MoodySigner(chat.identity) : null,
       );
+      editor = _Editor(chat.identity, services.profiles)
+        ..notRead = profileNotRead;
+      session.profile = editor;
       await tester.pumpWidget(
         _app(
           ListenableBuilder(
@@ -269,11 +315,67 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('is offered a name until it has one', (tester) async {
+      await open(tester, size: const Size(1200, 700));
+      await settle(tester);
+      final qrCode = tester.getTopLeft(find.byType(QrCodeView));
+      final offer = find.text('Add your name');
+      expect(tester.getBottomLeft(offer).dy, lessThan(qrCode.dy));
+
+      await tester.tap(offer);
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'Alice');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(find.byType(EditProfileScreen), findsNothing);
+      expect(find.byType(QrCodeView), findsOneWidget);
+      expect(offer, findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('is offered no name when its profile was not read', (
+      tester,
+    ) async {
+      await open(tester, profileNotRead: 'no relay');
+      await settle(tester);
+      expect(find.text('Copy your address'), findsOneWidget);
+      expect(find.text('Add your name'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('has its profile and its address in the menu', (tester) async {
+      await open(tester);
+      services.identities = [chat.me];
+      final account = find.byTooltip('Account');
+      await tester.tap(account);
+      await settle(tester);
+      await tester.tap(find.text(shortNpub(chat.me)));
+      await settle(tester);
+      expect(find.byType(EditProfileScreen), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await settle(tester);
+
+      await tester.tap(account);
+      await settle(tester);
+      expect(find.text('Delete account'), findsNothing);
+      await tester.tap(find.text('Your address'));
+      await settle(tester);
+      expect(find.byType(QrCodeView), findsOneWidget);
+      expect(find.text(Npub(chat.me).encode()), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
     testWidgets('finds its backup in the menu until it is saved', (
       tester,
     ) async {
       await open(tester);
       final account = find.byTooltip('Account');
+      final dot = find.bySemanticsLabel('Back up account');
+      expect(dot, findsOneWidget);
       await tester.tap(account);
       await settle(tester);
       expect(
@@ -284,6 +386,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('I saved it'));
       await settle(tester);
+      expect(dot, findsNothing);
 
       await tester.tap(account);
       await settle(tester);
@@ -402,6 +505,8 @@ void main() {
       Future<void> openDialog() async {
         await tester.tap(find.byTooltip('Account'));
         await settle(tester);
+        await tester.tap(find.text('Settings'));
+        await settle(tester);
         await tester.tap(find.text('Delete account'));
         await settle(tester);
       }
@@ -450,15 +555,20 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(find.text('Close'));
+      await tester.binding.handlePopRoute();
       await settle(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      // it is one of the account that is gone
+      expect(find.byType(SettingsScreen), findsNothing);
 
       services.erased = false;
       await openDialog();
       await tester.tap(delete);
       await pumpUntil(() => delete.evaluate().isEmpty);
       expect(services.erased, isTrue);
+      await settle(tester);
       expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(SettingsScreen), findsNothing);
       expect(tester.takeException(), isNull);
       await close(tester);
     });
