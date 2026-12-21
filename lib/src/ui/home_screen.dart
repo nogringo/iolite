@@ -684,6 +684,47 @@ class _FoundMessage extends StatelessWidget {
   }
 }
 
+/// The npub of [pubkey] when someone else the user talks to alone goes by
+/// the same name.
+class _Homonym extends StatelessWidget {
+  final ChatService chat;
+  final Profiles profiles;
+  final String pubkey;
+
+  const _Homonym({
+    required this.chat,
+    required this.profiles,
+    required this.pubkey,
+  });
+
+  bool get _isShared {
+    final name = profiles.known(pubkey)?.name;
+    if (name == null) return false;
+    return chat.conversations.any((conversation) {
+      final others = conversation.othersThan(chat.me);
+      return others.length == 1 &&
+          others.single != pubkey &&
+          chat.subjectOf(conversation) == null &&
+          profiles.known(others.single)?.name == name;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: profiles,
+    builder: (context, _) => !_isShared
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Text(
+              shortNpub(pubkey),
+              style: _timeStyle(Theme.of(context)),
+              maxLines: 1,
+            ),
+          ),
+  );
+}
+
 class _ConversationTile extends StatelessWidget {
   final ChatService chat;
   final Profiles profiles;
@@ -784,6 +825,7 @@ class _ConversationTile extends StatelessWidget {
     final at = last?.createdAt ?? waiting?.createdAt ?? next?.at;
     final unread = chat.unreadOf(conversation);
     final draft = chat.draft(conversation.id);
+    final subject = chat.subjectOf(conversation);
     final String preview;
     if (last == null) {
       preview = waiting != null
@@ -815,13 +857,23 @@ class _ConversationTile extends StatelessWidget {
       title: Row(
         children: [
           Expanded(
-            child: ConversationTitle(
-              profiles: profiles,
-              others: others,
-              subject: chat.subjectOf(conversation),
-              style: TextStyle(
-                fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500,
-              ),
+            child: Row(
+              children: [
+                Flexible(
+                  child: ConversationTitle(
+                    profiles: profiles,
+                    others: others,
+                    subject: subject,
+                    style: TextStyle(
+                      fontWeight: unread > 0
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (others.length == 1 && subject == null)
+                  _Homonym(chat: chat, profiles: profiles, pubkey: others[0]),
+              ],
             ),
           ),
           const SizedBox(width: 8),

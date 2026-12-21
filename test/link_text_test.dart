@@ -33,8 +33,22 @@ void main() {
     expect(linksIn('HTTPS://Example.com').single.uri.host, 'example.com');
   });
 
+  test('a domain alone is an address when its ending is a common one', () {
+    expect(_found('see nostrmail.org, or bbc.co.uk/news.'), [
+      'nostrmail.org',
+      'bbc.co.uk/news',
+    ]);
+    expect(
+      linksIn('(Nostrmail.org)').single.uri,
+      Uri.parse('https://nostrmail.org'),
+    );
+    expect(linksIn('httpbin.org').single.uri.host, 'httpbin.org');
+  });
+
   test('what only looks like an address is text', () {
     expect(_found('www. and www.nothing, https:// or javascript:alert(1)'), []);
-    expect(_found('mail@example.com awww.example.com'), []);
+    expect(_found('mail@example.com awww.example'), []);
+    expect(_found('README.md, app.py, Safari.app, example.com.au'), []);
+    expect(_found('contact.me@example.org'), []);
   });
 }

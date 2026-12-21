@@ -36,7 +36,8 @@ class Profile {
 }
 
 /// The names and pictures of the people the user talks to, read from their
-/// kind 0. Its listeners hear of the profiles this device rewrites.
+/// kind 0. Its listeners hear of each profile once read, and of those this
+/// device rewrites.
 class Profiles extends ChangeNotifier {
   final MetadataFetcher _fetcher;
   final _lookups = <String, Future<Profile?>>{};
@@ -68,7 +69,9 @@ class Profiles extends ChangeNotifier {
       _lookups.remove(pubkey);
       return null;
     }
-    return _known[pubkey] = Profile.fromContent(event.content);
+    final profile = _known[pubkey] = Profile.fromContent(event.content);
+    notifyListeners();
+    return profile;
   }
 }
 

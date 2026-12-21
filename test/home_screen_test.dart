@@ -242,4 +242,60 @@ void main() {
     }
     await tester.runAsync(relay.stop);
   });
+
+  testWidgets('two people who go by the same name show their npub', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final (bob, closeBob) = (await tester.runAsync(() => openChat(relay)))!;
+    await tester.runAsync(() async {
+      await chat.start();
+      await chat.publishDmRelays([relay.url]);
+      await bob.start();
+      await bob.publishDmRelays([relay.url]);
+      await chat.send({bob.me}, 'hello');
+    });
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await until(() => find.text('Zoé').evaluate().isNotEmpty);
+    expect(find.text(shortNpub(bob.me)), findsNothing);
+
+    await tester.runAsync(() => chat.send({chat.me}, 'a note'));
+    await until(() => find.text('Zoé').evaluate().length == 2);
+    expect(find.text(shortNpub(bob.me)), findsOneWidget);
+    expect(find.text(shortNpub(chat.me)), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    for (final close in [close, closeBob]) {
+      var closed = false;
+      unawaited(close().whenComplete(() => closed = true));
+      await until(() => closed);
+    }
+    await tester.runAsync(relay.stop);
+  });
 }

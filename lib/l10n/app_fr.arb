@@ -106,6 +106,8 @@
   "personUnreachable": "Cette personne n'a pas indiqué où elle reçoit ses messages. Rien ne peut lui être envoyé pour l'instant.",
   "groupUnreachable": "Personne dans ce groupe n'a indiqué où recevoir ses messages. Rien ne peut être envoyé pour l'instant.",
   "membersUnreachable": "Vos messages n'atteindront pas {names} : aucun relais de messages annoncé.",
+  "today": "Aujourd'hui",
+  "yesterday": "Hier",
   "noMessages": "Aucun message pour l'instant.",
   "messageActions": "Actions du message",
   "reactWith": "Réagir avec {emoji}",

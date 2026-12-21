@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
@@ -27,11 +28,33 @@ import 'scheduler_dialog.dart';
 import 'theme.dart';
 import 'voice_recorder.dart';
 
+DateTime _dateOf(int createdAt) =>
+    DateTime.fromMillisecondsSinceEpoch(createdAt * 1000);
+
+String _hourOf(BuildContext context, int createdAt) =>
+    TimeOfDay.fromDateTime(_dateOf(createdAt)).format(context);
+
 String formatTime(BuildContext context, int createdAt) {
-  final time = DateTime.fromMillisecondsSinceEpoch(createdAt * 1000);
+  final time = _dateOf(createdAt);
   return DateUtils.isSameDay(time, DateTime.now())
-      ? TimeOfDay.fromDateTime(time).format(context)
+      ? _hourOf(context, createdAt)
       : MaterialLocalizations.of(context).formatShortMonthDay(time);
+}
+
+/// The day of [createdAt], above the messages of that day.
+String formatDay(BuildContext context, int createdAt) {
+  final day = _dateOf(createdAt);
+  final now = DateTime.now();
+  if (DateUtils.isSameDay(day, now)) return context.l10n.today;
+  if (DateUtils.isSameDay(day, DateTime(now.year, now.month, now.day - 1))) {
+    return context.l10n.yesterday;
+  }
+  final locale = Localizations.localeOf(context).toString();
+  final date = day.year == now.year
+      ? DateFormat.MMMMEEEEd(locale).format(day)
+      : DateFormat.yMMMMEEEEd(locale).format(day);
+  // French writes "samedi" in lowercase, even at the start of a line
+  return date[0].toUpperCase() + date.substring(1);
 }
 
 /// [seconds] in the largest unit that counts them whole.
@@ -130,6 +153,7 @@ class ConversationTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
     children: [
       if (subject case final subject?)
         Flexible(
@@ -866,8 +890,14 @@ class _ChatViewState extends State<ChatView> {
     Widget item(int at) {
       if (at < _screenful) unawaited(_chat.readOlder(_conversation));
       final message = messages[at];
-      // a bubble under the line of a new name starts over
-      final previous = at > 0 && hasBubble(messages[at - 1])
+      final startsDay =
+          at == 0 ||
+          !DateUtils.isSameDay(
+            _dateOf(messages[at - 1].createdAt),
+            _dateOf(message.createdAt),
+          );
+      // a bubble under the line of a new day or of a new name starts over
+      final previous = !startsDay && hasBubble(messages[at - 1])
           ? messages[at - 1]
           : null;
       final mine = message.sender == _chat.me;
@@ -878,6 +908,7 @@ class _ChatViewState extends State<ChatView> {
         key: ValueKey(message.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (startsDay) _DayLine(message.createdAt),
           if (renames.contains(message.id))
             _Renamed(
               message: message,
@@ -1001,6 +1032,7 @@ class _ChatViewState extends State<ChatView> {
             ],
           ),
         ),
+        const Divider(height: 1),
         Expanded(
           child: _sought != null
               ? Center(
@@ -1334,6 +1366,30 @@ Set<String> _renamesIn(List<ChatMessage> messages, {String? after}) {
 }
 
 /// Who gave the group which name, between the messages.
+class _DayLine extends StatelessWidget {
+  final int createdAt;
+
+  const _DayLine(this.createdAt);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+      child: Semantics(
+        header: true,
+        child: Text(
+          formatDay(context, createdAt),
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Renamed extends StatelessWidget {
   final ChatMessage message;
   final bool mine;
@@ -2020,7 +2076,7 @@ class _Bubble extends StatelessWidget {
             else if (message.replyTo != null)
               l10n.answeredMessageUnavailable,
             if (file == null) chat.textOf(message),
-            formatTime(context, message.createdAt),
+            _hourOf(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
           ].join(', '),
           child: _bubble(context, answeredWho, excerpt),
@@ -2037,18 +2093,29 @@ class _Bubble extends StatelessWidget {
         ? (scheme.primary, scheme.onPrimary)
         : (scheme.surfaceContainer, scheme.onSurface);
     final content = _content(context, foreground);
+    const round = Radius.circular(18);
+    const tight = Radius.circular(4);
+    // the bubbles of one sender join on their side
+    final top = startsGroup ? round : tight;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 520),
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
         decoration: BoxDecoration(
           color: background,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(18),
-            topRight: const Radius.circular(18),
-            bottomLeft: Radius.circular(mine ? 18 : 4),
-            bottomRight: Radius.circular(mine ? 4 : 18),
-          ),
+          borderRadius: mine
+              ? BorderRadius.only(
+                  topLeft: round,
+                  topRight: top,
+                  bottomLeft: round,
+                  bottomRight: tight,
+                )
+              : BorderRadius.only(
+                  topLeft: top,
+                  topRight: round,
+                  bottomLeft: tight,
+                  bottomRight: round,
+                ),
         ),
         child: message.replyTo == null && excerpt == null
             ? content
@@ -2104,7 +2171,7 @@ class _Bubble extends StatelessWidget {
               const SizedBox(width: 3),
             ],
             Text(
-              formatTime(context, message.createdAt),
+              _hourOf(context, message.createdAt),
               style: TextStyle(
                 color: foreground.withValues(alpha: 0.8),
                 fontSize: 11,

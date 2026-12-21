@@ -5,10 +5,21 @@ import 'package:url_launcher/url_launcher.dart';
 
 typedef TextLink = ({int start, int end, Uri uri});
 
+/// Where a domain written alone ends, among those that seldom end the name
+/// of a file too.
+const _bareDomainEndings =
+    'com|org|net|edu|gov|info|io|co|me|ly|dev|xyz|pub|social|blog|news|chat|'
+    'eu|fr|be|ch|ca|de|es|it|nl|uk|us';
+
 final _candidates = RegExp(
-  r'\b(?:https?://|www\.)[^\s<>"]+',
+  r'\b(?:https?://|www\.)[^\s<>"]+'
+  // a domain alone, but not the end of an email address
+  r'|(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+'
+  '(?:$_bareDomainEndings)'
+  r'(?![\w@-]|\.\w)(?:[/?#][^\s<>"]*)?',
   caseSensitive: false,
 );
+final _scheme = RegExp('^https?://', caseSensitive: false);
 const _closing = {')': '(', ']': '[', '}': '{', '»': '«'};
 final _punctuation = RegExp(r"""[.,;:!?'*_~`\u201D\u2019\u2026]$""");
 
@@ -31,11 +42,12 @@ TextLink? _linkAt(int start, String candidate) {
     if (!isAround) break;
     link = link.substring(0, link.length - 1);
   }
-  final hasScheme = link.toLowerCase().startsWith('http');
+  final hasScheme = _scheme.hasMatch(link);
   final uri = Uri.tryParse(hasScheme ? link : 'https://$link');
   if (uri == null || uri.host.isEmpty) return null;
   // www. alone, or a word that starts like it
-  if (!hasScheme && uri.host.split('.').where((p) => p.isNotEmpty).length < 3) {
+  if (link.toLowerCase().startsWith('www.') &&
+      uri.host.split('.').where((p) => p.isNotEmpty).length < 3) {
     return null;
   }
   return (start: start, end: start + link.length, uri: uri);

@@ -79,6 +79,39 @@ void main() {
     expect(await read(fr, is24h: false), ['21:41', '5 déc.']);
   });
 
+  testWidgets('a day reads from today back, with its year when another', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    int at(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+    final days = [
+      at(DateTime(now.year, now.month, now.day, 0, 5)),
+      at(DateTime(now.year, now.month, now.day - 1, 23, 55)),
+      // neither today nor yesterday
+      at(DateTime(now.year, now.month == 6 ? 7 : 6, 15, 12)),
+      at(DateTime(2024, 12, 20, 12)),
+    ];
+
+    Future<List<String>> read(Locale locale) async {
+      await pumpIn(tester, locale);
+      final context = tester.element(find.byType(CopyButton));
+      return [for (final day in days) formatDay(context, day)];
+    }
+
+    expect(await read(const Locale('en')), [
+      'Today',
+      'Yesterday',
+      matches(r'^[A-Z][a-z]+, (June|July) 15$'),
+      'Friday, December 20, 2024',
+    ]);
+    expect(await read(const Locale('fr')), [
+      "Aujourd'hui",
+      'Hier',
+      matches(r'^[A-Z][a-z]+ 15 (juin|juillet)$'),
+      'Vendredi 20 décembre 2024',
+    ]);
+  });
+
   test('a timer reads in its largest whole unit', () {
     final en = lookupAppLocalizations(const Locale('en'));
     final fr = lookupAppLocalizations(const Locale('fr'));

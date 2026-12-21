@@ -287,6 +287,11 @@
       "names": {"type": "String"}
     }
   },
+  "today": "Today",
+  "@today": {
+    "description": "Above the messages of today, in a conversation"
+  },
+  "yesterday": "Yesterday",
   "noMessages": "No messages yet.",
   "messageActions": "Message actions",
   "@messageActions": {
