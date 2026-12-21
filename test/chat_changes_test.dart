@@ -369,6 +369,68 @@ void main() {
     });
   });
 
+  test('an edited message keeps its reactions and the answers to it', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(
+      identity: bob,
+      dataKeys: [bobData],
+      copyWait: Duration.zero,
+    );
+    final mine = a.chat.conversationWith({bob.publicKey});
+    await a.chat.send({bob.publicKey}, 'helo');
+    await until(() => contentsOf(b).length == 1);
+    final theirs = b.chat.conversations.single;
+    await b.chat.toggleReaction(named(theirs, 'helo'), '👍');
+    await b.chat.toggleReaction(named(theirs, 'helo'), '❤️');
+    await b.chat.send({alice.publicKey}, 'yes', replyTo: named(theirs, 'helo'));
+    await until(
+      () =>
+          contentsOf(a).length == 2 &&
+          a.chat.reactionsOf(named(mine, 'helo')).length == 2,
+    );
+
+    await a.chat.editMessage(named(mine, 'helo'), 'hello');
+    await until(() => contentsOf(b).toSet().containsAll({'hello', 'yes'}));
+    await until(() => !contentsOf(b).contains('helo'));
+    void expectKept(Device device) {
+      final conversation = device.chat.conversations.single;
+      final edited = named(conversation, 'hello');
+      expect(device.chat.reactionsOf(edited), {
+        '👍': {bob.publicKey},
+        '❤️': {bob.publicKey},
+      });
+      expect(device.chat.repliedTo(named(conversation, 'yes'))?.id, edited.id);
+    }
+
+    expectKept(a);
+    expectKept(b);
+
+    // a new device of Bob, whatever comes first: his answer, his reactions,
+    // the new version and the deletion are under his data key
+    await until(() => dataOf(relay, bobData.publicKey).length == 5);
+    final other = await open(identity: bob, dataKeys: [bobData]);
+    await until(
+      () =>
+          contentsOf(other).length == 2 &&
+          other.chat
+                  .reactionsOf(named(other.chat.conversations.single, 'hello'))
+                  .length ==
+              2,
+    );
+    expectKept(other);
+
+    // what Bob gave before the edit, he takes back from the new version
+    await b.chat.toggleReaction(named(theirs, 'hello'), '👍');
+    await until(() => a.chat.reactionsOf(named(mine, 'hello')).length == 1);
+    expect(b.chat.reactionsOf(named(theirs, 'hello')).keys, ['❤️']);
+
+    // deleting it takes what was given to any version
+    await a.chat.deleteMessage(named(mine, 'hello'));
+    await until(() => !contentsOf(b).contains('hello'));
+    expect(await b.chat.store.reactions(), isEmpty);
+    expect(await a.chat.store.reactions(), isEmpty);
+  });
+
   test('only a text of the user is edited', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final b = await open(identity: bob, dataKeys: [bobData]);

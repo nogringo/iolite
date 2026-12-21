@@ -154,8 +154,23 @@ class ChatStore {
   Future<Set<String>> deletions() async =>
       (await store.readAll(Tables.deletions)).keys.toSet();
 
-  Future<void> markDeleted(Iterable<String> deletions) =>
-      store.write(Tables.deletions, {for (final key in deletions) key: ''});
+  /// [editedInto] names the version that took the place of a message its
+  /// author edited.
+  Future<void> markDeleted(
+    Iterable<String> deletions, {
+    String editedInto = '',
+  }) => store.write(Tables.deletions, {
+    for (final key in deletions) key: editedInto,
+  });
+
+  /// The version that took the place of each message its author edited, by
+  /// [deletionOf] the message.
+  Future<Map<String, String>> edits() async => {
+    for (final MapEntry(:key, :value) in (await store.readAll(
+      Tables.deletions,
+    )).entries)
+      if (value.isNotEmpty) key: value,
+  };
 
   /// The gift wraps and the events of the data keys already opened, each with
   /// the id of the rumor it holds, empty for one that holds none worth it.

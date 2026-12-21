@@ -273,6 +273,13 @@ class ChatService extends ChangeNotifier {
 
   /// The messages and reactions taken back, each as [deletionOf] names it.
   final _deleted = <String>{};
+
+  /// For the id of each message an edit took the place of, the version that
+  /// did, by who said so. Only the author of that version is believed.
+  final _editsOf = <String, Map<String, String>>{};
+
+  /// The other way: the messages each version may have taken the place of.
+  final _editedFrom = <String, Set<String>>{};
   final _knownEvents = <String>{};
 
   /// Those being opened.
@@ -537,8 +544,8 @@ class ChatService extends ChangeNotifier {
   /// Who reacted to [message], by emoji, the first given first. Only a
   /// member of the conversation that is not blocked counts, once per emoji.
   Map<String, Set<String>> reactionsOf(ChatMessage message) {
-    final reactions = _reactionsTo[message.id];
-    if (reactions == null || reactions.isEmpty) return const {};
+    final reactions = _reactionsToAll(message);
+    if (reactions.isEmpty) return const {};
     final blocked = this.blocked;
     final oldestFirst = reactions.toList()
       ..sort((a, b) {
@@ -555,21 +562,34 @@ class ChatService extends ChangeNotifier {
     return byEmoji;
   }
 
+  /// Those to [message] and to the versions it took the place of.
+  List<Reaction> _reactionsToAll(ChatMessage message) => [
+    for (final id in _versionsOf(message.id, message.sender))
+      ...?_reactionsTo[id],
+  ];
+
   /// The message [message] answers or cites, when this device holds it.
   /// Anyone can name an id: one of another conversation does not count, and
   /// one of a blocked account stays hidden.
-  ChatMessage? repliedTo(ChatMessage message) {
+  ChatMessage? repliedTo(ChatMessage message) => _answeredBy(message)?.$2;
+
+  /// The id [message] names the message it is shown with by, on this device
+  /// or not.
+  String? _quotedBy(ChatMessage message) =>
+      _answeredBy(message)?.$1 ?? message.replyTo;
+
+  /// The message [message] answers or cites, as it names it and as it is now.
+  (String, ChatMessage)? _answeredBy(ChatMessage message) {
     for (final id in [?message.replyTo, ...message.cited]) {
-      final answered = _messages[id] ?? _quoted[id];
+      final held = _heldIdOf(id);
+      final answered = held == null ? null : _messages[held] ?? _quoted[held];
       if (answered == null || isBlocked(answered.sender)) continue;
-      if (answered.conversationId == message.conversationId) return answered;
+      if (answered.conversationId == message.conversationId) {
+        return (id, answered);
+      }
     }
     return null;
   }
-
-  /// The id of the message [message] is shown with, on this device or not.
-  String? _quotedBy(ChatMessage message) =>
-      repliedTo(message)?.id ?? message.replyTo;
 
   /// What [message] says, without the address of the message it is shown
   /// with.
@@ -697,6 +717,10 @@ class ChatService extends ChangeNotifier {
     _fileKeys.addAll(await store.fileKeys());
     _uncopied.addAll(await store.uncopied());
     _deleted.addAll(await store.deletions());
+    (await store.edits()).forEach((deletion, into) {
+      final at = deletion.indexOf(':');
+      _noteEdit(deletion.substring(0, at), deletion.substring(at + 1), into);
+    });
     for (final rumor in await store.reactions()) {
       final reaction = Reaction.tryFromRumor(rumor);
       if (reaction != null) _addReaction(reaction);
@@ -766,9 +790,10 @@ class ChatService extends ChangeNotifier {
     };
     final ids = [for (final header in gone) header.id];
     final reactions = <String>[];
-    for (final id in ids) {
-      _forgetCopies(id);
-      reactions.addAll(_forgetReactionsTo(id));
+    for (final header in gone) {
+      _forgetCopies(header.id);
+      if (_isEdited(header.id, header.sender)) continue;
+      reactions.addAll(_forgetReactionsTo(header.id, header.sender));
     }
     await store.deleteMessages(ids);
     await store.deleteReactions(reactions);
@@ -866,7 +891,8 @@ class ChatService extends ChangeNotifier {
   Future<void> _readQuotedBy(Iterable<ChatMessage> messages) async {
     final further = <MessageHeader>[];
     for (final message in messages) {
-      for (final id in [?message.replyTo, ...message.cited]) {
+      for (final named in [?message.replyTo, ...message.cited]) {
+        final id = _heldIdOf(named) ?? named;
         if (isRead(id) || _quoted.containsKey(id)) continue;
         final header = _headers[id];
         if (header == null) {
@@ -1569,8 +1595,12 @@ class ChatService extends ChangeNotifier {
     if (!holds(message.id)) await _readQuotedBy([message]);
     if (_isGone(rumor.id, rumor.pubkey)) {
       copies.forEach(_deleteLater);
-      _deleteCopiesOf(rumor.id);
-      return store.deleteReactions(_forgetReactionsTo(rumor.id));
+      if (_isEdited(rumor.id, rumor.pubkey)) {
+        _copies[rumor.id]?.forEach(_deleteLater);
+        return;
+      }
+      _deleteCopiesOf(rumor.id, rumor.pubkey);
+      return store.deleteReactions(_forgetReactionsTo(rumor.id, rumor.pubkey));
     }
     if (!message.participants.contains(me)) return;
     final added = _addMessage(message);
@@ -1619,24 +1649,74 @@ class ChatService extends ChangeNotifier {
     return true;
   }
 
-  /// Takes the reactions to the message [id] out of memory, and gives their
-  /// ids.
-  List<String> _forgetReactionsTo(String id) {
-    final reactions = _reactionsTo.remove(id) ?? const <Reaction>[];
-    for (final reaction in reactions) {
-      _reactions.remove(reaction.id);
-      _forgetCopies(reaction.id);
+  /// Takes the reactions to the message [id] of [author], and to the
+  /// versions it took the place of, out of memory, and gives their ids.
+  List<String> _forgetReactionsTo(String id, String author) {
+    final ids = <String>[];
+    for (final version in _versionsOf(id, author)) {
+      for (final reaction in _reactionsTo.remove(version) ?? const []) {
+        _reactions.remove(reaction.id);
+        _forgetCopies(reaction.id);
+        ids.add(reaction.id);
+      }
     }
-    return [for (final reaction in reactions) reaction.id];
+    return ids;
   }
 
-  /// Has the data keys delete their copies of the message [id] and of the
-  /// reactions to it.
-  void _deleteCopiesOf(String id) {
+  /// Has the data keys delete their copies of the message [id] of [author]
+  /// and of the reactions to it.
+  void _deleteCopiesOf(String id, String author) {
     _copies[id]?.forEach(_deleteLater);
-    for (final reaction in _reactionsTo[id] ?? const <Reaction>[]) {
-      _copies[reaction.id]?.forEach(_deleteLater);
+    for (final version in _versionsOf(id, author)) {
+      for (final reaction in _reactionsTo[version] ?? const <Reaction>[]) {
+        _copies[reaction.id]?.forEach(_deleteLater);
+      }
     }
+  }
+
+  void _noteEdit(String id, String author, String into) {
+    (_editsOf[id] ??= {})[author] = into;
+    (_editedFrom[into] ??= {}).add(id);
+  }
+
+  /// Whether the message [id] of [author] gave its place to a version they
+  /// made, which takes its reactions and the answers to it.
+  bool _isEdited(String id, String author) =>
+      _editsOf[id]?.containsKey(author) == true &&
+      !_deleted.contains(removalOf(id));
+
+  /// The message [id] of [author], and the versions it took the place of.
+  Set<String> _versionsOf(String id, String author) {
+    final versions = {id};
+    final next = [id];
+    while (next.isNotEmpty) {
+      final into = next.removeLast();
+      for (final before in _editedFrom[into] ?? const <String>{}) {
+        if (_editsOf[before]?[author] == into && versions.add(before)) {
+          next.add(before);
+        }
+      }
+    }
+    return versions;
+  }
+
+  /// The id of the message this device holds for [id]: [id] itself, or the
+  /// last version its author made of it. Null when it holds neither.
+  String? _heldIdOf(String id) {
+    final seen = <String>{};
+    String? find(String id) {
+      if (!seen.add(id)) return null;
+      if (holds(id)) return id;
+      for (final MapEntry(key: author, value: into)
+          in (_editsOf[id] ?? const <String, String>{}).entries) {
+        if (find(into) case final held? when _headers[held]!.sender == author) {
+          return held;
+        }
+      }
+      return null;
+    }
+
+    return find(id);
   }
 
   bool _addMessage(ChatMessage message) {
@@ -1652,7 +1732,7 @@ class ChatService extends ChangeNotifier {
         .add(header, message);
     if (isRead) {
       _messages[message.id] = message;
-    } else if (_awaited.contains(message.id)) {
+    } else if (_versionsOf(message.id, message.sender).any(_awaited.contains)) {
       _quoted[message.id] = message;
     }
     return true;
@@ -1674,9 +1754,13 @@ class ChatService extends ChangeNotifier {
   ]);
 
   /// Takes the messages [ids] off the screen and out of the local store, with
-  /// their reactions and, unless the others keep them, the files of those the
-  /// user sent.
-  Future<void> _drop(List<String> ids, {bool othersKeepThem = false}) async {
+  /// their reactions unless an edit took them, and, unless the others keep
+  /// them, the files of those the user sent.
+  Future<void> _drop(
+    List<String> ids, {
+    bool othersKeepThem = false,
+    bool edited = false,
+  }) async {
     final messages = await _bodiesOf([for (final id in ids) ?_headers[id]]);
     final accepted = {
       for (final id in ids)
@@ -1684,7 +1768,7 @@ class ChatService extends ChangeNotifier {
           ?_conversations[header.conversationId],
     }.where(isAccepted).toList();
     final left = ids.where(holds).toList();
-    final reactions = _takeOut(left);
+    final reactions = _takeOut(left, edited: edited);
     _scheduleExpiry();
     if (left.isEmpty) return;
     _keepAccepted(accepted);
@@ -1705,8 +1789,8 @@ class ChatService extends ChangeNotifier {
   }
 
   /// Takes the messages [ids] out of memory, and gives the ids of the
-  /// reactions that go with them.
-  List<String> _takeOut(Iterable<String> ids) {
+  /// reactions that go with them, none when an edit took them.
+  List<String> _takeOut(Iterable<String> ids, {bool edited = false}) {
     final reactions = <String>[];
     final byConversation = <String, Set<String>>{};
     for (final id in ids) {
@@ -1718,7 +1802,7 @@ class ChatService extends ChangeNotifier {
       _quoted.remove(id);
       _forgetCopies(id);
       _filesInMemory -= _files.remove(id)?.length ?? 0;
-      reactions.addAll(_forgetReactionsTo(id));
+      if (!edited) reactions.addAll(_forgetReactionsTo(id, header.sender));
     }
     byConversation.forEach((id, ids) => _conversations[id]?.removeAll(ids));
     return reactions;
@@ -1726,17 +1810,20 @@ class ChatService extends ChangeNotifier {
 
   /// NIP-17: a kind 5 that came in a wrap takes back the messages and the
   /// reactions its `e` tags name. It is kept for one that comes after it.
-  /// The data keys delete their copies.
+  /// The data keys delete their copies. One that goes with an edit names the
+  /// new version in an `edit` tag: the reactions and the answers go to it.
   ///
   /// One of the user that names nobody in a `p` tag was sent to nobody, see
   /// [removeMessages]: it takes away the messages of anyone, for them alone.
   Future<void> _applyDeletion(Nip01Event deletion) async {
     final author = deletion.pubkey;
     final ids = <String>{};
+    String? into;
     var isRemoval = author == me;
     for (final tag in deletion.tags) {
       if (tag.length < 2) continue;
       if (tag[0] == 'e') ids.add(tag[1]);
+      if (tag[0] == 'edit') into = tag[1];
       if (tag[0] == 'p') isRemoval = false;
     }
     final fresh = ids
@@ -1744,7 +1831,13 @@ class ChatService extends ChangeNotifier {
         .where(_deleted.add)
         .toList();
     if (fresh.isEmpty) return;
-    await store.markDeleted(fresh);
+    final edited =
+        !isRemoval &&
+        ids.length == 1 &&
+        into != null &&
+        (_headers[ids.single]?.sender ?? author) == author;
+    await store.markDeleted(fresh, editedInto: edited ? into : '');
+    if (edited) await _noteEditOf(ids.single, author, into);
     if (isRemoval) await _forgetScheduled(ids);
     final taken = [
       for (final id in ids)
@@ -1757,7 +1850,11 @@ class ChatService extends ChangeNotifier {
         if (_reactions[id] case final reaction? when reaction.sender == author)
           reaction,
     ];
-    taken.forEach(_deleteCopiesOf);
+    for (final id in taken) {
+      edited
+          ? _copies[id]?.forEach(_deleteLater)
+          : _deleteCopiesOf(id, _headers[id]!.sender);
+    }
     for (final reaction in untied) {
       _copies.remove(reaction.id)?.forEach(_deleteLater);
       _reactions.remove(reaction.id);
@@ -1767,7 +1864,21 @@ class ChatService extends ChangeNotifier {
       _changed();
       await store.deleteReactions(untied.map((reaction) => reaction.id));
     }
-    await _drop(taken, othersKeepThem: isRemoval);
+    await _drop(taken, othersKeepThem: isRemoval, edited: edited);
+  }
+
+  /// Notes that [into] took the place of the message [id] of [author], and
+  /// reads it for the answers that wait for [id].
+  Future<void> _noteEditOf(String id, String author, String into) async {
+    _noteEdit(id, author, into);
+    final header = _headers[into];
+    if (header != null &&
+        header.sender == author &&
+        _awaited.contains(id) &&
+        !isRead(into)) {
+      (await _bodiesOf([header])).forEach((id, m) => _quoted[id] = m);
+    }
+    _changed();
   }
 
   /// How many ids one deletion names: more would not fit the events a relay
@@ -1785,10 +1896,12 @@ class ChatService extends ChangeNotifier {
       throw StateError('No data key of the dm scope is reachable here');
     }
     final rumors = {
-      ...ids,
       for (final id in ids)
-        for (final reaction in _reactionsTo[id] ?? const <Reaction>[])
-          reaction.id,
+        for (final version in _versionsOf(id, _headers[id]?.sender ?? '')) ...[
+          version,
+          for (final reaction in _reactionsTo[version] ?? const <Reaction>[])
+            reaction.id,
+        ],
     };
     final wrapRelays = _wrapRelays;
     final wraps = [
@@ -1922,14 +2035,16 @@ class ChatService extends ChangeNotifier {
     await _applyDeletion(deletion);
   }
 
-  Nip01Event _deletionOf(ChatMessage message) => _rumorFor(
-    message.participants,
-    kind: kDeletionKind,
-    tags: [
-      ['e', message.id],
-      ['k', '${message.rumor.kind}'],
-    ],
-  );
+  Nip01Event _deletionOf(ChatMessage message, {String? editedInto}) =>
+      _rumorFor(
+        message.participants,
+        kind: kDeletionKind,
+        tags: [
+          ['e', message.id],
+          ['k', '${message.rumor.kind}'],
+          if (editedInto != null) ['edit', editedInto],
+        ],
+      );
 
   /// Reacts to [message] with [emoji], or takes that reaction back when the
   /// user already gave it. NIP-17: a kind 7 that names the message, wrapped
@@ -1939,7 +2054,7 @@ class ChatService extends ChangeNotifier {
     if (_isPast(message.expiresAt)) return;
     final others = message.participants;
     final given = [
-      for (final reaction in _reactionsTo[message.id] ?? const <Reaction>[])
+      for (final reaction in _reactionsToAll(message))
         if (reaction.sender == me && reaction.emoji == emoji) reaction,
     ];
     if (given.isEmpty) {
@@ -1974,8 +2089,9 @@ class ChatService extends ChangeNotifier {
   /// Gives [message] another text for everyone it was sent to, under the
   /// address of the message it quotes. NIP-17: the message is deleted and
   /// one with the same `created_at` takes its place, with the time it had
-  /// left. A client that does not follow the deletion shows both. Two
-  /// identity signatures per recipient.
+  /// left. A client that does not follow the deletion shows both. The
+  /// deletion names the new version, which takes the reactions and the
+  /// answers. Two identity signatures per recipient.
   Future<void> editMessage(ChatMessage message, String text) async {
     if (message.sender != me || message.rumor.kind != kChatMessageKind) {
       throw ArgumentError.value(
@@ -1996,7 +2112,7 @@ class ChatService extends ChangeNotifier {
       content: content,
       createdAt: message.createdAt,
     );
-    final deletion = _deletionOf(message);
+    final deletion = _deletionOf(message, editedInto: rumor.id);
     // both wrapped first: a signer that refuses midway leaves the message as
     // it was
     final replaced = await _wrapRumor(rumor, others, expiresAt);
@@ -2408,7 +2524,7 @@ class ChatService extends ChangeNotifier {
           id,
     ];
     for (final id in gone) {
-      _deleteCopiesOf(id);
+      _deleteCopiesOf(id, me);
       _forgetCopies(id);
     }
     final left = ids.whereNot(holds).toList();
