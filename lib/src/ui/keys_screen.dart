@@ -256,11 +256,11 @@ class KeysScreen extends StatelessWidget {
               _Actions([
                 TextButton.icon(
                   icon: const Icon(Icons.add, size: 18),
-                  label: Text(l10n.addSecondKey),
+                  label: Text(l10n.addDataKey),
                   onPressed: () => _addKey(
                     context,
                     title: l10n.addDataKey,
-                    body: l10n.secondKeyBody,
+                    body: l10n.addDataKeyBody,
                     onKey: (key) =>
                         session.addDataKey(key.signer, bunker: key.bunker),
                   ),
