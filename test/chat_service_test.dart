@@ -20,6 +20,7 @@ import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/search.dart';
+import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
@@ -125,6 +126,7 @@ Future<_Device> _device(
     nip65Fetcher: nip65,
     relays: [relay.url],
   );
+  late final WrapKeys wrapKeys;
   final queue = PublishQueue.withDostr(
     relayManager,
     store: MemoryPublishQueueStore(),
@@ -133,7 +135,17 @@ Future<_Device> _device(
       dmRelays: dmRelays,
       blossomServers: blossomServers,
     ),
+    authPolicyOf: (event, _) => switch (wrapKeys[event.id]) {
+      final key? => AuthPolicy.allow(key),
+      null => null,
+    },
   )..start();
+  wrapKeys = WrapKeys(
+    store: SqliteLocalStore.inMemory(),
+    queue: queue,
+    relayManager: relayManager,
+    signerFactory: _factory,
+  );
   final follows = OutboxFetcher(
     reqs: reqs,
     kind: kFollowListKind,
@@ -153,6 +165,7 @@ Future<_Device> _device(
     publishes: RelayPublishes(relayManager: relayManager),
     signerFactory: _factory,
     queue: queue,
+    wrapKeys: wrapKeys,
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(
       httpClient: blossom.client,
@@ -2022,6 +2035,53 @@ void main() {
       await a.chat.sendAgain(sent);
       await _until(() => missed().isEmpty);
       expect(_wrapsFor(hers, carol.publicKey).single.id, wrapId);
+    });
+
+    test('a relay that wants senders to authenticate takes a message, and does '
+        'not learn who sent it', () async {
+      await hers.start();
+      hers.requireAuthForEvents = true;
+      await carolListsHerRelay();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({carol.publicKey}, 'hello');
+      await a.chat.send({carol.publicKey}, 'still there?');
+      await _until(() => _wrapsFor(hers, carol.publicKey).length == 2);
+
+      final senders = [
+        for (final message in hers.received('AUTH'))
+          Nip01Event.fromJson(message[1] as Map).pubkey,
+      ];
+      expect(
+        senders,
+        unorderedEquals([
+          for (final wrap in _wrapsFor(hers, carol.publicKey)) wrap.pubkey,
+        ]),
+      );
+      expect(senders, isNot(contains(alice.publicKey)));
+    });
+
+    test('a message whose key is gone is wrapped again', () async {
+      await hers.start();
+      hers.rejectEventsWith = 'blocked: not today';
+      await carolListsHerRelay();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      a.chat.setDisappearAfter(
+        a.chat.conversationWith({carol.publicKey}).id,
+        const Duration(days: 1).inSeconds,
+      );
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = a.chat.conversationWith({carol.publicKey}).last!;
+      Map<String, DeliveryState> missed() => a.chat.deliveries.of(sent.id);
+      await _until(() => missed()[carol.publicKey] == DeliveryState.failed);
+      final wrapId = a.chat.deliveries.wrapOf(sent.id, carol.publicKey);
+
+      hers
+        ..rejectEventsWith = null
+        ..requireAuthForEvents = true;
+      await a.chat.sendAgain(sent);
+      await _until(() => missed().isEmpty);
+      expect(_wrapsFor(hers, carol.publicKey).single.id, isNot(wrapId));
+      expect(await a.queue.get(wrapId!, account: alice.publicKey), isNull);
     });
 
     test('a message waits for a relay that does not answer', () async {

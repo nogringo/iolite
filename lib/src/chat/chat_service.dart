@@ -31,6 +31,7 @@ import 'relay_history.dart';
 import 'scheduled.dart';
 import 'scheduler_client.dart';
 import 'scheduler_directory.dart';
+import 'wrap_keys.dart';
 
 /// NIP-02: the people an identity follows.
 const kFollowListKind = 3;
@@ -68,7 +69,7 @@ class ChatFileException implements Exception {
 /// A rumor wrapped for each of its recipients, and copied under each data key.
 typedef _Wrapped = ({
   Nip01Event rumor,
-  List<(String recipient, Nip01Event wrap)> wraps,
+  List<(String recipient, KeyedWrap wrap)> wraps,
   List<Nip01Event> copies,
 });
 
@@ -86,6 +87,7 @@ class ChatService extends ChangeNotifier {
   final RelayPublishes publishes;
   final LocalSignerFactory signerFactory;
   final PublishQueue queue;
+  final WrapKeys wrapKeys;
   final DmRelaysFetcher dmRelaysFetcher;
   final Blossom blossom;
   final BlossomServersFetcher blossomServers;
@@ -342,6 +344,7 @@ class ChatService extends ChangeNotifier {
     required this.publishes,
     required this.signerFactory,
     required this.queue,
+    required this.wrapKeys,
     required this.dmRelaysFetcher,
     required this.blossom,
     required this.blossomServers,
@@ -2227,7 +2230,7 @@ class ChatService extends ChangeNotifier {
     final expiresAt = timer > 0 ? rumor.createdAt + timer : null;
     final wraps = {
       for (final recipient in relays.keys)
-        recipient: await _wrap(rumor, recipient, expiresAt),
+        recipient: (await _wrap(rumor, recipient, expiresAt)).event,
     };
     final requests = [
       for (final scheduler in schedulers)
@@ -3010,7 +3013,7 @@ class ChatService extends ChangeNotifier {
     }
     if (_isMessage(wrapped.rumor)) {
       await deliveries.follow(wrapped.rumor.id, {
-        for (final (recipient, wrap) in wrapped.wraps) recipient: wrap.id,
+        for (final (recipient, wrap) in wrapped.wraps) recipient: wrap.event.id,
       });
     }
     for (final copy in wrapped.copies) {
@@ -3021,14 +3024,14 @@ class ChatService extends ChangeNotifier {
   static bool _isMessage(Nip01Event rumor) =>
       rumor.kind == kChatMessageKind || rumor.kind == kFileMessageKind;
 
-  Future<void> _publishWrap(Nip01Event wrap, String recipient) async {
-    await _markKnown(wrap);
-    await queue.publish(wrap, relaySet: UrlSet.dm(recipient), account: me);
+  Future<void> _publishWrap(KeyedWrap wrap, String recipient) async {
+    await _markKnown(wrap.event);
+    await wrapKeys.publish(wrap, relaySet: UrlSet.dm(recipient), account: me);
   }
 
   /// Sends [message] again to those it did not reach, where they receive
-  /// messages by now. One identity signature for each wrap the queue no
-  /// longer has.
+  /// messages by now. One identity signature for each wrap that this device
+  /// no longer has, or no longer has the key of.
   Future<void> sendAgain(ChatMessage message) async {
     final missed = deliveriesOf(message.id);
     await findMessageRelays(missed.keys.toSet(), refresh: true);
@@ -3041,18 +3044,25 @@ class ChatService extends ChangeNotifier {
       // it arrived, or the message was taken back
       if (!deliveriesOf(message.id).containsKey(recipient)) continue;
       final wrapId = deliveries.wrapOf(message.id, recipient);
-      // the queue never asks again a relay that refused
-      final removed = wrapId == null
-          ? null
-          : await queue.remove(wrapId, account: me);
       final wrap =
-          removed?.event ??
+          await _queuedWrap(wrapId) ??
           await _wrap(message.rumor, recipient, message.expiresAt);
+      // the queue never asks again a relay that refused
+      if (wrapId != null) await queue.remove(wrapId, account: me);
       if (!holds(message.id)) return;
       await _publishWrap(wrap, recipient);
-      await deliveries.follow(message.id, {recipient: wrap.id});
+      await deliveries.follow(message.id, {recipient: wrap.event.id});
       await scheduled.handOver(message.id, recipient);
     }
+  }
+
+  Future<KeyedWrap?> _queuedWrap(String? wrapId) async {
+    if (wrapId == null) return null;
+    final key = wrapKeys[wrapId];
+    final record = await queue.get(wrapId, account: me);
+    return key == null || record == null
+        ? null
+        : (event: record.event, key: key);
   }
 
   /// Those the message [id] did not reach yet, see [Deliveries.of].
@@ -3079,22 +3089,15 @@ class ChatService extends ChangeNotifier {
   /// [rumor] sealed by the identity and wrapped for [recipient]. NIP-17: one
   /// that disappears has its `expiration` on the wrap, and on the seal in
   /// case it leaks.
-  Future<Nip01Event> _wrap(
+  Future<KeyedWrap> _wrap(
     Nip01Event rumor,
     String recipient,
     int? expiresAt,
   ) async {
-    if (expiresAt == null) {
-      return giftWrap.toGiftWrap(
-        rumor: rumor,
-        recipientPubkey: recipient,
-        customSigner: identity,
-      );
-    }
     final expiration = [
-      ['expiration', '$expiresAt'],
+      if (expiresAt != null) ['expiration', '$expiresAt'],
     ];
-    // dostr_nip59 seals without tags
+    // dostr_nip59 seals without tags, and does not give the key of a wrap
     final seal = await identity.sign(
       Nip01Event(
         pubkey: me,
@@ -3107,12 +3110,23 @@ class ChatService extends ChangeNotifier {
         createdAt: _upToTwoDaysBefore(rumor.createdAt),
       ),
     );
-    return giftWrap.wrapSeal(
-      recipientPubkey: recipient,
-      seal: seal,
-      additionalTags: expiration,
-      createdAt: _upToTwoDaysBefore(rumor.createdAt),
+    final key = signerFactory.createWithNewKeyPair();
+    final wrap = await key.sign(
+      Nip01Event(
+        pubkey: key.publicKey,
+        kind: GiftWrap.kGiftWrapEventKind,
+        tags: [
+          ['p', recipient],
+          ...expiration,
+        ],
+        content: await key.encryptNip44(
+          plaintext: seal.toJsonString(),
+          recipientPubkey: recipient,
+        ),
+        createdAt: _upToTwoDaysBefore(rumor.createdAt),
+      ),
     );
+    return (event: wrap, key: key);
   }
 
   /// [rumor] as [key] keeps it. Its recipients know its exact times, which

@@ -15,8 +15,8 @@ enum MessageRelayVerdict {
   /// It takes a message, and its recipient does not get it.
   withholds,
 
-  /// It wants senders to authenticate. iolite and others don't, so as not to
-  /// tell it who writes to whom.
+  /// It wants to know who sends a message, and the random key of the message
+  /// is not enough for it. iolite does not tell it who writes to whom.
   refusesAnonymous,
 
   /// It takes no message for the identity.
@@ -85,15 +85,18 @@ class MessageRelayChecks {
     if (!(await relayManager.connectRelay(relay)).connected) {
       return _verdict(MessageRelayVerdict.silent);
     }
-    final recipient = signerFactory.createWithNewKeyPair();
-    final outsider = signerFactory.createWithNewKeyPair();
+    final signers = List.generate(
+      4,
+      (_) => signerFactory.createWithNewKeyPair(),
+    );
+    final [recipient, outsider, sender, ownSender] = signers;
     try {
-      final message = await _messageTo(recipient.publicKey);
-      var refusal = await _send(message, relay);
+      final message = await _messageTo(recipient.publicKey, sender);
+      var refusal = await _send(message, relay, sender);
       // it may take messages only for who chose it
       if (refusal?.verdict == MessageRelayVerdict.refuses &&
           await _choose(relay, recipient)) {
-        refusal = await _send(message, relay);
+        refusal = await _send(message, relay, sender);
       }
       if (refusal == null) {
         final unread = await _readBack(message, relay, recipient);
@@ -110,13 +113,13 @@ class MessageRelayChecks {
         return refusal;
       }
       // it may take messages for its members, and the identity be one
-      final own = await _messageTo(identity);
+      final own = await _messageTo(identity, ownSender);
       await onSendToIdentity(own.id);
-      return await _send(own, relay) ??
+      return await _send(own, relay, ownSender) ??
           await _leak(own, relay, outsider) ??
           _verdict(MessageRelayVerdict.protects);
     } finally {
-      for (final signer in [recipient, outsider]) {
+      for (final signer in signers) {
         await relayManager.closeConnection(_connectionOf(signer, relay));
         await signer.dispose();
       }
@@ -155,50 +158,53 @@ class MessageRelayChecks {
   ];
 
   /// A gift wrap with no message in it, which whoever opens it drops.
-  Future<Nip01Event> _messageTo(String recipient) async {
-    final sender = signerFactory.createWithNewKeyPair();
+  Future<Nip01Event> _messageTo(String recipient, NostrSigner sender) async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    try {
-      return await sender.sign(
-        Nip01Event(
-          pubkey: sender.publicKey,
-          kind: GiftWrap.kGiftWrapEventKind,
-          tags: [
-            ['p', recipient],
-            _soonGone(),
-          ],
-          content: await sender.encryptNip44(
-            plaintext: '{}',
-            recipientPubkey: recipient,
-          ),
-          // NIP-59: as old as a gift wrap may look
-          createdAt: now - const Duration(days: 2).inSeconds,
+    return sender.sign(
+      Nip01Event(
+        pubkey: sender.publicKey,
+        kind: GiftWrap.kGiftWrapEventKind,
+        tags: [
+          ['p', recipient],
+          _soonGone(),
+        ],
+        content: await sender.encryptNip44(
+          plaintext: '{}',
+          recipientPubkey: recipient,
         ),
-      );
-    } finally {
-      await sender.dispose();
-    }
+        // NIP-59: as old as a gift wrap may look
+        createdAt: now - const Duration(days: 2).inSeconds,
+      ),
+    );
   }
 
-  /// Sends [message] as iolite sends them, without authenticating. Null when
+  /// Sends [message] as iolite sends them: it authenticates only when [relay]
+  /// asks for it, and as [sender], the random key of the message. Null when
   /// [relay] took it.
-  Future<MessageRelayCheck?> _send(Nip01Event message, RelayUrl relay) async {
+  Future<MessageRelayCheck?> _send(
+    Nip01Event message,
+    RelayUrl relay,
+    NostrSigner sender,
+  ) async {
     final outcomes = await publishes
         .publish(
           message,
           relays: [relay],
-          auth: const AuthPolicy.never(),
+          auth: AuthPolicy.allow(sender),
           timeout: timeout,
         )
         .done;
     final outcome = outcomes[relay]!;
     return switch (outcome.status) {
       RelayPublishStatus.accepted => null,
+      RelayPublishStatus.refused
+          when outcome.message.startsWith('auth-required') =>
+        _verdict(MessageRelayVerdict.refusesAnonymous),
       RelayPublishStatus.refused => _refusal(
         MessageRelayVerdict.refuses,
         outcome.message,
       ),
-      _ when outcome.failure?.kind == RelayFailureKind.identityNotAllowed =>
+      _ when outcome.failure?.kind == RelayFailureKind.authenticationFailed =>
         _verdict(MessageRelayVerdict.refusesAnonymous),
       _ => _verdict(MessageRelayVerdict.silent),
     };

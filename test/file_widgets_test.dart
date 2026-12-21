@@ -16,6 +16,7 @@ import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/media_metadata.dart';
@@ -55,6 +56,15 @@ ChatService _chat(FakeBlossom blossom) {
     nip65Fetcher: nip65,
     relays: const [],
   );
+  final queue = PublishQueue.withDostr(
+    relayManager,
+    store: MemoryPublishQueueStore(),
+    relayListFn: fetcherUrlListFn(
+      nip65: nip65,
+      dmRelays: dmRelays,
+      blossomServers: blossomServers,
+    ),
+  );
   return ChatService(
     identity: identity,
     dataSigners: DataSigners(
@@ -77,14 +87,12 @@ ChatService _chat(FakeBlossom blossom) {
     reqs: reqs,
     publishes: RelayPublishes(relayManager: relayManager),
     signerFactory: _factory,
-    queue: PublishQueue.withDostr(
-      relayManager,
-      store: MemoryPublishQueueStore(),
-      relayListFn: fetcherUrlListFn(
-        nip65: nip65,
-        dmRelays: dmRelays,
-        blossomServers: blossomServers,
-      ),
+    queue: queue,
+    wrapKeys: WrapKeys(
+      store: SqliteLocalStore.inMemory(),
+      queue: queue,
+      relayManager: relayManager,
+      signerFactory: _factory,
     ),
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(httpClient: blossom.client),

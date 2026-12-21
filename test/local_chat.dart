@@ -10,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/chat/scheduler_client.dart';
+import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/event_cache.dart';
@@ -137,6 +138,12 @@ Future<(ChatService, Future<void> Function())> openChat(
     publishes: RelayPublishes(relayManager: relayManager),
     signerFactory: _factory,
     queue: queue,
+    wrapKeys: WrapKeys(
+      store: SqliteLocalStore.inMemory(),
+      queue: queue,
+      relayManager: relayManager,
+      signerFactory: _factory,
+    ),
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(httpClient: (blossom ?? FakeBlossom(const [])).client),
     blossomServers: blossomServers,

@@ -42,6 +42,7 @@ abstract final class Tables {
   static const privateRelays = 'private_relays';
   static const decryptions = 'decryptions';
   static const publishQueue = 'publish_queue';
+  static const wrapKeys = 'wrap_keys';
   static const push = 'push';
   static const names = 'names';
 
@@ -69,6 +70,7 @@ abstract final class Tables {
     privateRelays,
     decryptions,
     publishQueue,
+    wrapKeys,
     push,
     names,
   ];

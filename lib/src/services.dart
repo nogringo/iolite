@@ -23,6 +23,7 @@ import '../l10n/app_localizations.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'chat/file_servers.dart';
+import 'chat/wrap_keys.dart';
 import 'config.dart';
 import 'data_keys/data_key_list.dart';
 import 'data_keys/data_signers.dart';
@@ -75,6 +76,7 @@ class Services {
   final Bunkers bunkers;
   final FlutterSecureStorage secureStorage;
   final PublishQueue queue;
+  final WrapKeys wrapKeys;
   final GiftWrap giftWrap;
   final Language language;
 
@@ -120,6 +122,7 @@ class Services {
     required this.bunkers,
     required this.secureStorage,
     required this.queue,
+    required this.wrapKeys,
     required this.giftWrap,
     required this.language,
     required this.lists,
@@ -175,9 +178,10 @@ class Services {
     );
 
     late final Services services;
+    final queueStore = await openLocalStore('iolite_queue');
     final queue = PublishQueue.withDostr(
       relayManager,
-      store: LocalPublishQueueStore(await openLocalStore('iolite_queue')),
+      store: LocalPublishQueueStore(queueStore),
       relayListFn: fetcherUrlListFn(
         nip65: nip65,
         dmRelays: dmRelays,
@@ -185,6 +189,13 @@ class Services {
       ),
       authPolicyOf: (event, _) => services._authPolicyOf(event),
     );
+    final wrapKeys = WrapKeys(
+      store: queueStore,
+      queue: queue,
+      relayManager: relayManager,
+      signerFactory: signerFactory,
+    );
+    await wrapKeys.open();
 
     services = Services._(
       relayManager: relayManager,
@@ -221,6 +232,7 @@ class Services {
       ),
       secureStorage: secureStorage,
       queue: queue,
+      wrapKeys: wrapKeys,
       giftWrap: GiftWrap(
         signer: () => services.session.value?.identity,
         eventVerifier: verifier,
@@ -501,15 +513,15 @@ class Services {
     }();
   }
 
-  /// An event may authenticate as the key that signed it. A gift wrap has a
-  /// random one and stays anonymous, so the relay of its recipient does not
-  /// learn who wrote to them.
+  /// An event may authenticate as the key that signed it, and as no other. A
+  /// gift wrap has a random one, so the relay of its recipient does not learn
+  /// who wrote to them.
   AuthPolicy? _authPolicyOf(Nip01Event event) {
     final current = session.value;
-    if (current == null) return null;
     final signer =
-        current.dataSigners?.signerOf(event.pubkey) ??
-        (event.pubkey == current.pubkey ? current.identity : null);
+        wrapKeys[event.id] ??
+        current?.dataSigners?.signerOf(event.pubkey) ??
+        (event.pubkey == current?.pubkey ? current?.identity : null);
     return signer == null ? null : AuthPolicy.allow(signer);
   }
 }
@@ -647,6 +659,7 @@ class Session extends ChangeNotifier {
     publishes: services.publishes,
     signerFactory: services.signerFactory,
     queue: services.queue,
+    wrapKeys: services.wrapKeys,
     dmRelaysFetcher: services.dmRelays,
     blossom: services.blossom,
     blossomServers: services.blossomServers,

@@ -22,6 +22,7 @@ void main() {
     await relay.start();
     relayManager = RelayManager(
       nostrTransportFactory: webSocketTransportFactory(),
+      authCallbackTimeout: const Duration(seconds: 1),
     );
     identity = _factory.createWithNewKeyPair().publicKey;
     sentToIdentity = {};
@@ -248,10 +249,46 @@ void main() {
     });
   });
 
-  test('a relay that asks senders who they are refuses them', () async {
-    relay.requireAuthForEvents = true;
-    expect(await verdict(), MessageRelayVerdict.refusesAnonymous);
-    expect(relay.received('AUTH'), isEmpty);
+  group('a relay that wants senders to authenticate', () {
+    List<String> authenticated() => [
+      for (final message in relay.received('AUTH'))
+        Nip01Event.fromJson(message[1] as Map).pubkey,
+    ];
+
+    test('is fine when the random key of a message is enough', () async {
+      guard(asksForItsOwn);
+      relay.requireAuthForEvents = true;
+      expect(await verdict(), MessageRelayVerdict.protects);
+      final sender = relay.events.single.pubkey;
+      expect(authenticated(), contains(sender));
+      expect(authenticated(), isNot(contains(identity)));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(relay.connectionsAuthenticatedAs(sender), 0);
+    });
+
+    test('refuses them when it takes no random key', () async {
+      relay
+        ..requireAuthForEvents = true
+        ..answerAuth = false;
+      expect(await verdict(), MessageRelayVerdict.refusesAnonymous);
+      expect(authenticated(), isNot(contains(identity)));
+    });
+
+    test('refuses them when it still asks who they are', () async {
+      relay.onMessage = (client, message) {
+        if (message.first != 'EVENT') return false;
+        client.send([
+          'OK',
+          (message[1] as Map)['id'],
+          false,
+          'auth-required: not you',
+        ]);
+        return true;
+      };
+      relay.challengeOnConnect = true;
+      expect(await verdict(), MessageRelayVerdict.refusesAnonymous);
+      expect(authenticated(), isNot(contains(identity)));
+    });
   });
 
   test(

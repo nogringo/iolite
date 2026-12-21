@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,6 +60,40 @@ void main() {
     expect(await traces(services, kept.publicKey), isEmpty);
     await services.queue.dispose();
   });
+
+  test('a gift wrap authenticates as the key that signed it', () async {
+    final relay = MockRelay(requireAuthForEvents: true);
+    await relay.start();
+    final services = await Services.create();
+    await services.createIdentity();
+    final session = services.session.value!;
+    final key = const Bip340SignerFactory().createWithNewKeyPair();
+    final wrap = await key.sign(
+      Nip01Event(
+        pubkey: key.publicKey,
+        kind: 1059,
+        tags: [
+          ['p', session.pubkey],
+        ],
+        content: '',
+      ),
+    );
+    await services.wrapKeys.publish(
+      (event: wrap, key: key),
+      relaySet: UrlSet.explicit([relay.url]),
+      account: session.pubkey,
+    );
+    await services.queue
+        .watch(wrap.id, account: session.pubkey)
+        .firstWhere((record) => record?.deliveredAt != null);
+    final auth = relay.received('AUTH').single[1] as Map;
+    expect(auth['pubkey'], key.publicKey);
+
+    await services.eraseAccount();
+    await services.queue.dispose();
+    await relay.stop();
+  });
+
   test('a push opens the chat of any identity kept, one at a time', () async {
     final services = await Services.create();
     await services.createIdentity();

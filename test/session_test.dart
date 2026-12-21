@@ -15,6 +15,7 @@ import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/scheduled.dart';
 import 'package:iolite/src/chat/scheduler_client.dart';
+import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
@@ -102,6 +103,13 @@ class _Services implements Services {
       blossomServers: blossomServers,
     ),
   )..start();
+  @override
+  late final WrapKeys wrapKeys = WrapKeys(
+    store: SqliteLocalStore.inMemory(),
+    queue: queue,
+    relayManager: relayManager,
+    signerFactory: _factory,
+  );
 
   final RelayUrl relay;
 
