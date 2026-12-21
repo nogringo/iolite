@@ -277,10 +277,10 @@ packages:
     dependency: "direct main"
     description:
       name: dostr_blossom
-      sha256: "90daee92bc418064c24e7687ee228e1c19474e3b5af4d4eeeaf86ca2148d138e"
+      sha256: "8b5c4e5683d8ca5be5810209e03454f6e18b3f09f9876164783518018ef5409b"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.1.1"
   dostr_blossom_url:
     dependency: transitive
     description:
@@ -293,10 +293,10 @@ packages:
     dependency: "direct main"
     description:
       name: dostr_core
-      sha256: "9b0792e721acfe43db2baaebb923b1f272d9cb6988d97456f275f5bd89b50b8d"
+      sha256: "1b974026ced51816380d04bc68603165313a6ff570ee99d472295baecf6f648d"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.2"
+    version: "0.1.3"
   dostr_event_store:
     dependency: transitive
     description:
@@ -413,10 +413,10 @@ packages:
     dependency: "direct main"
     description:
       name: dostr_nip59
-      sha256: "43ba3dd011a01b6fafd1cd2728c5f1855afbfe4bdcc2aa69dc108ab923b90de9"
+      sha256: "3e845ac0f811c2e2f784863d57263020862893c2a8964e7a7f4a9287732d1403"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.1.1"
   dostr_noble:
     dependency: "direct main"
     description:
@@ -429,10 +429,10 @@ packages:
     dependency: "direct main"
     description:
       name: dostr_publish_queue
-      sha256: "8177cd83c454c8d4b149fe416ffa1d12afbea7f9f271cd34870a7fa055d00169"
+      sha256: c27d17c581a3ebabe971713949ae8d43883343359d63b0da31566160b5418813
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.1.1"
   dostr_relay_url:
     dependency: transitive
     description:

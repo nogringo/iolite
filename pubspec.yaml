@@ -20,7 +20,7 @@ dependencies:
   sqlite3: ^3.9.2
   web: ^1.1.1
   dostr_bip340: ^0.1.0
-  dostr_core: ^0.1.2
+  dostr_core: ^0.1.3
   dostr_fetchers: ^0.1.1
   dostr_nip01: ^0.1.1
   dostr_nip05: ^0.1.0
@@ -31,11 +31,11 @@ dependencies:
   dostr_nip49: ^0.1.0
   dostr_nip55: ^0.1.1
   dostr_noble: ^0.1.0
-  dostr_nip59: ^0.1.0
-  dostr_publish_queue: ^0.1.0
+  dostr_nip59: ^0.1.1
+  dostr_publish_queue: ^0.1.1
   dostr_signer: ^0.2.1
   dostr_url_set: ^0.1.0
-  dostr_blossom: ^0.1.0
+  dostr_blossom: ^0.1.1
   file_picker: ^13.6.3
   http: ^1.6.0
   mime: ^2.0.0
