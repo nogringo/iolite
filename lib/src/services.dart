@@ -167,13 +167,15 @@ class Services {
       checks: checks,
     );
     // Its own keychain service, or it would share its entries with every app
-    // that uses the default one. The data protection keychain needs an
+    // that uses the default one, and on the web with every page of the same
+    // origin, as on GitHub Pages. The data protection keychain needs an
     // entitlement ad-hoc signing can't grant.
     const secureStorage = FlutterSecureStorage(
       mOptions: MacOsOptions(
         accountName: 'com.nogringo.iolite',
         usesDataProtectionKeychain: false,
       ),
+      webOptions: WebOptions(dbName: 'iolite', publicKey: 'iolite'),
     );
 
     final language = await Language.load(
