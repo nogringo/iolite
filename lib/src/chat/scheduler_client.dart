@@ -145,10 +145,11 @@ class SchedulerClient {
   final RelayPublishes publishes;
   final LocalSignerFactory signerFactory;
 
-  static const _timeout = Duration(seconds: 15);
+  /// How long a scheduler has to answer.
+  final Duration timeout;
 
-  /// How long the other schedulers have to answer once one has the message.
-  static const _grace = Duration(seconds: 3);
+  /// How long the others have to answer once one has the message.
+  final Duration grace;
   static final _random = Random.secure();
 
   SchedulerClient({
@@ -156,6 +157,8 @@ class SchedulerClient {
     required this.reqs,
     required this.publishes,
     required this.signerFactory,
+    required this.timeout,
+    required this.grace,
   });
 
   /// A job that has [scheduler] publish [event] on [relays] at [at], and the
@@ -235,19 +238,19 @@ class SchedulerClient {
         scheduler: const ScheduleException(ScheduleProblem.unreachable),
     };
     final tooLate = Completer<void>();
-    Timer? grace;
+    Timer? lastCall;
     Future<void> ask(Scheduler scheduler) async {
       try {
         await submit(scheduler, asked[scheduler]!, until: tooLate.future);
         problems.remove(scheduler);
-        grace ??= Timer(_grace, tooLate.complete);
+        lastCall ??= Timer(grace, tooLate.complete);
       } on ScheduleException catch (e) {
         problems[scheduler] = e;
       }
     }
 
     await Future.any([Future.wait(asked.keys.map(ask)), tooLate.future]);
-    grace?.cancel();
+    lastCall?.cancel();
     if (problems.length < asked.length) return problems.keys.toList();
     throw problems.values.firstWhere(
       (e) => e.problem == ScheduleProblem.refused,
@@ -305,7 +308,7 @@ class SchedulerClient {
             request,
             relays: [relay],
             auth: const AuthPolicy.never(),
-            timeout: _timeout,
+            timeout: timeout,
           )
           .done;
       final outcome = outcomes[relay]!;
@@ -326,7 +329,7 @@ class SchedulerClient {
           },
           closeOnEose: false,
           auth: const AuthPolicy.never(),
-          timeout: _timeout,
+          timeout: timeout,
         )
         .events
         .asyncMap((received) => hear(received.event))

@@ -51,7 +51,7 @@ flutter run \
 
 Building for Linux needs GStreamer, which plays the sounds and films the QR codes (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian). Recording a voice message there needs `parecord`, `pactl` and `ffmpeg` on the machine that runs iolite.
 
-The tests in [test/chat_service_test.dart](test/chat_service_test.dart) run two accounts against a local relay and check where each wrap lands.
+The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_devices.dart) run two accounts against a local relay and check where each wrap lands: [chat_service_test.dart](test/chat_service_test.dart) for the messages, [chat_relays_test.dart](test/chat_relays_test.dart), [chat_changes_test.dart](test/chat_changes_test.dart) for what is edited or leaves, and [chat_files_test.dart](test/chat_files_test.dart). They wait less than the app does, see [test/quick_delays.dart](test/quick_delays.dart).
 
 ## Layout
 

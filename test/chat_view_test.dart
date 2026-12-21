@@ -482,7 +482,8 @@ void main() {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
-        await tester.pump(const Duration(seconds: 1));
+        // the app gives a relay five of these seconds to answer
+        await tester.pump(const Duration(milliseconds: 100));
       }
       expect(done(), isTrue);
     }

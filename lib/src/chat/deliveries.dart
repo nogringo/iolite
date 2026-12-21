@@ -46,12 +46,14 @@ class Deliveries {
   final _deliveries = <String, Map<String, _Delivery>>{};
   var _closed = false;
 
-  static const _patience = Duration(seconds: 3);
+  /// How long a relay has to take a message, before it is said to wait.
+  final Duration patience;
 
   Deliveries({
     required this.store,
     required this.queue,
     required this.account,
+    required this.patience,
     required this.onChanged,
   });
 
@@ -94,7 +96,7 @@ class Deliveries {
     wraps.forEach((recipient, wrapId) {
       final delivery = _Delivery(wrapId, DeliveryState.sending);
       delivery.patience = Timer(
-        _patience,
+        patience,
         () => _setState(delivery, DeliveryState.waiting),
       );
       _follow(messageId, recipient, delivery);

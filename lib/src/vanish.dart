@@ -43,7 +43,7 @@ Future<int> sendVanishRequest(
   required RelayManager relayManager,
   required RelayPublishes publishes,
   required PublishQueue queue,
-  Duration timeout = const Duration(seconds: 8),
+  required Duration timeout,
 }) async {
   final (:event, :signer, :relays) = request;
   var accepted = 0;

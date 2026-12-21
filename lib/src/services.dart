@@ -27,6 +27,7 @@ import 'chat/wrap_keys.dart';
 import 'config.dart';
 import 'data_keys/data_key_list.dart';
 import 'data_keys/data_signers.dart';
+import 'delays.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
 import 'language.dart';
@@ -608,12 +609,15 @@ class Session extends ChangeNotifier {
   /// Hears of [chat] once it starts.
   final void Function(Session session, ChatService chat)? onChat;
 
+  final Delays delays;
+
   Session(
     this.services,
     this.account, {
     this.onChat,
     this.openStore = openLocalStore,
     this.deleteStore = deleteLocalStore,
+    this.delays = const Delays(),
   }) : pubkey = account.publicKey;
 
   String get _storeName => 'iolite_$pubkey';
@@ -680,6 +684,7 @@ class Session extends ChangeNotifier {
     store: ChatStore(_store!),
     list: list,
     dataRelays: _privateRelays?.relays ?? const [],
+    delays: delays,
   );
 
   /// Keeps [dataKeys] on this device. With [isNew], the identity has no list
@@ -1007,6 +1012,7 @@ class Session extends ChangeNotifier {
       relayManager: services.relayManager,
       publishes: services.publishes,
       queue: services.queue,
+      timeout: delays.vanish,
     );
 
     // what a data key signs after its request would stay on the relays

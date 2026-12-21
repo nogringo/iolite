@@ -32,6 +32,7 @@ import 'package:iolite/src/vanish.dart';
 import 'fake_blossom.dart';
 import 'local_chat.dart';
 import 'local_only.dart';
+import 'quick_delays.dart';
 
 const _factory = Bip340SignerFactory();
 
@@ -97,6 +98,7 @@ class _Services implements Services {
   late final PublishQueue queue = PublishQueue.withDostr(
     relayManager,
     store: MemoryPublishQueueStore(),
+    publishTimeout: quickPublish,
     relayListFn: fetcherUrlListFn(
       nip65: nip65,
       dmRelays: dmRelays,
@@ -181,6 +183,7 @@ void main() {
       _factory.create((alice as Bip340Signer).privateKey!),
       openStore: (_) async => store,
       deleteStore: (name) async => deletedStores.add(name),
+      delays: quickDelays,
     );
     opened.add((session, services));
     await session.open(dataKeys: dataKeys, isNew: isNew);
@@ -548,7 +551,7 @@ void main() {
       ]);
 
       session.chat!.setDraft('any', 'written after the request');
-      await Future<void>.delayed(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       expect(
         dataOn(data).where((event) => event.createdAt >= own.createdAt),
         isEmpty,

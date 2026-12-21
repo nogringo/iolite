@@ -20,6 +20,7 @@ import '../data_keys/data_events.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_outbox.dart';
 import '../data_keys/data_signers.dart';
+import '../delays.dart';
 import '../server_list_editor.dart';
 import 'chat_store.dart';
 import 'deliveries.dart';
@@ -132,6 +133,7 @@ class ChatService extends ChangeNotifier {
     store: store.store,
     queue: queue,
     account: me,
+    patience: delays.delivery,
     onChanged: _changed,
   );
 
@@ -144,6 +146,8 @@ class ChatService extends ChangeNotifier {
     reqs: reqs,
     publishes: publishes,
     signerFactory: signerFactory,
+    timeout: delays.scheduler,
+    grace: delays.otherSchedulers,
   );
 
   late final schedulerDirectory = SchedulerDirectory(
@@ -157,6 +161,7 @@ class ChatService extends ChangeNotifier {
   /// The longest the copy of what the identity opened waits for those of the
   /// other devices, see [_toCopy].
   final Duration copyWait;
+  final Delays delays;
 
   late final scheduled = ScheduledMessages(
     store: store,
@@ -359,6 +364,7 @@ class ChatService extends ChangeNotifier {
     Scheduler? defaultScheduler,
     this.schedulerIndexers,
     this.copyWait = const Duration(minutes: 1),
+    this.delays = const Delays(),
   }) : defaultScheduler = defaultScheduler ?? proposedScheduler,
        proposedFileServer =
            proposedFileServer ?? (fileServer == '' ? null : fileServer) {
@@ -1045,7 +1051,7 @@ class ChatService extends ChangeNotifier {
             (entry) => entry?.status != QueuedPublishStatus.pending,
             orElse: () => null,
           ),
-      Future<void>.delayed(const Duration(seconds: 5)),
+      Future<void>.delayed(delays.announcement),
       _closeAsked.future,
     ]);
     await queue.publish(
@@ -3305,7 +3311,7 @@ class ChatService extends ChangeNotifier {
     );
     _dirtyState.add(name);
     _stateTimer?.cancel();
-    _stateTimer = Timer(const Duration(seconds: 2), _flushState);
+    _stateTimer = Timer(delays.state, _flushState);
     _changed();
   }
 
@@ -3355,7 +3361,7 @@ class ChatService extends ChangeNotifier {
     _stale.putIfAbsent(dataPubkey, () => {}).add(tag);
     unawaited(outbox.forget([tag.$2]));
     _deletionTimer?.cancel();
-    _deletionTimer = Timer(const Duration(seconds: 5), _flushDeletions);
+    _deletionTimer = Timer(delays.deletion, _flushDeletions);
   }
 
   Future<void> _flushDeletions() async {

@@ -20,6 +20,7 @@ import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 import 'fake_blossom.dart';
+import 'quick_delays.dart';
 
 const _factory = Bip340SignerFactory();
 
@@ -119,6 +120,7 @@ Future<(ChatService, Future<void> Function())> openChat(
   final queue = PublishQueue.withDostr(
     relayManager,
     store: MemoryPublishQueueStore(),
+    publishTimeout: quickPublish,
     relayListFn: fetcherUrlListFn(
       nip65: nip65,
       dmRelays: dmRelays,
@@ -160,6 +162,7 @@ Future<(ChatService, Future<void> Function())> openChat(
     dataRelays: [relay.url],
     defaultScheduler: scheduler,
     schedulerIndexers: [relay.url],
+    delays: quickDelays,
   );
   return (
     chat,
