@@ -408,7 +408,7 @@ Each step is useful without the next.
 
 ## Open points
 
-1. **The domain.** `inbox.iolite.uid.ovh`, one name for everything, which leaves `iolite.uid.ovh` free for the web app. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them. Since 2026-12-21, each new identity names it in both. A domain of iolite's own can still take its place at little cost until a public build.
+1. **The domain.** `inbox.iolite.uid.ovh`, one name for everything, apart from `iolite.uid.ovh`, where the web app runs. It ends up in the kind 10050 and 11708 of every user, so changing it later means a signature from each of them. Since 2026-12-21, each new identity names it in both. A domain of iolite's own can still take its place at little cost until a public build.
 2. **The limits.** The figures of this document are first guesses, to set again with real use.
 3. **The size of the scheduler.** One address can schedule 100 MB a day, up to a year ahead, and nothing limits all of them together. The store of scheduler-dvm needs a limit in bytes, as the relay and the files have.
 4. **Scheduled files.** With the scheduler and the files in one place, a file could be kept until four weeks after its message goes out. The server would have to learn which file goes with which request.
