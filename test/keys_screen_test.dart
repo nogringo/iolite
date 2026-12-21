@@ -7,10 +7,12 @@ import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip55/dostr_nip55.dart';
+import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/file_servers.dart';
+import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/inbox_servers.dart';
 import 'package:iolite/src/message_relay_checks.dart';
@@ -19,6 +21,7 @@ import 'package:iolite/src/relay_list_editor.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/keys_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/relay_tile.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
@@ -232,6 +235,103 @@ void main() {
     await tester.runAsync(relay.stop);
     await tester.runAsync(other.stop);
     // a refused connection waits before its next attempt, and gives up then
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a profile relay that refuses the profile says so, and is asked '
+      'again or replaced', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = LocalOnly();
+    final relay = MockRelay();
+    final other = MockRelay(rejectEventsWith: 'blocked: not on the list');
+    await tester.runAsync(relay.start);
+    await tester.runAsync(other.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    Future<Nip01Event> signed(int kind, List<List<String>> tags) =>
+        chat.identity.sign(
+          Nip01Event(pubkey: chat.me, kind: kind, tags: tags, content: '{}'),
+        );
+    await tester.runAsync(() async {
+      relay.publish(
+        await signed(10002, [
+          ['r', relay.url],
+          ['r', other.url],
+        ]),
+      );
+      await chat.queue.publish(
+        await signed(0, const []),
+        relaySet: UrlSet.explicit([relay.url, other.url]),
+        account: chat.me,
+      );
+    });
+
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    final session =
+        _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
+          ..chat = chat
+          ..dataSigners = chat.dataSigners
+          ..relayList = RelayListEditor(
+            identity: chat.identity,
+            fetcher: Nip65Fetcher(
+              reqs: chat.reqs,
+              relays: [relay.url],
+              timeout: const Duration(minutes: 1),
+              maxAge: Duration.zero,
+            ),
+            queue: chat.queue,
+            indexers: [relay.url],
+          );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(session: session),
+      ),
+    );
+    final refusal = find.text(
+      'Refuses your profile or your lists: not on the list',
+    );
+    await until(() => refusal.evaluate().isNotEmpty);
+    // the other relay took it
+    expect(refusal, findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Replace'));
+    await tester.pump();
+    expect(find.byTooltip('Remove ${relay.url}'), findsOneWidget);
+    expect(find.byTooltip('Remove ${other.url}'), findsNothing);
+    for (final offered in fallbackRelays) {
+      expect(find.byTooltip('Add ${shownRelay(offered)}'), findsOneWidget);
+    }
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+
+    other.rejectEventsWith = null;
+    await tester.tap(find.widgetWithText(TextButton, 'Try again'));
+    await until(() => refusal.evaluate().isEmpty && other.events.isNotEmpty);
+    expect(other.events.single.kind, 0);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relayManager.dispose);
+    await tester.runAsync(relay.stop);
+    await tester.runAsync(other.stop);
     await tester.pump(const Duration(seconds: 5));
   });
 

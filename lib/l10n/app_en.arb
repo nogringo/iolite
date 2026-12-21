@@ -641,9 +641,10 @@
     }
   },
   "messageRelayRefuses": "Does not give you your messages",
-  "messageRelaysHelp": "If this relay is for its members, give it your npub, then try again. Otherwise, replace it.",
+  "identityRelayHelp": "If this relay is for its members, give it your npub, then try again. Otherwise, replace it.",
   "profileRelays": "Profile relays",
   "profileRelaysBody": "Where your profile lives, and where other apps look for your message relays.",
+  "profileRelayRefuses": "Refuses your profile or your lists",
   "relayListNotRead": "Your relay list could not be read, so iolite will not rewrite it: {detail}",
   "@relayListNotRead": {
     "description": "The detail is what each relay did, in English",

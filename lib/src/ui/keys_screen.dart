@@ -12,6 +12,7 @@ import '../data_keys/data_key_list.dart';
 import '../inbox_servers.dart';
 import '../message_relay_checks.dart';
 import '../profiles.dart';
+import '../publish_refusals.dart';
 import '../relay_list_editor.dart';
 import '../services.dart';
 import '../signers/signer_codec.dart';
@@ -210,7 +211,11 @@ class KeysScreen extends StatelessWidget {
                 _InboxServers(editor: editor),
               if (session.relayList case final editor?) ...[
                 const SizedBox(height: 20),
-                _ProfileRelays(editor: editor, services: session.services),
+                _ProfileRelays(
+                  editor: editor,
+                  services: session.services,
+                  dataRelays: chat?.dataRelays ?? const [],
+                ),
               ],
               const SizedBox(height: 40),
               _Heading(
@@ -674,6 +679,13 @@ class _RelaysSection extends StatelessWidget {
   }
 }
 
+/// Those of [relays] that are not among [dataRelays], which would see the
+/// identity next to the data keys.
+List<String> _apartFrom(List<RelayUrl> dataRelays, List<String> relays) => [
+  for (final relay in relays)
+    if (!dataRelays.contains(relay)) relay,
+];
+
 /// Where the identity receives its messages (kind 10050), each relay checked
 /// when the screen opens.
 class _MessageRelays extends StatefulWidget {
@@ -735,13 +747,6 @@ class _MessageRelaysState extends State<_MessageRelays> {
     });
   }
 
-  /// Those of [relays] that don't hold the data keys: they would see the
-  /// identity too.
-  List<String> _apartFromData(List<String> relays) => [
-    for (final relay in relays)
-      if (!_chat.dataRelays.contains(relay)) relay,
-  ];
-
   RelayNote? _noteOf(RelayUrl relay, AppLocalizations l10n) {
     if (_chat.messageRelayRefusals[relay] case final reason?) {
       return (
@@ -772,8 +777,18 @@ class _MessageRelaysState extends State<_MessageRelays> {
       title: l10n.messageRelays,
       helper: l10n.messageRelaysHelper,
       initial: relays,
-      offered: {l10n.recommendedRelays: _apartFromData(defaultMessageRelays)},
-      folded: {l10n.otherMessageRelays: _apartFromData(otherMessageRelays)},
+      offered: {
+        l10n.recommendedRelays: _apartFrom(
+          _chat.dataRelays,
+          defaultMessageRelays,
+        ),
+      },
+      folded: {
+        l10n.otherMessageRelays: _apartFrom(
+          _chat.dataRelays,
+          otherMessageRelays,
+        ),
+      },
       replacing: replacing,
       check: (relay) async =>
           messageRelayNote(l10n, await widget.checks.check(relay)),
@@ -788,7 +803,7 @@ class _MessageRelaysState extends State<_MessageRelays> {
       onEdit: edit,
       fixOf: (relay) => _RelayFix(
         relay: relay,
-        help: l10n.messageRelaysHelp,
+        help: l10n.identityRelayHelp,
         npub: widget.npub,
         onRetry: _retry,
         onReplace: () => edit(replacing: relay),
@@ -805,14 +820,23 @@ class _MessageRelaysState extends State<_MessageRelays> {
 class _ProfileRelays extends StatefulWidget {
   final RelayListEditor editor;
   final Services services;
+  final List<RelayUrl> dataRelays;
 
-  const _ProfileRelays({required this.editor, required this.services});
+  const _ProfileRelays({
+    required this.editor,
+    required this.services,
+    required this.dataRelays,
+  });
 
   @override
   State<_ProfileRelays> createState() => _ProfileRelaysState();
 }
 
 class _ProfileRelaysState extends State<_ProfileRelays> {
+  late final _refusals = ProfileRefusals(
+    queue: widget.editor.queue,
+    identity: widget.editor.me,
+  );
   Nip01Event? _current;
   var _loading = true;
 
@@ -823,6 +847,13 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
   void initState() {
     super.initState();
     _load();
+    unawaited(_refusals.open());
+  }
+
+  @override
+  void dispose() {
+    _refusals.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -846,38 +877,64 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final current = _current;
-    final relays = current == null ? const <RelayUrl>[] : allRelaysOf(current);
-    final notRead = _notRead;
-    return _RelaysSection(
-      services: widget.services,
-      title: l10n.profileRelays,
-      body: l10n.profileRelaysBody,
-      relays: relays,
-      onEdit: _loading || notRead != null
-          ? null
-          : () => showRelaysDialog(
-              context,
-              services: widget.services,
-              title: l10n.profileRelays,
-              helper: l10n.profileRelaysHelper,
-              initial: relays,
-              check: (relay) =>
-                  noteIfSilent(widget.services.relayManager, relay, l10n),
-              onSave: _save,
-            ),
-      status: _loading
-          ? LinearProgressIndicator(semanticsLabel: l10n.loading)
-          : notRead == null
-          ? null
-          : _RelaysProblem(
-              text: l10n.relayListNotRead(notRead),
-              onRetry: _load,
-            ),
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _refusals,
+    builder: (context, _) {
+      final l10n = context.l10n;
+      final current = _current;
+      final relays = current == null
+          ? const <RelayUrl>[]
+          : allRelaysOf(current);
+      final notRead = _notRead;
+      final canEdit = !_loading && notRead == null;
+      Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
+        context,
+        services: widget.services,
+        title: l10n.profileRelays,
+        helper: l10n.profileRelaysHelper,
+        initial: relays,
+        offered: {
+          l10n.recommendedRelays: _apartFrom(widget.dataRelays, fallbackRelays),
+        },
+        replacing: replacing,
+        check: (relay) =>
+            noteIfSilent(widget.services.relayManager, relay, l10n),
+        onSave: _save,
+      );
+      return _RelaysSection(
+        services: widget.services,
+        title: l10n.profileRelays,
+        body: l10n.profileRelaysBody,
+        relays: relays,
+        notes: {
+          for (final relay in relays)
+            if (_refusals.refusalOf(relay) case final reason?)
+              relay: (
+                level: RelayNoteLevel.problem,
+                text: noteWithDetail(l10n, l10n.profileRelayRefuses, reason),
+              ),
+        },
+        onEdit: canEdit ? edit : null,
+        fixOf: canEdit
+            ? (relay) => _RelayFix(
+                relay: relay,
+                help: l10n.identityRelayHelp,
+                npub: Npub(widget.editor.me).encode(),
+                onRetry: () => _refusals.retry(relay),
+                onReplace: () => edit(replacing: relay),
+              )
+            : null,
+        status: _loading
+            ? LinearProgressIndicator(semanticsLabel: l10n.loading)
+            : notRead == null
+            ? null
+            : _RelaysProblem(
+                text: l10n.relayListNotRead(notRead),
+                onRetry: _load,
+              ),
+      );
+    },
+  );
 }
 
 /// Where the identity receives the files sent to it (kind 11708), read when

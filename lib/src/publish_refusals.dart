@@ -1,0 +1,127 @@
+import 'dart:async';
+
+import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_publish_queue/dostr_publish_queue.dart';
+import 'package:flutter/foundation.dart';
+
+/// What [relay] answered when it turned the event of [record] down, null when
+/// it took it or may still do. Empty when it did not let the key in, which the
+/// queue says in its own words.
+String? refusalIn(QueuedPublish record, RelayUrl relay) {
+  if (record.unreachableRounds.containsKey(relay)) return null;
+  final error = record.terminalErrors[relay] ?? record.lastErrors[relay];
+  if (error == null || _notRefusals.any(error.startsWith)) return null;
+  return error == RelayFailureKind.authenticationFailed.name ? '' : error;
+}
+
+/// The errors of the queue that say nothing against the event or its key.
+const _notRefusals = [
+  'timed out',
+  'no response',
+  'failed',
+  'unreachable',
+  'connectionLost',
+  'connectionFull',
+  'requestEnded',
+  'cannotSign',
+  'noBoundConnection',
+  'rate-limited:',
+  'error:',
+  'duplicate:',
+  'replaced:',
+  'deleted:',
+];
+
+/// Which relays refuse the profile and the lists of an identity, from what
+/// they answered to the last version of each that was sent to them.
+///
+/// The queue forgets an answer after 30 days.
+class ProfileRefusals extends ChangeNotifier {
+  final PublishQueue queue;
+
+  /// The pubkey of the identity.
+  final String identity;
+
+  /// By the id of their event, as [_watches].
+  final _records = <String, QueuedPublish>{};
+  final _watches = <String, StreamSubscription<QueuedPublish?>>{};
+  StreamSubscription<List<QueuedPublish>>? _pending;
+  var _disposed = false;
+
+  ProfileRefusals({required this.queue, required this.identity});
+
+  Future<void> open() async {
+    _pending = queue.watchPending().listen((sent) => sent.forEach(_follow));
+    final sent = await queue.listAll();
+    if (!_disposed) sent.forEach(_follow);
+  }
+
+  /// What [relay] said when it refused the profile or a list, null when it
+  /// has them all as far as this device knows, or is being asked again.
+  String? refusalOf(RelayUrl relay) =>
+      _lastSentTo(relay)
+          .map((record) => _refusalIn(record, relay))
+          .nonNulls
+          .firstOrNull;
+
+  /// Sends [relay] again what it refused. The identity signs nothing.
+  Future<void> retry(RelayUrl relay) async {
+    final refused = [
+      for (final record in _lastSentTo(relay))
+        if (_refusalIn(record, relay) != null) record.id,
+    ];
+    for (final id in refused) {
+      await queue.republish(id, relay: relay, account: identity);
+    }
+  }
+
+  void _follow(QueuedPublish record) {
+    final event = record.event;
+    if (record.account != identity ||
+        event.pubkey != identity ||
+        !EventKindClassification.isReplaceableKind(event.kind)) {
+      return;
+    }
+    _watches[record.id] ??= queue.watch(record.id, account: identity).listen((
+      record,
+    ) {
+      if (record == null) {
+        _records.remove(event.id);
+      } else {
+        _records[event.id] = record;
+      }
+      notifyListeners();
+    });
+  }
+
+  /// The last version of the profile and of each list that went to [relay].
+  Iterable<QueuedPublish> _lastSentTo(RelayUrl relay) {
+    final last = <int, QueuedPublish>{};
+    for (final record in _records.values) {
+      if (!record.relays.contains(relay)) continue;
+      final Nip01Event(:kind, :createdAt) = record.event;
+      final other = last[kind];
+      if (other == null || createdAt > other.event.createdAt) {
+        last[kind] = record;
+      }
+    }
+    return last.values;
+  }
+
+  static String? _refusalIn(QueuedPublish record, RelayUrl relay) {
+    final isAskedAgain = record.forcedRelays?.contains(relay) ?? false;
+    // it wanted to know who sends while another identity was logged in
+    final knewNobody = record.identityRefusals.containsKey(relay);
+    return isAskedAgain || knewNobody ? null : refusalIn(record, relay);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _pending?.cancel();
+    for (final watch in _watches.values) {
+      watch.cancel();
+    }
+    super.dispose();
+  }
+}

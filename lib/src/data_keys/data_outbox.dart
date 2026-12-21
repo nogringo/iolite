@@ -5,6 +5,7 @@ import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 
+import '../publish_refusals.dart';
 import '../storage/local_store.dart';
 import 'data_events.dart';
 
@@ -201,7 +202,7 @@ class DataOutbox {
     refused.removeWhere((relay, _) => taken.contains(relay));
     var changed = taken.isNotEmpty;
     for (final relay in relays) {
-      final refusal = _refusalIn(record, relay);
+      final refusal = refusalIn(record, relay);
       if (refusal == null || refused[relay] == refusal) continue;
       refused[relay] = refusal;
       changed = true;
@@ -250,27 +251,3 @@ class DataOutbox {
         expiresAt * 1000 <= DateTime.now().millisecondsSinceEpoch;
   }
 }
-
-/// What [relay] answered when it turned the event of [record] down, null when
-/// it took it or may still do.
-String? _refusalIn(QueuedPublish record, RelayUrl relay) {
-  if (record.unreachableRounds.containsKey(relay)) return null;
-  final error = record.terminalErrors[relay] ?? record.lastErrors[relay];
-  return error == null || _notRefusals.any(error.startsWith) ? null : error;
-}
-
-/// The errors of the queue that say nothing against the data key.
-const _notRefusals = [
-  'timed out',
-  'no response',
-  'failed',
-  'unreachable',
-  'connectionLost',
-  'connectionFull',
-  'requestEnded',
-  'rate-limited:',
-  'error:',
-  'duplicate:',
-  'replaced:',
-  'deleted:',
-];
