@@ -344,6 +344,24 @@ void main() {
       expect(listsOn(relay).single.id, listsOn(inbox).single.id);
     });
 
+    test('one known to be down does not hold a new list back', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final down = await anInbox();
+      await down.stop();
+
+      await a.chat.publishDmRelays([down.url]);
+      final first = listsOn(relay).single.id;
+      // another relay has to answer meanwhile, or the queue thinks it is offline
+      await a.chat.send({bob.publicKey}, 'hello');
+      await until(() => listsOn(relay).single.id != first);
+
+      final second = listsOn(relay).single.id;
+      final held = Stopwatch()..start();
+      await a.chat.publishDmRelays([down.url]);
+      await until(() => listsOn(relay).single.id != second);
+      expect(held.elapsed, lessThan(quickPublish));
+    });
+
     test('closing right after a new list still sends it everywhere', () async {
       final inbox = await anInbox(answers: false);
       final before = listsOn(relay).single.id;
@@ -352,7 +370,7 @@ void main() {
       devices.remove(a);
       final closing = Stopwatch()..start();
       await a.chat.close();
-      expect(closing.elapsed, lessThan(quickDelays.announcement));
+      expect(closing.elapsed, lessThan(quickPublish));
       await until(() => listsOn(relay).single.id != before);
       await a.queue.dispose();
       await a.relayManager.dispose();

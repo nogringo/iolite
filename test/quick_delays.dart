@@ -5,7 +5,6 @@ import 'package:iolite/src/delays.dart';
 const quickDelays = Delays(
   state: Duration(milliseconds: 100),
   deletion: Duration(milliseconds: 250),
-  announcement: Duration(seconds: 2),
   delivery: Duration(milliseconds: 500),
   scheduler: Duration(seconds: 3),
   otherSchedulers: Duration(seconds: 1),

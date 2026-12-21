@@ -1051,11 +1051,7 @@ class ChatService extends ChangeNotifier {
     await Future.any([
       queue
           .watch(list.id, account: me)
-          .firstWhere(
-            (entry) => entry?.status != QueuedPublishStatus.pending,
-            orElse: () => null,
-          ),
-      Future<void>.delayed(delays.announcement),
+          .firstWhere(_triedEverywhere, orElse: () => null),
       _closeAsked.future,
     ]);
     await queue.publish(
@@ -1064,6 +1060,12 @@ class ChatService extends ChangeNotifier {
       account: me,
     );
   }
+
+  /// Whether each relay of [entry] took it, refused it or failed once. The
+  /// queue counts no attempt for a relay it already knows to be out of reach.
+  static bool _triedEverywhere(QueuedPublish? entry) =>
+      entry?.status != QueuedPublishStatus.pending ||
+      entry!.remainingRelays.every(entry.lastErrors.containsKey);
 
   /// Gives the kind 10050 to the relays it names that do not have it: one may
   /// take messages only for who has a list there (docs/services.md).

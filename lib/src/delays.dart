@@ -6,9 +6,6 @@ class Delays {
   /// For more to delete, before a data key asks for all of it at once.
   final Duration deletion;
 
-  /// For the relays a kind 10050 names, before it goes further.
-  final Duration announcement;
-
   /// For a relay to take a message, before the user is told that it waits.
   final Duration delivery;
 
@@ -24,7 +21,6 @@ class Delays {
   const Delays({
     this.state = const Duration(seconds: 2),
     this.deletion = const Duration(seconds: 5),
-    this.announcement = const Duration(seconds: 5),
     this.delivery = const Duration(seconds: 3),
     this.scheduler = const Duration(seconds: 15),
     this.otherSchedulers = const Duration(seconds: 3),
