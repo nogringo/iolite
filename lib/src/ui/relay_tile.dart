@@ -4,6 +4,11 @@ import '../services.dart';
 import 'l10n.dart';
 import 'profile_widgets.dart';
 
+/// The address of [relay] without its scheme, unless that is `ws://`: the
+/// connection is not encrypted then.
+String shownRelay(String relay) =>
+    relay.startsWith('wss://') ? relay.substring('wss://'.length) : relay;
+
 /// A relay, the way it presents itself (NIP-11). Nothing of that is verified,
 /// and many share a name: the address always shows.
 class RelayTile extends StatelessWidget {
@@ -70,7 +75,7 @@ class RelayTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   Text(
-                    relay,
+                    shownRelay(relay),
                     style: name == null
                         ? theme.textTheme.titleSmall
                         : secondary,

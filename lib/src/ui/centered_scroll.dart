@@ -42,8 +42,8 @@ class CenteredScroll extends StatelessWidget {
 
 /// An app bar whose title lines up with the column of a [CenteredScroll] of
 /// [maxWidth] and [gutter], its back button just before it, once the screen
-/// is wide enough for that.
-class ColumnAppBar extends StatelessWidget implements PreferredSizeWidget {
+/// is wide enough for that. A line parts it from what scrolls under it.
+class ColumnAppBar extends StatefulWidget implements PreferredSizeWidget {
   final Widget title;
   final double maxWidth;
   final double gutter;
@@ -59,20 +59,65 @@ class ColumnAppBar extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
 
   @override
+  State<ColumnAppBar> createState() => _ColumnAppBarState();
+}
+
+class _ColumnAppBarState extends State<ColumnAppBar> {
+  ScrollNotificationObserverState? _scrolls;
+  var _scrolledUnder = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scrolls?.removeListener(_onScroll);
+    _scrolls = ScrollNotificationObserver.maybeOf(context);
+    _scrolls?.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrolls?.removeListener(_onScroll);
+    super.dispose();
+  }
+
+  void _onScroll(ScrollNotification scroll) {
+    if (scroll is! ScrollUpdateNotification ||
+        scroll.depth != 0 ||
+        scroll.metrics.axis != Axis.vertical) {
+      return;
+    }
+    final scrolledUnder = scroll.metrics.extentBefore > 0;
+    if (scrolledUnder != _scrolledUnder) {
+      setState(() => _scrolledUnder = scrolledUnder);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ColumnAppBar(:title, :maxWidth, :gutter) = widget;
     final width = MediaQuery.sizeOf(context).width;
     final start = gutter + math.max(0.0, (width - 2 * gutter - maxWidth) / 2);
     final leadingWidth = start - NavigationToolbar.kMiddleSpacing;
-    if (leadingWidth <= kToolbarHeight) return AppBar(title: title);
+    final line =
+        DividerTheme.of(context).color ??
+        Theme.of(context).colorScheme.outlineVariant;
+    final shape = Border(
+      bottom: BorderSide(color: _scrolledUnder ? line : line.withAlpha(0)),
+    );
+    if (leadingWidth <= kToolbarHeight) {
+      return AppBar(shape: shape, title: title);
+    }
     final route = ModalRoute.of(context);
     if (!(route?.impliesAppBarDismissal ?? false)) {
       return AppBar(
+        shape: shape,
         automaticallyImplyLeading: false,
         titleSpacing: start,
         title: title,
       );
     }
     return AppBar(
+      shape: shape,
       leadingWidth: leadingWidth,
       leading: Align(
         alignment: AlignmentDirectional.centerEnd,

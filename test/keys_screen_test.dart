@@ -120,6 +120,27 @@ void main() {
     bool enabled(Finder button) =>
         tester.widget<ButtonStyleButton>(button).onPressed != null;
 
+    // the test font is wide: at this scale the label is short, as in Roboto
+    tester.platformDispatcher.textScaleFactorTestValue = 0.4;
+    await tester.pump();
+    for (final button in edit.evaluate()) {
+      final hovered = tester.getRect(
+        find.descendant(
+          of: find.byWidget(button.widget),
+          matching: find.byType(Material),
+        ),
+      );
+      final label = tester.getRect(
+        find.descendant(
+          of: find.byWidget(button.widget),
+          matching: find.text('Edit'),
+        ),
+      );
+      expect(hovered.center.dx, moreOrLessEquals(label.center.dx));
+    }
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pump();
+
     // the relay list is not rewritten before the relays gave it
     expect(find.text('Profile relays'), findsOneWidget);
     await until(() => enabled(edit.at(1)));

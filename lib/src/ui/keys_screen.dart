@@ -212,7 +212,7 @@ class KeysScreen extends StatelessWidget {
                 const SizedBox(height: 20),
                 _ProfileRelays(editor: editor, services: session.services),
               ],
-              const SizedBox(height: 28),
+              const SizedBox(height: 40),
               _Heading(
                 axis: KeyAxis.data,
                 title: l10n.dataKeys,
@@ -261,7 +261,7 @@ class KeysScreen extends StatelessWidget {
                   ),
                 ),
               ]),
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
               _dataRelays(context, keys),
             ],
           ),
@@ -335,7 +335,7 @@ class _RelayFix extends StatelessWidget {
             onPressed: onReplace,
             child: Text(
               l10n.replace,
-              semanticsLabel: '${l10n.replace}, $relay',
+              semanticsLabel: '${l10n.replace}, ${shownRelay(relay)}',
             ),
           ),
         ]),
@@ -645,10 +645,8 @@ class _RelaysSection extends StatelessWidget {
             ),
             _Actions([
               TextButton(
-                // a short label sits in the middle of the least width
-                style: TextButton.styleFrom(
-                  alignment: AlignmentDirectional.centerEnd,
-                ),
+                // no least width: a short label would sit in the middle of it
+                style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
                 onPressed: onEdit,
                 // the screen has one of these per list
                 child: Text(l10n.edit, semanticsLabel: '${l10n.edit}, $title'),

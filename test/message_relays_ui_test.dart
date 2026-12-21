@@ -15,6 +15,7 @@ import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/keys_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/relay_tile.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
@@ -210,14 +211,14 @@ void main() {
     // the others hear nothing from this device before
     final asked = (session.services.relayInfo as FakeRelayInfo).asked;
     for (final relay in defaultMessageRelays) {
-      expect(find.byTooltip('Add $relay'), findsOneWidget);
+      expect(find.byTooltip('Add ${shownRelay(relay)}'), findsOneWidget);
     }
     expect(asked.toSet().intersection(otherMessageRelays.toSet()), isEmpty);
     await tester.tap(find.text('Other relays that protect your messages'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     for (final relay in otherMessageRelays) {
-      expect(find.byTooltip('Add $relay'), findsOneWidget);
+      expect(find.byTooltip('Add ${shownRelay(relay)}'), findsOneWidget);
     }
     expect(asked, containsAll(otherMessageRelays));
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
@@ -248,8 +249,8 @@ void main() {
     await tester.tap(find.text('Other relays that protect your messages'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byTooltip('Add $other'), findsOneWidget);
-    expect(find.byTooltip('Add $holder'), findsNothing);
+    expect(find.byTooltip('Add ${shownRelay(other)}'), findsOneWidget);
+    expect(find.byTooltip('Add ${shownRelay(holder)}'), findsNothing);
 
     chat.outbox.relays = before;
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
@@ -274,7 +275,7 @@ void main() {
     await tester.tap(others);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    final last = otherMessageRelays.last;
+    final last = shownRelay(otherMessageRelays.last);
     await tester.ensureVisible(find.byTooltip('Add $last'));
     await tester.pump();
     final remove = find.byTooltip('Remove $last');

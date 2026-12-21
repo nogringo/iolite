@@ -221,7 +221,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     relay: relay,
     actions: [
       IconButton(
-        tooltip: context.l10n.addThisRelay(relay),
+        tooltip: context.l10n.addThisRelay(shownRelay(relay)),
         icon: const Icon(Icons.add),
         onPressed: _busy
             ? null
@@ -275,7 +275,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
                       ),
                     ),
                   IconButton(
-                    tooltip: l10n.removeRelay(relay),
+                    tooltip: l10n.removeRelay(shownRelay(relay)),
                     icon: const Icon(Icons.close),
                     onPressed: _busy ? null : () => _remove(relay),
                   ),

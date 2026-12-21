@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'local_chat.dart';
 
 const _relay = 'wss://relay.example.com';
+const _shown = 'relay.example.com';
 const _operator =
     '25c75b8453b318c591ac8a09455fcdf96d9582d1636e4c0df87c5d43963f26d4';
 
@@ -76,7 +77,7 @@ void main() {
       'to its address', (tester) async {
     await show(tester, FakeRelayInfo({_relay: full}));
     expect(find.text('Example'), findsOneWidget);
-    expect(find.text(_relay), findsOneWidget);
+    expect(find.text(_shown), findsOneWidget);
     expect(find.text('For the examples.'), findsOneWidget);
     expect(find.text('Says it is run by Alice'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
@@ -85,7 +86,7 @@ void main() {
   testWidgets('or only what tells it from another', (tester) async {
     await show(tester, FakeRelayInfo({_relay: full}), detailed: false);
     expect(find.text('Example'), findsOneWidget);
-    expect(find.text(_relay), findsOneWidget);
+    expect(find.text(_shown), findsOneWidget);
     expect(find.text('For the examples.'), findsNothing);
     expect(find.byType(Avatar), findsNothing);
   });
@@ -96,9 +97,14 @@ void main() {
     for (final infos in [FakeRelayInfo(), _Unreachable()]) {
       await show(tester, infos);
       expect(find.byType(Text), findsOneWidget);
-      expect(find.text(_relay), findsOneWidget);
+      expect(find.text(_shown), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('one without encryption shows it', (tester) async {
+    await show(tester, FakeRelayInfo(), relay: 'ws://relay.example.com');
+    expect(find.text('ws://relay.example.com'), findsOneWidget);
   });
 
   testWidgets('what repeats or is not usable is left out', (tester) async {
@@ -114,7 +120,7 @@ void main() {
       }),
     );
     expect(find.byType(Text), findsOneWidget);
-    expect(find.text(_relay), findsOneWidget);
+    expect(find.text(_shown), findsOneWidget);
     expect(find.byType(Image), findsNothing);
     expect(find.byType(Avatar), findsNothing);
   });

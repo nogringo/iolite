@@ -15,6 +15,7 @@ import 'package:iolite/src/ui/data_relays_screen.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/keys_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/relay_tile.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
@@ -108,7 +109,7 @@ void main() {
       'at once', (tester) async {
     await show(tester, () => DataRelaysScreen(session: session));
     for (final relay in recommendedDataRelays) {
-      expect(find.text(relay), findsOneWidget);
+      expect(find.text(shownRelay(relay)), findsOneWidget);
     }
     final use = find.widgetWithText(FilledButton, 'Use these relays');
 
@@ -140,16 +141,16 @@ void main() {
     final [first, second] = recommendedDataRelays;
     await tester.enterText(find.byType(TextField), relay.url);
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.tap(find.byTooltip('Add $first'));
+    await tester.tap(find.byTooltip('Add ${shownRelay(first)}'));
     await tester.pump();
-    expect(find.byTooltip('Add $first'), findsNothing);
-    expect(find.byTooltip('Remove $first'), findsOneWidget);
-    expect(find.byTooltip('Add $second'), findsOneWidget);
+    expect(find.byTooltip('Add ${shownRelay(first)}'), findsNothing);
+    expect(find.byTooltip('Remove ${shownRelay(first)}'), findsOneWidget);
+    expect(find.byTooltip('Add ${shownRelay(second)}'), findsOneWidget);
 
     // taken off the list, it is offered again
-    await tester.tap(find.byTooltip('Remove $first'));
+    await tester.tap(find.byTooltip('Remove ${shownRelay(first)}'));
     await tester.pump();
-    expect(find.byTooltip('Add $first'), findsOneWidget);
+    expect(find.byTooltip('Add ${shownRelay(first)}'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Save relays'));
     await until(tester, () => session.saved.isNotEmpty);
