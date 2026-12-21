@@ -22,16 +22,18 @@ const fileServer = String.fromEnvironment('FILE_SERVER');
 /// The `nprofile` the server logs at its start: its key is made there.
 const _serverScheduler = String.fromEnvironment('SCHEDULER');
 
+/// The relay of iolite-server.
+const ioliteRelay = inboxRelay == ''
+    ? 'wss://inbox.iolite.uid.ovh'
+    : inboxRelay;
+
 /// Where a new identity receives its messages, and what is recommended to the
 /// others. The inbox relay forgets them after four weeks: the data keys keep a
 /// copy of each one for the next devices.
 ///
 /// Checked on 2026-12-21: both take messages from anyone and show them to their
 /// recipient alone.
-const defaultMessageRelays = [
-  inboxRelay == '' ? 'wss://inbox.iolite.uid.ovh' : inboxRelay,
-  'wss://relay.nostrcheck.me',
-];
+const defaultMessageRelays = [ioliteRelay, 'wss://relay.nostrcheck.me'];
 
 /// Offered to who wants other ones: all those found on 2026-12-21, among some
 /// 2700 relays, that pass the check of those above, one address per server. How
@@ -58,12 +60,17 @@ const otherMessageRelays = [
 /// Proposed to keep the data of the data keys, each run by another team:
 /// relay.dreamith.to is by someone who works on Ditto.
 ///
-/// Checked on 2026-12-21: they take the kinds 78 and 30078 of unknown keys and
-/// still serve those of 200 days ago. relay.primal.net drops a kind 78 within
-/// three weeks. relay.satlantis.io accepts a NIP-62 request and erases nothing,
-/// but takes a NIP-09 deletion. No relay found outside Ditto has NIP-62 and is
-/// known to keep a kind 78 that long.
+/// [ioliteRelay] is in [defaultMessageRelays] too, so it sees the identity and
+/// the data key together (docs/data-keys.md).
+///
+/// Checked on 2026-12-21: the last two take the kinds 78 and 30078 of unknown
+/// keys and still serve those of 200 days ago. The first takes them once it runs
+/// a version of iolite-server newer than 0.2.0. relay.primal.net drops a kind 78
+/// within three weeks. relay.satlantis.io accepts a NIP-62 request and erases
+/// nothing, but takes a NIP-09 deletion. No relay found outside Ditto has NIP-62
+/// and is known to keep a kind 78 that long.
 const recommendedDataRelays = [
+  ioliteRelay,
   'wss://relay.ditto.pub',
   'wss://relay.satlantis.io',
 ];

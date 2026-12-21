@@ -138,7 +138,7 @@ void main() {
     // nothing is in the list before the user puts it there
     expect(find.byTooltip(RegExp('^Remove ')), findsNothing);
 
-    final [first, second] = recommendedDataRelays;
+    final [first, second, ...] = recommendedDataRelays;
     await tester.enterText(find.byType(TextField), relay.url);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.tap(find.byTooltip('Add ${shownRelay(first)}'));

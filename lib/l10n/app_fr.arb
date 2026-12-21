@@ -258,7 +258,7 @@
   "recommendedRelays": "Recommandés",
   "otherMessageRelays": "D'autres relais qui protègent vos messages",
   "otherDataRelays": "D'autres relais qui gardent vos données",
-  "recommendedDataRelaysBody": "iolite recommande ces relais publics. Ils voient des données chiffrées et la clé qui les signe, pas à qui elles sont.",
+  "recommendedDataRelaysBody": "iolite recommande ces relais publics. Ils voient des données chiffrées et la clé qui les signe, pas à qui elles sont, sauf celui qui reçoit aussi vos messages, comme peut le faire le relais de iolite.",
   "useTheseRelays": "Utiliser ces relais",
   "chooseOtherRelays": "En choisir d'autres",
   "identityPublishesDataRelays": "Votre identité les publie, chiffrés, comme ses relais privés (NIP-37). Les autres applications qui connaissent cette liste les utilisent aussi.",

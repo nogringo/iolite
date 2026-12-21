@@ -702,7 +702,7 @@
   "@otherDataRelays": {
     "description": "Title of a list of relays that opens, under the recommended ones"
   },
-  "recommendedDataRelaysBody": "iolite recommends these public relays. They see encrypted data and the key that signs it, not whose it is.",
+  "recommendedDataRelaysBody": "iolite recommends these public relays. They see encrypted data and the key that signs it, not whose it is, except for one that also receives your messages, as the relay of iolite may.",
   "useTheseRelays": "Use these relays",
   "chooseOtherRelays": "Choose others",
   "identityPublishesDataRelays": "Your identity publishes them, encrypted, as its private relays (NIP-37). Other apps that know this list use them too.",

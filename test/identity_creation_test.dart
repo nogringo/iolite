@@ -86,13 +86,14 @@ void main() {
     expect(schedulerIn(''), isNull);
   });
 
-  test('no relay gets both the messages and the data by default', () {
+  test('the relay of iolite alone gets both the messages and the data by '
+      'default', () {
     expect(
       {
         ...fallbackRelays,
         ...defaultMessageRelays,
       }.intersection({...recommendedDataRelays, ...otherDataRelays}),
-      isEmpty,
+      {ioliteRelay},
     );
   });
 }

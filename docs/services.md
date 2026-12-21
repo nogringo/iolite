@@ -1,6 +1,6 @@
 # iolite-server
 
-iolite-server is the one server iolite needs. A single program holds an inbox relay, a push server, a scheduler and a file server, behind one domain, with one configuration and one data folder. It carries messages and files from one device to another and forgets them after four weeks. The devices and the data keys keep the history.
+iolite-server is the one server iolite needs. A single program holds an inbox relay, a push server, a scheduler and a file server, behind one domain, with one configuration and one data folder. It carries messages and files from one device to another and forgets them after four weeks. The devices and the data keys keep the history, and the relay is one of those that hold the data of the data keys.
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
@@ -12,7 +12,7 @@ Status: the server is written, with its four services and its web admin. So is a
 2. **Standard on the outside.** Other Nostr apps can write to iolite users without knowing this server exists, and iolite works with other relays, push servers, schedulers and file servers.
 3. **Replaceable.** Each service can be turned off, and has its own address in the settings of iolite. Nothing in iolite assumes that two of them are the same server.
 4. **Easy to host.** One container next to a reverse proxy, one domain to set, and the keys made at the first start.
-5. **Nothing of the data keys.** The server never gets an event signed by a data key, nor an upload signed by one. The operator sees the identity on the relay, and must not see a data key next to it.
+5. **Data keys on the relay alone.** The push server, the scheduler and the file server never get anything signed by a data key. The relay is among the [data relays](data-keys.md#where-the-data-lives) of a new account, so its operator sees the identity and the data key together. They still cannot read that data. The version 0.2.0 refuses it: the rules below are those of the next one.
 6. **No record of addresses.** IP addresses serve the limits below, in memory, and are never written to a log, the one of the reverse proxy included. The only ones on the disk are those the operator blocks.
 
 ## Overview
@@ -76,7 +76,7 @@ The rules and the answers are the same as from outside, except the limit per add
 
 ## 1. Inbox relay
 
-It receives gift wraps for the people who chose it, shows each one to its recipient only, and tells their push server.
+It receives gift wraps for the people who chose it, shows each one to its recipient only, and tells their push server. It also keeps the data of apps, such as that of the data keys, and shows it to its author only.
 
 ### Who has an inbox
 
@@ -88,7 +88,8 @@ A pubkey has an inbox here when the relay holds a kind 10050 it signed, with a `
 |---|---|
 | 10050 | names this relay, or replaces one that does |
 | 1059 | exactly one `p` tag, whose pubkey has an inbox here, and a `created_at` of less than 30 days ago and at most 15 minutes ahead |
-| 5 | signed by a pubkey that has an inbox here, or wraps that did not expire yet |
+| 78, 30078 | from any key, of any date in the past: a data key has no kind 10050 |
+| 5 | signed by a pubkey that has an inbox here, wraps that did not expire yet, or data. One that names data, in a `k` or an `a` tag, comes from any key: it may arrive before what it deletes |
 | 30390 | signed by a pubkey that has an inbox here, names this relay, asks for kind 1059, then the checks of NIP-9a |
 | 62 | names this relay or all of them, as NIP-62 asks. One that has nothing to delete gets `OK` and is not kept |
 
@@ -97,13 +98,15 @@ Everything else is refused with `blocked:` and a reason. The sender of a wrap do
 | Refusal | When |
 |---|---|
 | `blocked: the recipient has no inbox here` | no kind 10050 of theirs names this relay |
-| `blocked: this relay only takes private messages` | another kind |
+| `blocked: this relay only takes private messages and the data of apps` | another kind |
 | `invalid: too old, this relay keeps messages for 30 days` | the wrap would be purged at once |
 | `invalid: dated in the future` | the wrap would stay longer than the others |
 | `blocked: the recipient deleted everything up to that date` | a request to vanish is newer than the wrap |
 | `rate-limited: slow down` | the limits below. iolite and others try again later |
-| `error: this relay is full, try again later` | the messages take all the room they may |
-| `blocked: not welcome here` | the operator blocked the address, or the author of a list |
+| `error: this relay is full, try again later` | the messages, or the data, take all the room they may |
+| `blocked: not welcome here` | the operator blocked the address, or the author of a list or of data |
+
+Data that its author deleted, and a kind 30078 older than the one that is there, get `OK` with `duplicate:`. They come from a device that did not hear of the change, and iolite would show a refusal as one of the data key.
 
 ### Who reads what
 
@@ -111,7 +114,7 @@ Everything else is refused with `blocked:` and a reason. The sender of a wrap do
 |---|---|
 | 10050 | everyone: senders look for it |
 | 1059 | its `p` tag, after NIP-42 |
-| 5, 30390, 62 | its author, after NIP-42. The callback of a 30390 is a secret |
+| 5, 30390, 62, 78, 30078 | its author, after NIP-42. The callback of a 30390 is a secret |
 
 `LocalRelay` lets a rule narrow a filter, not sort the events it finds. So a filter has to keep apart the kinds the table serves to different readers. One that does not is closed with `restricted:` and the reason. A filter without kinds asks for the messages of the reader, and kinds the relay never has are ignored. Live subscriptions, counts and negentropy (NIP-77) follow the same rule.
 
@@ -130,7 +133,7 @@ The LMDB store of nostr-sdk 0.45 does neither. It refuses the deletion of a wrap
 
 A kind 1059 and a kind 5 are deleted once their `created_at` is 30 days old: four weeks, plus the two days a gift wrap may be dated back. A NIP-40 `expiration` deletes an event earlier. A scheduled message is dated from the time it goes out, so it gets its four weeks too.
 
-The purge runs every hour. The other kinds stay until they are replaced, deleted or expired. So does a kind 5 with an `a` tag: without it, anyone who kept a list its author deleted could bring it back.
+The purge runs every hour. The other kinds stay until they are replaced, deleted or expired, the data of apps among them. So does a kind 5 with an `a` tag: without it, anyone who kept a list its author deleted could bring it back. A kind 5 about data stays for the same reason, since data is accepted whatever its date. When it has no `k` tag, it stays as long as its author has data here.
 
 ### Push
 
@@ -154,7 +157,11 @@ NIP-9a, with the rules and the figures of nostr-relay:
 | Challenges in flight | 100, and 4 per address |
 | Messages from an address, or IPv6 /64 network | 500 MB a day |
 | Messages to a recipient | 200 MB a day |
-| All messages together | 24 GB. The LMDB store can grow to 32 GB, and the rest is what it needs to delete |
+| All messages together | 24 GB |
+| Data from an address, or IPv6 /64 network | 100 MB a day |
+| All data together, with its deletions | 20 GB |
+
+The LMDB store holds the messages and the data, and can grow to 64 GB: the rest is what it needs to delete. The two limits are apart, so that data, which stays, never leaves the messages without room. A deletion is taken even when the data has none left, from who has data here.
 
 The bytes are counted as the store takes them, in whole pages of 4 KB. What someone has left comes back little by little, and the count is in memory: a restart forgets it.
 
@@ -353,6 +360,7 @@ admins = ["npub1..."]
 enabled = true
 retention_days = 30
 max_storage = "24 GB"
+max_data_storage = "20 GB"
 
 [push]
 enabled = true
@@ -384,7 +392,7 @@ The limits of this document have their keys too, with these values as defaults. 
 
 The first start makes `keys.toml`, with mode 600, and says so in the log with the address of each service. When the data folder holds something and the keys are missing, the server stops instead of making new ones: they would cut every callback and every scheduled message.
 
-`iolite-server backup` writes what is worth keeping to its standard output, while the server runs: the keys, the kinds 10050, 30390 and 62, the messages to send later, and who is blocked. Not the messages that arrived nor the files: a backup would keep them past the four weeks. `iolite-server restore` reads it into an empty data folder. A single stream spares the owners and the modes of files, which get in the way between a container that is not root and its host.
+`iolite-server backup` writes what is worth keeping to its standard output, while the server runs: the keys, the kinds 10050, 30390 and 62, the messages to send later, and who is blocked. Not the messages that arrived nor the files: a backup would keep them past the four weeks. Nor the data of apps, which is too large for one text: the operator copies the folder of the relay for that, and each user has it on other relays. `iolite-server restore` reads it into an empty data folder. A single stream spares the owners and the modes of files, which get in the way between a container that is not root and its host.
 
 ### Deployment
 
