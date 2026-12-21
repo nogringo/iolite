@@ -25,6 +25,7 @@ import 'package:iolite/src/ui/settings_screen.dart';
 import 'package:iolite/src/vanish.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_language.dart';
 import 'local_chat.dart';
 import 'local_only.dart';
 import 'moody_signer.dart';
@@ -38,6 +39,8 @@ class _Services implements Services {
   final session = ValueNotifier<Session?>(null);
   @override
   final profiles = Profiles(NoProfile());
+  @override
+  final language = FakeLanguage();
   @override
   List<String> identities = const [];
 

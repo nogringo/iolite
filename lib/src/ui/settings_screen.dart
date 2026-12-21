@@ -10,11 +10,13 @@ import 'l10n.dart';
 import 'language_dialog.dart';
 import 'moderation.dart';
 import 'notifications_dialog.dart';
+import 'profile_widgets.dart';
 
 /// What the user sets for the identity of [session], and for this device.
 class SettingsScreen extends StatelessWidget {
   static const _maxWidth = 620.0;
   static const _gutter = 20.0;
+  static const _columnWidth = _maxWidth + 2 * _gutter;
 
   final Session session;
 
@@ -28,22 +30,35 @@ class SettingsScreen extends StatelessWidget {
     final l10n = context.l10n;
     final services = session.services;
     final chat = session.chat!;
+    final scheme = Theme.of(context).colorScheme;
+    final quiet = TextStyle(color: scheme.onSurfaceVariant);
+    // from edge to edge, a row needs no corners
+    final shape = MediaQuery.sizeOf(context).width > _columnWidth
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+        : null;
 
     void open(Widget screen) =>
         Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => screen));
 
     Widget entry(
-      IconData icon,
+      Widget leading,
       String title,
       VoidCallback onTap, {
+      Widget? value,
       Color? color,
     }) => ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: _gutter),
+      shape: shape,
       iconColor: color,
       textColor: color,
-      leading: Icon(icon),
-      title: Text(title),
+      leading: leading,
+      // a value too long for the line goes under the title
+      title: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 16,
+        children: [Text(title), ?value],
+      ),
       onTap: onTap,
     );
 
@@ -54,44 +69,62 @@ class SettingsScreen extends StatelessWidget {
         gutter: _gutter,
       ),
       body: CenteredScroll(
-        maxWidth: _maxWidth + 2 * _gutter,
+        maxWidth: _columnWidth,
         padding: const EdgeInsets.only(top: 8, bottom: 40),
         alignment: Alignment.topCenter,
         child: Column(
           children: [
             entry(
-              Icons.person_outline,
+              Avatar(
+                profiles: services.profiles,
+                pubkey: session.pubkey,
+                radius: 12,
+              ),
               l10n.editProfile,
               () => openProfile(context, session.profile!),
+              value: ProfileName(
+                profiles: services.profiles,
+                pubkey: session.pubkey,
+                style: quiet,
+              ),
             ),
             entry(
-              Icons.key_outlined,
+              const Icon(Icons.key_outlined),
               l10n.keysAndServers,
               () => open(KeysScreen(session: session)),
             ),
             if (push case final push?)
               entry(
-                Icons.notifications_outlined,
+                const Icon(Icons.notifications_outlined),
                 l10n.notifications,
                 () => showNotificationsDialog(context, chat, push),
               ),
             entry(
-              Icons.block,
+              const Icon(Icons.block),
               l10n.blockedAccounts,
               () =>
                   open(BlockedScreen(chat: chat, profiles: services.profiles)),
             ),
             entry(
-              Icons.language,
+              const Icon(Icons.language),
               l10n.language,
               () => showLanguageDialog(context, services.language),
+              value: ValueListenableBuilder(
+                valueListenable: services.language,
+                builder: (_, picked, _) => Text(
+                  picked == null
+                      ? l10n.systemLanguage
+                      : lookupAppLocalizations(picked).languageName,
+                  style: quiet,
+                ),
+              ),
             ),
             const Divider(height: 17, indent: _gutter, endIndent: _gutter),
             entry(
-              Icons.delete_outline,
+              const Icon(Icons.delete_outline),
               l10n.deleteAccount,
               () => showDeleteAccountDialog(context, session),
-              color: Theme.of(context).colorScheme.error,
+              color: scheme.error,
             ),
           ],
         ),

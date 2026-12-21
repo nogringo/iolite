@@ -1,0 +1,141 @@
+import 'package:dostr_core/dostr_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/profile_editor.dart';
+import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/services.dart';
+import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/settings_screen.dart';
+import 'package:iolite/src/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_language.dart';
+import 'local_chat.dart';
+
+class _Services implements Services {
+  @override
+  final profiles = Profiles(NoProfile());
+  @override
+  final language = FakeLanguage();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Chat extends ChangeNotifier implements ChatService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Session extends ChangeNotifier implements Session {
+  @override
+  final Services services;
+  @override
+  final pubkey = 'a' * 64;
+  @override
+  final ChatService chat = _Chat();
+  @override
+  ProfileEditor? get profile => null;
+
+  _Session(this.services);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  late _Services services;
+  late _Session session;
+
+  void name(String name) => services.profiles.show(
+    Nip01Event(
+      pubkey: session.pubkey,
+      kind: 0,
+      tags: const [],
+      content: '{"name":"$name"}',
+    ),
+  );
+
+  Future<void> show(
+    WidgetTester tester, {
+    required double width,
+    double textScale = 1,
+  }) async {
+    tester.view.physicalSize = Size(width, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ValueListenableBuilder(
+        valueListenable: services.language,
+        builder: (_, locale, _) => MaterialApp(
+          theme: IoliteTheme.light,
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: SettingsScreen(session: session),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  setUp(() {
+    services = _Services();
+    session = _Session(services);
+  });
+
+  testWidgets('the profile row shows whose settings these are', (tester) async {
+    await show(tester, width: 1200);
+    expect(find.text(shortNpub(session.pubkey)), findsOneWidget);
+
+    name('Alice');
+    await tester.pumpAndSettle();
+    expect(find.text('Alice'), findsOneWidget);
+    // in line with the rows that have an icon
+    expect(
+      tester.getTopLeft(find.text('Edit profile')).dx,
+      tester.getTopLeft(find.text('Language')).dx,
+    );
+  });
+
+  testWidgets('the language row shows the language in use', (tester) async {
+    await show(tester, width: 1200);
+    expect(find.text('System language'), findsOneWidget);
+
+    // the system is in English too: only the row has something to change
+    await services.language.pick(const Locale('en'));
+    await tester.pumpAndSettle();
+    expect(find.text('English'), findsOneWidget);
+
+    await services.language.pick(const Locale('fr'));
+    await tester.pumpAndSettle();
+    expect(find.text('Français'), findsOneWidget);
+  });
+
+  testWidgets('the rows have round corners unless they reach the edges', (
+    tester,
+  ) async {
+    Iterable<ShapeBorder?> shapes() =>
+        tester.widgetList<ListTile>(find.byType(ListTile)).map((t) => t.shape);
+
+    await show(tester, width: 1200);
+    expect(shapes(), everyElement(isA<RoundedRectangleBorder>()));
+    await show(tester, width: 660);
+    expect(shapes(), everyElement(isNull));
+  });
+
+  testWidgets('a long name goes under the title on a phone', (tester) async {
+    name('A name that is far too long for the line of a small phone');
+    await show(tester, width: 320, textScale: 2);
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(find.textContaining('A name')).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(find.text('Edit profile')).dy),
+    );
+  });
+}

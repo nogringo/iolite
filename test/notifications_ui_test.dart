@@ -24,6 +24,7 @@ import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_language.dart';
 import 'fake_push.dart';
 import 'local_chat.dart';
 import 'local_only.dart';
@@ -31,6 +32,8 @@ import 'local_only.dart';
 class _Services implements Services {
   @override
   final profiles = Profiles(NoProfile());
+  @override
+  final language = FakeLanguage();
 
   @override
   List<String> get identities => const [];
