@@ -95,6 +95,7 @@ class KeysScreen extends StatelessWidget {
     final chat = session.chat;
     final notRead = session.relaysProblem?.detail;
     final relays = chat?.dataRelays ?? const <RelayUrl>[];
+    final messageRelays = chat?.identityRelays ?? const <RelayUrl>[];
     final refusals = chat?.dataRelayRefusals ?? const {};
     final active = [
       for (final key in keys)
@@ -106,7 +107,10 @@ class KeysScreen extends StatelessWidget {
       title: l10n.dataRelays,
       helper: l10n.dataRelaysHelper,
       initial: relays,
-      offered: {l10n.recommendedRelays: recommendedDataRelays},
+      offered: {
+        l10n.recommendedRelays: apartFrom(messageRelays, recommendedDataRelays),
+      },
+      folded: {l10n.otherDataRelays: apartFrom(messageRelays, otherDataRelays)},
       replacing: replacing,
       check: (relay) =>
           noteIfSilent(session.services.relayManager, relay, l10n),
@@ -679,13 +683,6 @@ class _RelaysSection extends StatelessWidget {
   }
 }
 
-/// Those of [relays] that are not among [dataRelays], which would see the
-/// identity next to the data keys.
-List<String> _apartFrom(List<RelayUrl> dataRelays, List<String> relays) => [
-  for (final relay in relays)
-    if (!dataRelays.contains(relay)) relay,
-];
-
 /// Where the identity receives its messages (kind 10050), each relay checked
 /// when the screen opens.
 class _MessageRelays extends StatefulWidget {
@@ -778,13 +775,13 @@ class _MessageRelaysState extends State<_MessageRelays> {
       helper: l10n.messageRelaysHelper,
       initial: relays,
       offered: {
-        l10n.recommendedRelays: _apartFrom(
+        l10n.recommendedRelays: apartFrom(
           _chat.dataRelays,
           defaultMessageRelays,
         ),
       },
       folded: {
-        l10n.otherMessageRelays: _apartFrom(
+        l10n.otherMessageRelays: apartFrom(
           _chat.dataRelays,
           otherMessageRelays,
         ),
@@ -894,7 +891,7 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
         helper: l10n.profileRelaysHelper,
         initial: relays,
         offered: {
-          l10n.recommendedRelays: _apartFrom(widget.dataRelays, fallbackRelays),
+          l10n.recommendedRelays: apartFrom(widget.dataRelays, fallbackRelays),
         },
         replacing: replacing,
         check: (relay) =>

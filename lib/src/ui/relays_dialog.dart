@@ -47,6 +47,14 @@ Future<void> showRelaysDialog(
   ),
 );
 
+/// Those of [relays] that are not among [others]: a relay that has both the
+/// messages of the identity and the data of its data keys sees that they go
+/// together.
+List<String> apartFrom(List<RelayUrl> others, List<String> relays) => [
+  for (final relay in relays)
+    if (!others.contains(relay)) relay,
+];
+
 class _RelaysDialog extends StatefulWidget {
   final Services services;
   final String title;

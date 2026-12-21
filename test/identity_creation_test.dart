@@ -81,7 +81,7 @@ void main() {
       {
         ...fallbackRelays,
         ...defaultMessageRelays,
-      }.intersection(recommendedDataRelays.toSet()),
+      }.intersection({...recommendedDataRelays, ...otherDataRelays}),
       isEmpty,
     );
   });

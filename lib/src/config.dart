@@ -37,8 +37,8 @@ const defaultMessageRelays = [
 /// Offered to who wants other ones: all those found on 2026-12-21, among some
 /// 2700 relays, that pass the check of those above, one address per server. How
 /// long they keep a message is not known. Left out: those where the sender has
-/// to authenticate. One that is in [recommendedDataRelays] too is offered only
-/// to who keeps no data there.
+/// to authenticate. One where the user keeps the data of the data keys is not
+/// offered.
 const otherMessageRelays = [
   'wss://relay.nostr.buzz',
   'wss://relay.hivescope.xyz',
@@ -56,12 +56,47 @@ const otherMessageRelays = [
   'wss://relay.dreamith.to',
 ];
 
-/// Proposed to keep the data of the data keys. Checked on 2026-12-19: they take
-/// the kinds 78 and 30078 of unknown keys and still serve those of 200 days
-/// ago. relay.primal.net drops a kind 78 within three weeks.
+/// Proposed to keep the data of the data keys, each run by another team:
+/// relay.dreamith.to is by someone who works on Ditto.
+///
+/// Checked on 2026-12-21: they take the kinds 78 and 30078 of unknown keys and
+/// still serve those of 200 days ago. relay.primal.net drops a kind 78 within
+/// three weeks. relay.satlantis.io accepts a NIP-62 request and erases nothing,
+/// but takes a NIP-09 deletion. No relay found outside Ditto has NIP-62 and is
+/// known to keep a kind 78 that long.
 const recommendedDataRelays = [
   'wss://relay.ditto.pub',
+  'wss://relay.satlantis.io',
+];
+
+/// Offered to who wants other ones: those found on 2026-12-21, among some 1400
+/// relays that answered, that pass the check of those above, one address per
+/// server. They still serve a kind 78 of 120 days ago, drop what expires, and
+/// take a deletion by id and by address: a relay that ignores the second gives a
+/// deleted draft back to the next device. One where the user receives messages
+/// is not offered.
+///
+/// private.nmail.li, by the author of iolite, shows an event to its author
+/// alone: how long it keeps one cannot be read from outside. It is not in
+/// [recommendedDataRelays], since the same person runs the inbox relay of
+/// [defaultMessageRelays], which knows the identity.
+const otherDataRelays = [
+  'wss://private.nmail.li',
+  'wss://relay.wavlake.com',
   'wss://relay.dreamith.to',
+  'wss://x.kojira.io',
+  'wss://relay.nostr.net',
+  'wss://nostr.data.haus',
+  'wss://freelay.sovbit.host',
+  'wss://vault.iris.to',
+  'wss://nostr.21crypto.ch',
+  'wss://relayone.soundhsa.com',
+  'wss://relay.ngengine.org',
+  'wss://fanfares.nostr1.com',
+  'wss://archive.purplerelay.com',
+  'wss://relay.openresist.com',
+  'wss://relay.nostu.be',
+  'wss://nostr.computingcache.com',
 ];
 
 /// Where files go when an account lists no Blossom server (kind 10063).

@@ -160,6 +160,34 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('and more once they ask, but for those that have the messages', (
+    tester,
+  ) async {
+    await show(tester, () => DataRelaysScreen(session: session));
+    final [holder, ...others] = otherDataRelays;
+    await tester.runAsync(
+      () => chat.publishDmRelays([relay.url, RelayUrl.parse(holder)]),
+    );
+    final asked = (session.services.relayInfo as FakeRelayInfo).asked;
+
+    await tester.tap(find.text('Choose others'));
+    await tester.pump();
+    expect(asked.toSet().intersection(otherDataRelays.toSet()), isEmpty);
+
+    await tester.tap(find.text('Other relays that keep your data'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    for (final other in others) {
+      expect(find.byTooltip('Add ${shownRelay(other)}'), findsOneWidget);
+    }
+    expect(find.byTooltip('Add ${shownRelay(holder)}'), findsNothing);
+    expect(asked, isNot(contains(holder)));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pump(const Duration(seconds: 1));
+    await close(tester);
+  });
+
   testWidgets('a relay that refuses the data key shows on both screens, '
       'until it takes it', (tester) async {
     await show(tester, () => HomeScreen(session: session, links: NostrLinks()));

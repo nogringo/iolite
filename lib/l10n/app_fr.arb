@@ -245,6 +245,7 @@
   "chooseDataRelaysAdvice": "Le mieux est un relais à vous, ou un relais qui ne donne vos données à personne d'autre. Préférez d'autres relais que vos relais de messages, qui verraient à la fois votre identité et votre clé de données.",
   "recommendedRelays": "Recommandés",
   "otherMessageRelays": "D'autres relais qui protègent vos messages",
+  "otherDataRelays": "D'autres relais qui gardent vos données",
   "recommendedDataRelaysBody": "iolite recommande ces relais publics. Ils voient des données chiffrées et la clé qui les signe, pas à qui elles sont.",
   "useTheseRelays": "Utiliser ces relais",
   "chooseOtherRelays": "En choisir d'autres",

@@ -48,13 +48,17 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
 
   void _chooseOthers() {
     final l10n = context.l10n;
+    final messageRelays = _session.chat?.identityRelays ?? const <RelayUrl>[];
     showRelaysDialog(
       context,
       services: _session.services,
       title: l10n.dataRelays,
       helper: l10n.chooseDataRelaysAdvice,
       initial: const [],
-      offered: {l10n.recommendedRelays: recommendedDataRelays},
+      offered: {
+        l10n.recommendedRelays: apartFrom(messageRelays, recommendedDataRelays),
+      },
+      folded: {l10n.otherDataRelays: apartFrom(messageRelays, otherDataRelays)},
       check: (relay) =>
           noteIfSilent(_session.services.relayManager, relay, l10n),
       onSave: _session.setDataRelays,

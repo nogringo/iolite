@@ -663,6 +663,10 @@
   "@otherMessageRelays": {
     "description": "Title of a list of relays that opens, under the recommended ones"
   },
+  "otherDataRelays": "Other relays that keep your data",
+  "@otherDataRelays": {
+    "description": "Title of a list of relays that opens, under the recommended ones"
+  },
   "recommendedDataRelaysBody": "iolite recommends these public relays. They see encrypted data and the key that signs it, not whose it is.",
   "useTheseRelays": "Use these relays",
   "chooseOtherRelays": "Choose others",
