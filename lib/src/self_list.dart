@@ -5,7 +5,6 @@ import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 
-import 'config.dart';
 import 'storage/local_store.dart';
 
 sealed class SelfListState<T> {
@@ -50,6 +49,9 @@ class SelfList<T> {
   final PublishQueue queue;
   final OutboxFetcher fetcher;
 
+  /// Where the list goes when the identity has no relay list.
+  final List<RelayUrl> fallbacks;
+
   /// Throws a [FormatException] when the plaintext is not such a list.
   final T Function(String plaintext) parse;
   final String Function(T list) write;
@@ -62,21 +64,23 @@ class SelfList<T> {
     required this.identity,
     required this.queue,
     required this.fetcher,
+    required this.fallbacks,
     required this.parse,
     required this.write,
   });
 
-  /// Finds the [kind] of an identity on its write relays, and where clients
-  /// look when they do not know them.
+  /// Finds the [kind] of an identity on its write relays, and on [relays],
+  /// where clients look when they do not know them.
   static OutboxFetcher fetcherOf(
     int kind, {
     required RelayReqs reqs,
     required Nip65Fetcher nip65Fetcher,
+    required List<RelayUrl> relays,
   }) => OutboxFetcher(
     reqs: reqs,
     kind: kind,
     nip65Fetcher: nip65Fetcher,
-    relays: [...defaultIndexerRelays, ...fallbackRelays.map(RelayUrl.parse)],
+    relays: relays,
     // a list is read again before it is rewritten
     maxAge: Duration.zero,
   );
@@ -176,7 +180,7 @@ class SelfList<T> {
       event,
       relaySet: UrlSet.fallback([
         UrlSet.outbox(identity.publicKey),
-        const UrlSet.explicit(fallbackRelays),
+        UrlSet.explicit(fallbacks),
       ]),
       account: identity.publicKey,
     );

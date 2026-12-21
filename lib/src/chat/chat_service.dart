@@ -163,6 +163,9 @@ class ChatService extends ChangeNotifier {
   final Duration copyWait;
   final Delays delays;
 
+  /// Where a report goes when the identity has no relay list.
+  final List<String> fallbacks;
+
   late final scheduled = ScheduledMessages(
     store: store,
     queue: queue,
@@ -365,6 +368,7 @@ class ChatService extends ChangeNotifier {
     this.schedulerIndexers,
     this.copyWait = const Duration(minutes: 1),
     this.delays = const Delays(),
+    this.fallbacks = fallbackRelays,
   }) : defaultScheduler = defaultScheduler ?? proposedScheduler,
        proposedFileServer =
            proposedFileServer ?? (fileServer == '' ? null : fileServer) {
@@ -3295,7 +3299,7 @@ class ChatService extends ChangeNotifier {
       event,
       relaySet: UrlSet.fallback([
         UrlSet.outbox(me),
-        UrlSet.explicit(fallbackRelays),
+        UrlSet.explicit(fallbacks),
       ]),
       account: me,
     );

@@ -611,6 +611,12 @@ class Session extends ChangeNotifier {
 
   final Delays delays;
 
+  /// Where what the identity publishes is looked for, besides its own relays.
+  final List<RelayUrl> indexers;
+
+  /// What is used when the identity has no relay list to go by.
+  final List<RelayUrl> fallbacks;
+
   Session(
     this.services,
     this.account, {
@@ -618,7 +624,11 @@ class Session extends ChangeNotifier {
     this.openStore = openLocalStore,
     this.deleteStore = deleteLocalStore,
     this.delays = const Delays(),
-  }) : pubkey = account.publicKey;
+    List<RelayUrl>? indexers,
+    List<RelayUrl>? fallbacks,
+  }) : pubkey = account.publicKey,
+       indexers = indexers ?? defaultIndexerRelays,
+       fallbacks = fallbacks ?? fallbackRelays.map(RelayUrl.parse).toList();
 
   String get _storeName => 'iolite_$pubkey';
 
@@ -644,7 +654,9 @@ class Session extends ChangeNotifier {
         kDataKeyListKind,
         reqs: services.reqs,
         nip65Fetcher: services.nip65,
+        relays: [...indexers, ...fallbacks],
       ),
+      fallbacks: fallbacks,
       parse: DataKeyList.fromJsonString,
       write: (list) => list.toJsonString(),
     );
@@ -680,11 +692,14 @@ class Session extends ChangeNotifier {
       reqs: services.reqs,
       kind: kFollowListKind,
       nip65Fetcher: services.nip65,
+      relays: indexers,
     ),
     store: ChatStore(_store!),
     list: list,
     dataRelays: _privateRelays?.relays ?? const [],
     delays: delays,
+    schedulerIndexers: indexers,
+    fallbacks: fallbacks,
   );
 
   /// Keeps [dataKeys] on this device. With [isNew], the identity has no list
@@ -700,6 +715,7 @@ class Session extends ChangeNotifier {
     final metadata = MetadataFetcher(
       reqs: services.reqs,
       nip65Fetcher: services.nip65,
+      relays: indexers,
       maxAge: Duration.zero,
     );
     profile = ProfileEditor(
@@ -709,6 +725,7 @@ class Session extends ChangeNotifier {
       blossom: services.blossom,
       blossomServers: services.blossomServers,
       profiles: services.profiles,
+      indexers: indexers,
     );
     for (final key in dataKeys) {
       await signers.add(key);
@@ -722,7 +739,9 @@ class Session extends ChangeNotifier {
         kPrivateRelaysKind,
         reqs: services.reqs,
         nip65Fetcher: services.nip65,
+        relays: [...indexers, ...fallbacks],
       ),
+      fallbacks: fallbacks,
       parse: PrivateRelays.fromJsonString,
       write: (list) => list.toJsonString(),
     );
@@ -730,6 +749,7 @@ class Session extends ChangeNotifier {
       identity: identity,
       fetcher: Nip65Fetcher(
         reqs: services.reqs,
+        relays: indexers,
         cache: services.nip65.cache,
         maxAge: Duration.zero,
       ),
@@ -742,6 +762,7 @@ class Session extends ChangeNotifier {
         lists.fetcher,
         privateRelays.fetcher,
       ],
+      indexers: indexers,
       onSaved: (list) async => chat?.useRelayList(list),
     );
     inboxServers = ServerListEditor(
@@ -750,20 +771,24 @@ class Session extends ChangeNotifier {
         reqs: services.reqs,
         kind: kInboxServersKind,
         nip65Fetcher: services.nip65,
+        relays: indexers,
         cache: services.inboxServers.cache,
         maxAge: Duration.zero,
       ),
       queue: services.queue,
+      indexers: indexers,
     );
     blossomServers = ServerListEditor(
       identity: identity,
       fetcher: BlossomServersFetcher(
         reqs: services.reqs,
         nip65Fetcher: services.nip65,
+        relays: indexers,
         cache: services.blossomServers.cache,
         maxAge: Duration.zero,
       ),
       queue: services.queue,
+      indexers: indexers,
     );
 
     if (isNew) {
@@ -993,8 +1018,8 @@ class Session extends ChangeNotifier {
         {
           if (nip65 is EventFound) ...allRelaysOf(nip65.event),
           if (dmRelays is EventFound) ...dmRelaysOf(dmRelays.event),
-          ...defaultIndexerRelays,
-          ...fallbackRelays.map(RelayUrl.parse),
+          ...indexers,
+          ...fallbacks,
         }.toList(),
         everywhere: true,
       ),

@@ -176,6 +176,7 @@ void main() {
   Future<Session> open({
     List<NostrSigner> dataKeys = const [],
     bool isNew = false,
+    List<RelayUrl> fallbacks = const [],
   }) async {
     final services = _Services(relay.url);
     final session = Session(
@@ -184,6 +185,8 @@ void main() {
       openStore: (_) async => store,
       deleteStore: (name) async => deletedStores.add(name),
       delays: quickDelays,
+      indexers: [relay.url],
+      fallbacks: fallbacks,
     );
     opened.add((session, services));
     await session.open(dataKeys: dataKeys, isNew: isNew);
@@ -495,13 +498,13 @@ void main() {
   });
 
   group('an account that is deleted', () {
-    Future<Session> ready() async {
+    Future<Session> ready({List<RelayUrl> fallbacks = const []}) async {
       relay.publish(
         await privateRelays([
           ['relay', data.url],
         ]),
       );
-      final session = await open();
+      final session = await open(fallbacks: fallbacks);
       await _until(() => session.status == SessionStatus.needsDataKey);
       await session.addDataKey(aliceData);
       await _until(() => session.status == SessionStatus.ready);
@@ -533,7 +536,8 @@ void main() {
 
     test('asks its relays to forget it, and the relays of its data to '
         'forget the data key', () async {
-      final session = await ready();
+      final gone = MockRelay();
+      final session = await ready(fallbacks: [gone.url]);
       final services = opened.last.$2;
       final requests = await session.signVanishRequests();
       expect(requestsOn(relay), isEmpty);
@@ -561,7 +565,7 @@ void main() {
       await services.queue.clearLocalAccountData(account: alice.publicKey);
       final again = (await services.queue.listAll()).single;
       expect(again.id, own.id);
-      expect(again.relays, isNot(contains(relay.url)));
+      expect(again.relays, [gone.url]);
     });
 
     test('cancels the messages a scheduler still holds', () async {
