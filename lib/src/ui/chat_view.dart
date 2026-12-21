@@ -2201,6 +2201,10 @@ class _MenuOnHover extends StatefulWidget {
 }
 
 class _MenuOnHoverState extends State<_MenuOnHover> {
+  /// On macOS, a mouse that leaves the window is no mouse any more to
+  /// Flutter, yet it comes back: the buttons stay hidden.
+  static var _mouseCame = false;
+
   bool _hovered = false;
   bool _focused = false;
   bool _open = false;
@@ -2215,14 +2219,15 @@ class _MenuOnHoverState extends State<_MenuOnHover> {
         context,
         ListenableBuilder(
           listenable: mouse,
-          builder: (context, button) => Opacity(
-            opacity: _hovered || _focused || _open || !mouse.mouseIsConnected
-                ? 1
-                : 0,
-            // hidden from the eye only
-            alwaysIncludeSemantics: true,
-            child: button,
-          ),
+          builder: (context, button) {
+            _mouseCame |= mouse.mouseIsConnected;
+            return Opacity(
+              opacity: _hovered || _focused || _open || !_mouseCame ? 1 : 0,
+              // hidden from the eye only
+              alwaysIncludeSemantics: true,
+              child: button,
+            );
+          },
           child: Focus(
             canRequestFocus: false,
             skipTraversal: true,

@@ -242,7 +242,6 @@ void main() {
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(5, 5));
-    addTearDown(mouse.removePointer);
     await tester.pump();
     expect(menuOpacityOf('first'), 0);
     expect(menuOpacityOf('second'), 0);
@@ -283,6 +282,11 @@ void main() {
       await tester.pump();
     }
     expect(menuOpacityOf('first'), 1);
+    expect(menuOpacityOf('second'), 0);
+
+    // a mouse that leaves the window, as macOS tells it, is still a mouse
+    await mouse.removePointer();
+    await tester.pump();
     expect(menuOpacityOf('second'), 0);
     expect(tester.takeException(), isNull);
 
