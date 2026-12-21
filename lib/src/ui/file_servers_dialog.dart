@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'address_field.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'relay_tile.dart';
 
 /// Has the user add file servers to [initial] and remove some, and closes once
 /// [onSave] took the new list, which may be empty: [whenEmpty] says what
@@ -111,7 +112,7 @@ class _FileServersDialogState extends State<_FileServersDialog> {
 
   Widget _offer(BlossomServerUrl server) => _row(
     server,
-    tooltip: context.l10n.addThisRelay(server),
+    tooltip: context.l10n.addThisRelay(shownServer(server)),
     icon: Icons.add,
     onPressed: () => setState(() => _add(server)),
   );
@@ -121,9 +122,9 @@ class _FileServersDialogState extends State<_FileServersDialog> {
     required String tooltip,
     required IconData icon,
     required VoidCallback onPressed,
-  }) => Row(
-    children: [
-      Expanded(child: Text(server)),
+  }) => FileServerTile(
+    server: server,
+    actions: [
       IconButton(
         tooltip: tooltip,
         icon: Icon(icon),
@@ -163,7 +164,7 @@ class _FileServersDialogState extends State<_FileServersDialog> {
             for (final server in _servers)
               _row(
                 server,
-                tooltip: l10n.removeRelay(server),
+                tooltip: l10n.removeRelay(shownServer(server)),
                 icon: Icons.close,
                 onPressed: () => setState(() => _servers.remove(server)),
               ),

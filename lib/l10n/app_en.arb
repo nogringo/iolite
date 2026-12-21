@@ -604,7 +604,7 @@
   "replaceKeyBody": "Your data moves to the new key, then the old key asks the relays to forget it. Someone who already has the old key keeps what they downloaded.",
   "addDataKeyBody": "Every write then goes under each active key. If one copy is lost or overwritten, another remains.",
   "messageRelays": "Message relays",
-  "messageRelaysBody": "Where others send you their messages. One to three are enough, and the best ones show them to nobody else.",
+  "messageRelaysBody": "Where others send you their messages. One to three are enough, and the best ones show your messages to nobody else.",
   "inboxServers": "Files sent to you",
   "inboxServersBody": "Where others put the files they send you. A server made for this lets nobody else download them, but learns who they are for.",
   "inboxServersNone": "None. The files sent to you go by link: whoever has it can download them, encrypted.",

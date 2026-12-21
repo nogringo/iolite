@@ -187,21 +187,19 @@ class KeysScreen extends StatelessWidget {
                 ),
                 children: [
                   _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
-                  if (identityNsec != null) ...[
-                    if (session.backupDue) Text(l10n.notBackedUpYet),
-                    _Actions([
-                      TextButton.icon(
-                        icon: const Icon(Icons.key, size: 16),
-                        label: Text(l10n.backUpAccount),
-                        onPressed: () => showBackupDialog(context, session),
-                      ),
-                      TextButton(
-                        onPressed: () =>
-                            showMoveToSignerDialog(context, identityNsec),
-                        child: Text(l10n.moveToSigner),
-                      ),
-                    ]),
-                  ],
+                  if (identityNsec != null)
+                    _BackupActions(
+                      due: session.backupDue,
+                      label: l10n.backUpAccount,
+                      onBackUp: () => showBackupDialog(context, session),
+                      others: [
+                        TextButton(
+                          onPressed: () =>
+                              showMoveToSignerDialog(context, identityNsec),
+                          child: Text(l10n.moveToSigner),
+                        ),
+                      ],
+                    ),
                 ],
               ),
               if (chat != null) ...[
@@ -382,6 +380,62 @@ class _Actions extends StatelessWidget {
   );
 }
 
+/// The backup of a key that iolite holds, which stands out as long as it is
+/// [due].
+class _BackupActions extends StatelessWidget {
+  final bool due;
+  final String label;
+  final VoidCallback onBackUp;
+  final List<Widget> others;
+
+  const _BackupActions({
+    required this.due,
+    required this.label,
+    required this.onBackUp,
+    required this.others,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const icon = Icon(Icons.key, size: 16);
+    if (!due) {
+      return _Actions([
+        TextButton.icon(icon: icon, label: Text(label), onPressed: onBackUp),
+        ...others,
+      ]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.warning_amber,
+              size: 18,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(context.l10n.notBackedUpYet)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 4,
+          children: [
+            FilledButton.icon(
+              icon: icon,
+              label: Text(label),
+              onPressed: onBackUp,
+            ),
+            ...others,
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
 /// A key, what it is and what can be done with it.
 class _KeyCard extends StatelessWidget {
   final EdgeInsets padding;
@@ -426,14 +480,32 @@ class _Heading extends StatelessWidget {
           const SizedBox(width: 12),
           Semantics(
             header: true,
-            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+            child: Text(
+              title,
+              // between the title of the screen and those of the lists
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontSize: 19),
+            ),
           ),
         ],
       ),
       const SizedBox(height: 6),
-      Text(body),
+      _Description(body),
       const SizedBox(height: 8),
     ],
+  );
+}
+
+/// What a part of the screen is for, quieter than what it holds.
+class _Description extends StatelessWidget {
+  final String text;
+
+  const _Description(this.text);
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
   );
 }
 
@@ -536,6 +608,7 @@ class _DataKeyTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final l10n = context.l10n;
     final reachable = kind != null;
+    final copyNpub = _CopyTextButton(text: npub, label: l10n.copyNpub);
     final status = switch (dataKey) {
       DataKey(isActive: true) => l10n.keyActive,
       DataKey(isRetiring: true) => l10n.keyRetiring,
@@ -559,26 +632,25 @@ class _DataKeyTile extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(
-          [
-            '$status. ${_where(l10n)}.',
-            if (backupDue && onBackUp != null) l10n.notBackedUpYet,
-          ].join(' '),
+          '$status. ${_where(l10n)}.',
           style: TextStyle(
             color: reachable ? scheme.onSurfaceVariant : scheme.error,
           ),
         ),
         const SizedBox(height: 4),
-        _Actions([
-          if (!reachable)
-            TextButton(onPressed: onReach, child: Text(l10n.addToThisDevice)),
-          _CopyTextButton(text: npub, label: l10n.copyNpub),
-          if (onBackUp case final onBackUp?)
-            TextButton.icon(
-              icon: const Icon(Icons.key, size: 16),
-              label: Text(l10n.backUpDataKey),
-              onPressed: onBackUp,
-            ),
-        ]),
+        if (onBackUp case final onBackUp?)
+          _BackupActions(
+            due: backupDue,
+            label: l10n.backUpDataKey,
+            onBackUp: onBackUp,
+            others: [copyNpub],
+          )
+        else
+          _Actions([
+            if (!reachable)
+              TextButton(onPressed: onReach, child: Text(l10n.addToThisDevice)),
+            copyNpub,
+          ]),
       ],
     );
   }
@@ -680,7 +752,7 @@ class _RelaysSection extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _EditableTitle(title: title, onEdit: onEdit),
-      Text(body),
+      _Description(body),
       const SizedBox(height: 8),
       for (final relay in relays)
         RelayTile(
@@ -1036,7 +1108,7 @@ class _BlossomServersState extends State<_BlossomServers>
                   onSave: _save,
                 ),
         ),
-        Text(l10n.blossomServersBody),
+        _Description(l10n.blossomServersBody),
         const SizedBox(height: 8),
         if (_loading)
           LinearProgressIndicator(semanticsLabel: l10n.loading)
@@ -1044,11 +1116,7 @@ class _BlossomServersState extends State<_BlossomServers>
           _RelaysProblem(text: l10n.serverListNotRead(notRead), onRetry: _load)
         else if (servers.isEmpty)
           Text(none),
-        for (final server in servers)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(server),
-          ),
+        for (final server in servers) FileServerTile(server: server),
       ],
     );
   }
@@ -1128,7 +1196,7 @@ class _InboxServersState extends State<_InboxServers> with _ServerListReader {
                   )
                 : null,
           ),
-          Text(l10n.inboxServersBody),
+          _Description(l10n.inboxServersBody),
           const SizedBox(height: 8),
           if (_loading)
             LinearProgressIndicator(semanticsLabel: l10n.loading)
@@ -1139,11 +1207,7 @@ class _InboxServersState extends State<_InboxServers> with _ServerListReader {
             )
           else if (servers.isEmpty)
             Text(l10n.inboxServersNone),
-          for (final server in servers)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(server),
-            ),
+          for (final server in servers) FileServerTile(server: server),
           if (canOffer && notRead == null)
             _Actions([
               TextButton.icon(

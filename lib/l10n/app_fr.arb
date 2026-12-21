@@ -217,7 +217,7 @@
   "replaceKeyBody": "Vos données passent sur la nouvelle clé, puis l'ancienne clé demande aux relais de l'oublier. Quelqu'un qui a déjà l'ancienne clé garde ce qu'il a téléchargé.",
   "addDataKeyBody": "Chaque écriture se fait alors sous chaque clé active. Si une copie est perdue ou écrasée, il en reste une autre.",
   "messageRelays": "Relais de messages",
-  "messageRelaysBody": "Là où les autres vous envoient leurs messages. Un à trois suffisent, et les meilleurs ne les montrent à personne d'autre.",
+  "messageRelaysBody": "Là où les autres vous envoient leurs messages. Un à trois suffisent, et les meilleurs ne montrent vos messages à personne d'autre.",
   "inboxServers": "Fichiers qu'on vous envoie",
   "inboxServersBody": "Là où les autres déposent les fichiers qu'ils vous envoient. Un serveur prévu pour cela ne laisse personne d'autre les télécharger, mais il sait pour qui ils sont.",
   "inboxServersNone": "Aucun. Les fichiers qu'on vous envoie passent par un lien : qui l'a peut les télécharger, chiffrés.",

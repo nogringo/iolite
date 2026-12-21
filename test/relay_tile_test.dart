@@ -102,6 +102,16 @@ void main() {
     }
   });
 
+  testWidgets('an address alone sits at the middle of the icon', (
+    tester,
+  ) async {
+    await show(tester, FakeRelayInfo());
+    expect(
+      tester.getCenter(find.text(_shown)).dy,
+      moreOrLessEquals(tester.getCenter(find.byType(Icon)).dy, epsilon: 0.5),
+    );
+  });
+
   testWidgets('one without encryption shows it', (tester) async {
     await show(tester, FakeRelayInfo(), relay: 'ws://relay.example.com');
     expect(find.text('ws://relay.example.com'), findsOneWidget);

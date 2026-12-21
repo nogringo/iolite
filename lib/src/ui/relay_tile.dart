@@ -9,6 +9,11 @@ import 'profile_widgets.dart';
 String shownRelay(String relay) =>
     relay.startsWith('wss://') ? relay.substring('wss://'.length) : relay;
 
+/// The address of [server] without its scheme, unless that is `http://`.
+String shownServer(String server) => server.startsWith('https://')
+    ? server.substring('https://'.length)
+    : server;
+
 /// A relay, the way it presents itself (NIP-11). Nothing of that is verified,
 /// and many share a name: the address always shows.
 class RelayTile extends StatelessWidget {
@@ -61,58 +66,64 @@ class RelayTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _RelayIcon(info?.icon),
+            _TileIcon(Icons.dns_outlined, url: info?.icon),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (name != null)
+              child: ConstrainedBox(
+                // an address alone sits at the middle of the icon
+                constraints: const BoxConstraints(minHeight: _TileIcon.side),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (name != null)
+                      Text(
+                        name,
+                        style: theme.textTheme.titleSmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     Text(
-                      name,
-                      style: theme.textTheme.titleSmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      shownRelay(relay),
+                      style: name == null
+                          ? theme.textTheme.titleSmall
+                          : secondary,
                     ),
-                  Text(
-                    shownRelay(relay),
-                    style: name == null
-                        ? theme.textTheme.titleSmall
-                        : secondary,
-                  ),
-                  if (detailed && description != null && description != said)
-                    Text(
-                      description,
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  if (detailed &&
-                      operator != null &&
-                      _pubkey.hasMatch(operator))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Row(
-                        children: [
-                          Avatar(
-                            profiles: services.profiles,
-                            pubkey: operator,
-                            radius: 8,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: ProfileName(
+                    if (detailed && description != null && description != said)
+                      Text(
+                        description,
+                        style: theme.textTheme.bodySmall,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    if (detailed &&
+                        operator != null &&
+                        _pubkey.hasMatch(operator))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            Avatar(
                               profiles: services.profiles,
                               pubkey: operator,
-                              style: secondary,
-                              sentence: context.l10n.relayRunBy,
+                              radius: 8,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: ProfileName(
+                                profiles: services.profiles,
+                                pubkey: operator,
+                                style: secondary,
+                                sentence: context.l10n.relayRunBy,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ...children,
-                ],
+                    ...children,
+                  ],
+                ),
               ),
             ),
             ...actions,
@@ -123,27 +134,57 @@ class RelayTile extends StatelessWidget {
   );
 }
 
-/// Square, where the picture of a person is round.
-class _RelayIcon extends StatelessWidget {
+/// A file server, laid out as a [RelayTile]. It has no way to present itself.
+class FileServerTile extends StatelessWidget {
+  final String server;
+
+  /// Shown at the end of the row.
+  final List<Widget> actions;
+
+  const FileServerTile({
+    super.key,
+    required this.server,
+    this.actions = const [],
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      children: [
+        const _TileIcon(Icons.folder_outlined),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            shownServer(server),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+        ...actions,
+      ],
+    ),
+  );
+}
+
+/// The picture at [url], or [fallback]. Square, where the picture of a person
+/// is round.
+class _TileIcon extends StatelessWidget {
+  final IconData fallback;
   final String? url;
 
-  const _RelayIcon(this.url);
+  const _TileIcon(this.fallback, {this.url});
 
-  static const _side = 36.0;
+  static const side = 36.0;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final none = Icon(
-      Icons.dns_outlined,
-      size: 18,
-      color: scheme.onSurfaceVariant,
-    );
+    final none = Icon(fallback, size: 18, color: scheme.onSurfaceVariant);
     final url = this.url;
     return ExcludeSemantics(
       child: Container(
-        width: _side,
-        height: _side,
+        width: side,
+        height: side,
         alignment: Alignment.center,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
@@ -154,8 +195,8 @@ class _RelayIcon extends StatelessWidget {
             ? none
             : Image.network(
                 url,
-                width: _side,
-                height: _side,
+                width: side,
+                height: side,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => none,
                 // most relays don't let a web page read their icon

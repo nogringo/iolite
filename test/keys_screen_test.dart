@@ -408,16 +408,16 @@ void main() {
         home: KeysScreen(session: session),
       ),
     );
-    await until(() => find.text(server).evaluate().isNotEmpty);
+    await until(() => find.text(shownServer(server)).evaluate().isNotEmpty);
     expect(find.text('Files sent to you'), findsOneWidget);
 
     // after the message relays
     final edit = find.widgetWithText(TextButton, 'Edit').at(1);
     final save = find.widgetWithText(FilledButton, 'Save servers');
-    expect(find.byTooltip('Remove $server'), findsNothing);
+    expect(find.byTooltip('Remove ${shownServer(server)}'), findsNothing);
     await tester.tap(edit);
     await tester.pump();
-    await tester.tap(find.byTooltip('Remove $server'));
+    await tester.tap(find.byTooltip('Remove ${shownServer(server)}'));
     await tester.pump();
     await tester.tap(save);
     await until(() => save.evaluate().isEmpty);
@@ -432,7 +432,7 @@ void main() {
 
     final offered = Uri.parse(defaultInboxServer).host;
     await tester.tap(find.text('Receive files on $offered'));
-    await until(() => find.text(defaultInboxServer).evaluate().isNotEmpty);
+    await until(() => find.text(offered).evaluate().isNotEmpty);
     await until(() => held().single.tags.length == 2);
     expect(held().single.tags, [
       ['server', defaultInboxServer],
@@ -452,7 +452,7 @@ void main() {
       ['server', 'https://other.example.com'],
       ['client', 'another app'],
     ]);
-    expect(find.text('https://other.example.com'), findsOneWidget);
+    expect(find.text('other.example.com'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     var closed = false;
@@ -532,7 +532,7 @@ void main() {
       'files.example.com/\nhttps://FILES.example.com nope',
     );
     await tester.pump();
-    expect(find.text('https://files.example.com'), findsOneWidget);
+    expect(find.text('files.example.com'), findsOneWidget);
     expect(find.text('"nope" is not a server address.'), findsOneWidget);
     await tester.tap(save);
     await tester.pump();
@@ -541,9 +541,9 @@ void main() {
     await tester.enterText(field, '');
     await tester.pump();
     final [kept, _] = defaultBlossomServers;
-    await tester.tap(find.byTooltip('Add $kept'));
+    await tester.tap(find.byTooltip('Add ${shownServer(kept)}'));
     await tester.pump();
-    expect(find.byTooltip('Add $kept'), findsNothing);
+    expect(find.byTooltip('Add ${shownServer(kept)}'), findsNothing);
     await tester.tap(save);
     await until(() => save.evaluate().isEmpty && saved() != null);
     expect(saved(), [
@@ -551,20 +551,20 @@ void main() {
       ['server', kept],
     ]);
     expect(none, findsNothing);
-    expect(find.text('https://files.example.com'), findsOneWidget);
+    expect(find.text('files.example.com'), findsOneWidget);
 
     // more servers are offered to who asks for them
     await tester.tap(edit);
     await tester.pump();
     final [picked, ...others] = otherBlossomServers;
-    expect(find.byTooltip('Add $picked'), findsNothing);
+    expect(find.byTooltip('Add ${shownServer(picked)}'), findsNothing);
     await tester.tap(find.text('Other servers that take your files'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Add $picked'));
+    await tester.tap(find.byTooltip('Add ${shownServer(picked)}'));
     await tester.pump();
-    expect(find.byTooltip('Add $picked'), findsNothing);
+    expect(find.byTooltip('Add ${shownServer(picked)}'), findsNothing);
     for (final other in others) {
-      expect(find.byTooltip('Add $other'), findsOneWidget);
+      expect(find.byTooltip('Add ${shownServer(other)}'), findsOneWidget);
     }
     await tester.tap(save);
     await until(() => save.evaluate().isEmpty && saved()!.length == 3);
@@ -574,7 +574,7 @@ void main() {
     await tester.tap(edit);
     await tester.pump();
     for (final server in ['https://files.example.com', kept, picked]) {
-      await tester.tap(find.byTooltip('Remove $server'));
+      await tester.tap(find.byTooltip('Remove ${shownServer(server)}'));
       await tester.pump();
     }
     await tester.pump();
@@ -632,6 +632,7 @@ void main() {
   group('the nsec of the identity', () {
     final copyNsec = find.text('Copy nsec');
     final backUp = find.text('Back up account');
+    final filledBackUp = find.widgetWithText(FilledButton, 'Back up account');
     final saferElsewhere = find.textContaining('into a signer app or a bunker');
     final move = find.text('Move to a signer app');
     final notBackedUp = find.text('Not backed up yet.');
@@ -682,6 +683,7 @@ void main() {
           const Bip340SignerFactory().createWithNewKeyPair() as Bip340Signer;
       await open(tester, account);
       expect(backUp, findsOneWidget);
+      expect(filledBackUp, findsNothing);
       expect(notBackedUp, findsNothing);
       // the key is never one tap away from the clipboard
       expect(copyNsec, findsNothing);
@@ -698,13 +700,16 @@ void main() {
       expect(find.text('Copied'), findsOneWidget);
     });
 
-    testWidgets('says that it has no backup yet', (tester) async {
+    testWidgets('says that it has no backup yet, and puts it first', (
+      tester,
+    ) async {
       await open(
         tester,
         const Bip340SignerFactory().createWithNewKeyPair(),
         session: _NotBackedUp.new,
       );
       expect(notBackedUp, findsOneWidget);
+      expect(filledBackUp, findsOneWidget);
     });
 
     testWidgets('is not offered when a signer app holds the key', (
