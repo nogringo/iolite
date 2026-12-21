@@ -86,6 +86,21 @@ void main() {
     expect(schedulerIn(''), isNull);
   });
 
+  test('all that iolite proposes of a server is on the same one', () {
+    expect(
+      {
+        for (final address in [
+          ioliteRelay,
+          defaultInboxServer,
+          pushServer,
+          proposedScheduler.relay,
+        ])
+          Uri.parse(address).host,
+      },
+      {'inbox.iolite.uid.ovh'},
+    );
+  });
+
   test('the relay of iolite alone gets both the messages and the data by '
       'default', () {
     expect(

@@ -252,7 +252,7 @@ This tidies up, it does not protect: a recipient whose client ignores NIP-40 kee
 
 ### Scheduled messages
 
-A text or a file can be sent at a date to come, up to a year ahead, whether the devices of the user are on or not. A [scheduler](https://github.com/nogringo/scheduler-dvm) holds it until then: a service that publishes a signed event at the time it is told (the Scheduler DVM spec, a NIP-90 kind 5905). iolite proposes the one at `wss://scheduler.nmail.li`, and the user may [pick others](#picking-schedulers), up to three at once.
+A text or a file can be sent at a date to come, up to a year ahead, whether the devices of the user are on or not. A [scheduler](https://github.com/nogringo/scheduler-dvm) holds it until then: a service that publishes a signed event at the time it is told (the Scheduler DVM spec, a NIP-90 kind 5905). iolite proposes the one of [iolite-server](services.md#3-scheduler), and the user may [pick others](#picking-schedulers), up to three at once.
 
 The rumor is made when the user schedules it, with the chosen time as its `created_at`, and the identity seals it at once. Each recipient has a gift wrap, and each wrap is a request of its own to each scheduler, with the message relays of that recipient. The seals and the wraps are dated up to two days before the chosen time, so nothing tells a recipient that the message was scheduled. The timer of the conversation counts from that time too.
 
@@ -262,7 +262,7 @@ Several schedulers get the same gift wrap, so the message goes out even if one i
 
 A scheduler takes all the requests of a message or has none: when it refuses one or does not answer, iolite cancels those it may have. One scheduler is enough for the message to be scheduled, and the user reads which ones did not take it. Once one has it, the others have 3 seconds to answer. When none takes it, the text stays in the field. The answer of a scheduler is the kind 7000 that says `scheduled`, not the `OK` of the relay: a scheduler may read its requests on a relay that is not its own, which keeps them whether it is there or not. Once the message is scheduled, each `dm` key keeps the message in a kind 78, with the date blurred before now rather than before the chosen time, since relays refuse events from the future. Each of its `jobs` has what it takes to follow a request and to cancel it: `id`, `recipient`, `key` (the private key that signed it), `request` (the id of the kind 5905), `scheduler` and `relay`. Any device of the user can then show, change and cancel the message with a data key alone. A client that does not know `scheduled` ignores the event.
 
-iolite proposes the scheduler of [iolite-server](services.md#3-scheduler) when it is built with one, and the one at `wss://scheduler.nmail.li` otherwise. A message stays with the scheduler that took it, whichever iolite proposes later.
+Until 2026-12-21, iolite proposed the scheduler at `wss://scheduler.nmail.li`. A message stays with the scheduler that took it, whichever iolite proposes later.
 
 When the time comes, each device shows the message among the others, and the kind 78 becomes its copy: nothing more is written. Each scheduler says in a kind 7000, encrypted to the key of the request, what became of it. A recipient has the message once one scheduler published it. Until then it reads as waiting to be sent, or as not sent when every scheduler failed, and the user can send it again as any other.
 

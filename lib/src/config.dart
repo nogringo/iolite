@@ -13,11 +13,15 @@ const appName = 'iolite';
 const fallbackRelays = ['wss://relay.primal.net', 'wss://offchain.pub'];
 
 /// Those of an iolite-server (docs/services.md) to use in place of the one at
-/// inbox.iolite.uid.ovh, of which iolite only uses the relay, and the file
-/// server to receive files, until a public build. To try one, see the README.
+/// inbox.iolite.uid.ovh, each for its service. To try one, see the README.
 const inboxRelay = String.fromEnvironment('INBOX_RELAY');
-const pushServer = String.fromEnvironment('PUSH_SERVER');
 const fileServer = String.fromEnvironment('FILE_SERVER');
+
+/// Sends the notifications (Android). There are none when it is empty.
+const pushServer = String.fromEnvironment(
+  'PUSH_SERVER',
+  defaultValue: 'https://inbox.iolite.uid.ovh/push',
+);
 
 /// The `nprofile` the server logs at its start: its key is made there.
 const _serverScheduler = String.fromEnvironment('SCHEDULER');
@@ -141,16 +145,14 @@ const otherBlossomServers = [
 ];
 
 /// Holds the messages to send later and sends them (kind 5905), on the relay
-/// where it takes them, unless the user picks others: the one of iolite-server,
-/// or else the one the author of iolite runs from
-/// https://github.com/nogringo/scheduler-dvm. What it already holds goes out
-/// from there either way.
+/// where it takes them, unless the user picks others: the one of iolite-server.
+/// What another one already holds goes out from there either way.
 final Scheduler proposedScheduler =
     schedulerIn(_serverScheduler) ??
     (
       pubkey:
-          '25c75b8453b318c591ac8a09455fcdf96d9582d1636e4c0df87c5d43963f26d4',
-      relay: RelayUrl.parse('wss://scheduler.nmail.li'),
+          '26d995154ffc7f7e655f3f3e686e3d3de10e05d89659d114107d11393aed1950',
+      relay: RelayUrl.parse('wss://inbox.iolite.uid.ovh/scheduler'),
     );
 
 /// The scheduler an `nprofile` names, with the first relay it gives.

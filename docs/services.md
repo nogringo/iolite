@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. A new identity receives its messages on its relay and its files on its file server, and iolite uses nothing else of it until it is built with the addresses of its services: see its [README](../README.md#run) and the [open points](#open-points).
+Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. iolite uses its four services by default: a new identity receives its messages on its relay and its files on its file server, the messages to send later wait on its scheduler, and the notifications of Android come from its push server. A build may name others: see the [README](../README.md#run) and the [open points](#open-points).
 
 ## Principles
 
@@ -206,7 +206,7 @@ What changes when it runs inside this server:
 - **An address has a limit in bytes**, 100 MB a day, next to the one of events. Each request is signed by a key made for it, so the limits of scheduler-dvm per requester count nothing here.
 - **It can still publish through a SOCKS proxy** such as Tor, so that other relays do not see where scheduled messages come from.
 
-The scheduler of today, `wss://scheduler.nmail.li`, keeps running until its last message has gone: a request is tied to the key and the address it was sent to, and can be up to a year away. New requests go to the new one once iolite names it.
+The scheduler of today, `wss://scheduler.nmail.li`, keeps running until its last message has gone: a request is tied to the key and the address it was sent to, and can be up to a year away. New requests go to the new one since 2026-12-21, when iolite named it.
 
 ### Done when
 
@@ -299,7 +299,7 @@ For each identity, iolite registers one UnifiedPush instance under a random name
 
 ### For the scheduler
 
-The default scheduler becomes the one of this server: its address and its key, which iolite is built with as the `nprofile` the server logs at its start. Messages already scheduled stay where they are, and iolite keeps reading both until the last one has gone: each job names the scheduler that holds it. A user who picked the old one next to others keeps it.
+The default scheduler is the one of this server: iolite holds its address and its key, and `SCHEDULER` replaces both with the `nprofile` another server logs at its start. The key is in the backup of the server: a server that lost it would leave each iolite with a scheduler that does not answer. Messages already scheduled stay where they are, and iolite keeps reading both until the last one has gone: each job names the scheduler that holds it. A user who picked the old one next to others keeps it.
 
 ### For files
 

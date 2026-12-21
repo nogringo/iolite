@@ -4,6 +4,7 @@ import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,8 @@ void main() {
 
   setUp(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
+    // tests are on Android unless told otherwise, without its notifications
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     HttpOverrides.global = LocalOnly();
     FlutterSecureStorage.setMockInitialValues({});
     directory = await Directory.systemTemp.createTemp('iolite_test');
@@ -30,7 +33,10 @@ void main() {
         );
   });
 
-  tearDown(() => directory.delete(recursive: true));
+  tearDown(() async {
+    debugDefaultTargetPlatformOverride = null;
+    await directory.delete(recursive: true);
+  });
 
   // The relay managers are left open: a session that just closed may still ask.
   Future<List<String>> traces(Services services, String pubkey) async => [
