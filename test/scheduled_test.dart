@@ -755,6 +755,7 @@ void main() {
       await a.schedule({bob.publicKey}, 'anyway', at: inSeconds(3));
       await scheduler.stop();
       await _until(() => contentsOf(b).isNotEmpty);
+      await _until(() => contentsOf(a).isNotEmpty);
       final message = a.conversations.single.last!;
       await _until(() => a.deliveriesOf(message.id).isEmpty);
     });
