@@ -17,7 +17,6 @@ import '../services.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
-import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
@@ -27,9 +26,11 @@ import 'new_chat_dialog.dart';
 import 'notifications_dialog.dart';
 import 'npub_dialog.dart';
 import 'profile_widgets.dart';
+import 'qr_code.dart';
 import 'removal.dart';
 import 'scheduled_messages.dart';
 import 'secret_box.dart';
+import 'settings_screen.dart';
 import 'theme.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -215,21 +216,16 @@ class _HomeScreenState extends State<HomeScreen> {
     child: Text(context.l10n.deleteRequests),
   );
 
-  void _openProfile() => Navigator.of(context).push(
+  void _openSettings() => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => EditProfileScreen(editor: widget.session.profile!),
+      builder: (_) =>
+          SettingsScreen(session: widget.session, push: widget.push),
     ),
   );
 
   void _openKeys() => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => KeysScreen(session: widget.session),
-    ),
-  );
-
-  void _openBlocked() => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => BlockedScreen(chat: _chat, profiles: _profiles),
     ),
   );
 
@@ -250,16 +246,22 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(width: 340, child: list),
                   const VerticalDivider(width: 1),
                   Expanded(
-                    child: open == null
-                        ? const _NothingOpen()
-                        : ChatView(
+                    child: open != null
+                        ? ChatView(
                             key: ValueKey(open.id),
                             chat: _chat,
                             profiles: _profiles,
                             conversation: open,
                             target: _target,
                             onRemoved: () => setState(() => _openId = null),
-                          ),
+                          )
+                        : _chat.conversations.isEmpty
+                        ? _Welcome(
+                            me: _chat.me,
+                            wide: true,
+                            onNew: () => _newChat(wide: true),
+                          )
+                        : _Quiet(context.l10n.pickConversation),
                   ),
                 ],
               ),
@@ -295,17 +297,16 @@ class _HomeScreenState extends State<HomeScreen> {
           IdentityMenu(
             session: widget.session,
             actions: [
-              PopupMenuItem(value: _openProfile, child: Text(l10n.editProfile)),
-              PopupMenuItem(value: _openKeys, child: Text(l10n.keysAndRelays)),
-              if (widget.push case final push?)
+              if (widget.session.backupDue)
                 PopupMenuItem(
-                  value: () => showNotificationsDialog(context, _chat, push),
-                  child: Text(l10n.notifications),
+                  value: () => showBackupDialog(context, widget.session),
+                  child: Text(
+                    holdsIdentityKey(widget.session)
+                        ? l10n.backUpAccount
+                        : l10n.backUpDataKey,
+                  ),
                 ),
-              PopupMenuItem(
-                value: _openBlocked,
-                child: Text(l10n.blockedAccounts),
-              ),
+              PopupMenuItem(value: _openSettings, child: Text(l10n.settings)),
             ],
           ),
         ],
@@ -395,10 +396,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: !query.isEmpty
                 ? _results(query, wide)
                 : conversations.isEmpty
-                ? _Empty(
-                    me: _chat.me,
-                    onNew: () => _newChat(wide: wide),
-                  )
+                ? wide
+                      ? _Quiet(l10n.noConversations)
+                      : _Welcome(
+                          me: _chat.me,
+                          wide: false,
+                          onNew: () => _newChat(wide: false),
+                        )
                 : ListView.builder(
                     itemCount:
                         conversations.length -
@@ -904,53 +908,66 @@ class _Notice extends StatelessWidget {
 }
 
 /// Nobody to read yet: how to be written to, and how to write first.
-class _Empty extends StatefulWidget {
+/// How to be written to, and how to write first, for who has no conversation.
+class _Welcome extends StatefulWidget {
   final String me;
+
+  /// Whether it stands next to the list, which then says that it is empty,
+  /// with the room to show the QR code at once.
+  final bool wide;
   final VoidCallback onNew;
 
-  const _Empty({required this.me, required this.onNew});
+  const _Welcome({required this.me, required this.wide, required this.onNew});
 
   @override
-  State<_Empty> createState() => _EmptyState();
+  State<_Welcome> createState() => _WelcomeState();
 }
 
-class _EmptyState extends State<_Empty> {
+class _WelcomeState extends State<_Welcome> {
   var _copied = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final npub = Npub(widget.me).encode();
     return CenteredScroll(
       maxWidth: 320,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              l10n.noConversations,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium,
+          if (widget.wide) ...[
+            Center(child: QrCodeView(data: 'nostr:$npub')),
+            const SizedBox(height: 20),
+          ] else ...[
+            Semantics(
+              header: true,
+              child: Text(
+                l10n.noConversations,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           Text(l10n.shareYourAddress, textAlign: TextAlign.center),
           const SizedBox(height: 16),
           CopyButton(
-            text: Npub(widget.me).encode(),
+            text: npub,
             label: l10n.copyYourAddress,
             copied: _copied,
             onCopied: () => setState(() => _copied = true),
             prominent: true,
           ),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.qr_code, size: 18),
-            label: Text(l10n.showQrCode),
-            onPressed: () => showNpubDialog(context, widget.me),
-          ),
-          const SizedBox(height: 8),
+          if (!widget.wide) ...[
+            OutlinedButton.icon(
+              icon: const Icon(Icons.qr_code, size: 18),
+              label: Text(l10n.showQrCode),
+              onPressed: () => showNpubDialog(context, widget.me),
+            ),
+            const SizedBox(height: 8),
+          ],
           TextButton(onPressed: widget.onNew, child: Text(l10n.writeToSomeone)),
         ],
       ),
@@ -958,13 +975,16 @@ class _EmptyState extends State<_Empty> {
   }
 }
 
-class _NothingOpen extends StatelessWidget {
-  const _NothingOpen();
+/// What is not there, said in the middle of its place.
+class _Quiet extends StatelessWidget {
+  final String text;
+
+  const _Quiet(this.text);
 
   @override
   Widget build(BuildContext context) => Center(
     child: Text(
-      context.l10n.pickConversation,
+      text,
       style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );

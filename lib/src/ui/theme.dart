@@ -80,6 +80,9 @@ abstract final class IoliteTheme {
         selectedColor: scheme.onSurface,
         selectedTileColor: scheme.surfaceContainer,
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerLow,

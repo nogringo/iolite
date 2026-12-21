@@ -162,7 +162,7 @@ class KeysScreen extends StatelessWidget {
       final identityNsec = nsecOf(session.account);
       return Scaffold(
         appBar: ColumnAppBar(
-          title: Text(l10n.keysAndRelays),
+          title: Text(l10n.keysAndServers),
           maxWidth: _maxWidth,
           gutter: _gutter,
         ),

@@ -631,7 +631,7 @@ void main() {
 
   group('the nsec of the identity', () {
     final copyNsec = find.text('Copy nsec');
-    final backUp = find.text('Back up the account');
+    final backUp = find.text('Back up account');
     final saferElsewhere = find.textContaining('into a signer app or a bunker');
     final move = find.text('Move to a signer app');
     final notBackedUp = find.text('Not backed up yet.');

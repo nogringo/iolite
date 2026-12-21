@@ -18,6 +18,7 @@ import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/login_screen.dart';
+import 'package:iolite/src/ui/qr_code.dart';
 import 'package:iolite/src/vanish.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -192,8 +193,12 @@ void main() {
     late Future<void> Function() closeChat;
     late _NewSession session;
 
-    Future<void> open(WidgetTester tester, {bool inSigner = false}) async {
-      tester.view.physicalSize = const Size(390, 844);
+    Future<void> open(
+      WidgetTester tester, {
+      bool inSigner = false,
+      Size size = const Size(390, 844),
+    }) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       listenToClipboard(tester);
@@ -249,6 +254,56 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('has its QR code next to the list where there is room', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(1200, 700));
+      expect(find.text('No conversations yet.'), findsOneWidget);
+      expect(find.text('Pick a conversation.'), findsNothing);
+      expect(find.byType(QrCodeView), findsOneWidget);
+
+      await tester.tap(find.text('Copy your address'));
+      await tester.pump();
+      expect(copied, Npub(chat.me).encode());
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('finds its backup in the menu until it is saved', (
+      tester,
+    ) async {
+      await open(tester);
+      final account = find.byTooltip('Account');
+      await tester.tap(account);
+      await settle(tester);
+      expect(
+        tester.getTopLeft(find.text('Add an account')).dy,
+        greaterThan(tester.getBottomLeft(account).dy),
+      );
+      await tester.tap(find.text('Back up account'));
+      await settle(tester);
+      await tester.tap(find.text('I saved it'));
+      await settle(tester);
+
+      await tester.tap(account);
+      await settle(tester);
+      expect(find.text('Back up account'), findsNothing);
+      await tester.tap(find.text('Settings'));
+      await settle(tester);
+      expect(find.text('Keys and servers'), findsOneWidget);
+      expect(find.text('Language'), findsOneWidget);
+      // nothing wakes iolite here
+      expect(find.text('Notifications'), findsNothing);
+
+      await tester.tap(find.text('Blocked accounts'));
+      await settle(tester);
+      await settle(tester);
+      expect(find.text('Blocked accounts'), findsOneWidget);
+      expect(find.text('Keys and servers'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
     testWidgets('is asked for a backup once it has a message', (tester) async {
       await open(tester);
       await tester.runAsync(() async {
@@ -299,7 +354,7 @@ void main() {
 
       await tester.tap(find.text('Back up'));
       await settle(tester);
-      expect(find.text('Back up the data key'), findsOneWidget);
+      expect(find.text('Back up data key'), findsOneWidget);
       await tester.tap(find.text('Copy the backup'));
       await tester.pump();
       expect(privateKeysIn(copied!), [
@@ -347,7 +402,7 @@ void main() {
       Future<void> openDialog() async {
         await tester.tap(find.byTooltip('Account'));
         await settle(tester);
-        await tester.tap(find.text('Delete the account'));
+        await tester.tap(find.text('Delete account'));
         await settle(tester);
       }
 

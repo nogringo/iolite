@@ -164,10 +164,12 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('the menu turns them on, then off for good', (tester) async {
+  testWidgets('the settings turn them on, then off for good', (tester) async {
     await show(tester);
     Future<void> openDialog() async {
       await tester.tap(find.byTooltip('Account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Notifications'));
       await tester.pumpAndSettle();
@@ -183,6 +185,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(FilledButton, 'Turn on'), findsOneWidget);
     await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(offer, findsNothing);
     expect(device.instances, isEmpty);

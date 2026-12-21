@@ -62,7 +62,8 @@
 
   "messages": "Messages",
   "newConversation": "Nouvelle conversation",
-  "keysAndRelays": "Clés et relais",
+  "settings": "Réglages",
+  "keysAndServers": "Clés et serveurs",
   "blockedAccounts": "Comptes bloqués",
   "members": "Membres",
   "noDmRelaysNotice": "Personne ne peut encore vous écrire : votre identité n'a pas dit où elle reçoit ses messages.",
