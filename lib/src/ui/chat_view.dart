@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -19,6 +20,7 @@ import 'form_widgets.dart';
 import 'l10n.dart';
 import 'link_text.dart';
 import 'media_types.dart';
+import 'menu_item.dart';
 import 'moderation.dart';
 import 'pasted_files.dart';
 import 'profile_widgets.dart';
@@ -34,8 +36,6 @@ DateTime _dateOf(int createdAt) =>
 String _hourOf(BuildContext context, int createdAt) =>
     TimeOfDay.fromDateTime(_dateOf(createdAt)).format(context);
 
-String formatTime(BuildContext context, int createdAt) {
-  final time = _dateOf(createdAt);
 /// In UTC, or a change of hour would make a day 23 hours long.
 int _daysAgo(DateTime time) {
   final now = DateTime.now();
@@ -49,6 +49,8 @@ int _daysAgo(DateTime time) {
 // French writes "samedi" in lowercase, even at the start of a line
 String _capitalized(String date) => date[0].toUpperCase() + date.substring(1);
 
+String formatTime(BuildContext context, int createdAt) {
+  final time = _dateOf(createdAt);
   return switch (_daysAgo(time)) {
     0 => _hourOf(context, createdAt),
     1 => context.l10n.yesterday,
@@ -133,7 +135,7 @@ List<PopupMenuEntry<VoidCallback>> groupActions(
   required Profiles profiles,
   required Conversation conversation,
 }) => [
-  PopupMenuItem(
+  MenuItem(
     enabled: chat.canWrite,
     value: () => showDialog<void>(
       context: context,
@@ -141,7 +143,7 @@ List<PopupMenuEntry<VoidCallback>> groupActions(
     ),
     child: Text(context.l10n.nameGroup),
   ),
-  PopupMenuItem(
+  MenuItem(
     value: () => showDialog<void>(
       context: context,
       builder: (_) => MembersDialog(
@@ -1021,7 +1023,7 @@ class _ChatViewState extends State<ChatView> {
                 tooltip: l10n.conversationActions,
                 onSelected: (action) => action(),
                 itemBuilder: (context) => [
-                  PopupMenuItem(
+                  MenuItem(
                     enabled: _chat.canWrite,
                     value: pickTimer,
                     child: Text(l10n.disappearingMessages),
@@ -1044,9 +1046,10 @@ class _ChatViewState extends State<ChatView> {
                   if (messages.isNotEmpty ||
                       pending.isNotEmpty ||
                       scheduled.isNotEmpty)
-                    PopupMenuItem(
+                    MenuItem(
                       enabled: _chat.canWrite,
                       value: _removeConversation,
+                      destroys: true,
                       child: Text(l10n.deleteConversation),
                     ),
                 ],
@@ -1278,8 +1281,8 @@ class _ChatViewState extends State<ChatView> {
       icon: const Icon(Icons.attach_file),
       onSelected: (fromGallery) => _pick(fromGallery: fromGallery),
       itemBuilder: (_) => [
-        PopupMenuItem(value: true, child: Text(l10n.image)),
-        PopupMenuItem(value: false, child: Text(l10n.file)),
+        MenuItem(value: true, child: Text(l10n.image)),
+        MenuItem(value: false, child: Text(l10n.file)),
       ],
     );
   }
@@ -1959,9 +1962,9 @@ class _Bubble extends StatelessWidget {
       : const {};
 
   bool get _hasActions =>
+      message.file == null ||
       onReply != null ||
       answered != null ||
-      _pages.isNotEmpty ||
       (isGroup && reactions.isNotEmpty);
 
   List<PopupMenuEntry<VoidCallback>> _actions(BuildContext context) => [
@@ -1974,27 +1977,37 @@ class _Bubble extends StatelessWidget {
         onReact: onReact,
       ),
     if (onReply != null)
-      PopupMenuItem(value: onReply, child: Text(context.l10n.reply)),
+      MenuItem(value: onReply, child: Text(context.l10n.reply)),
     if (answered case final answered?)
-      PopupMenuItem(
+      MenuItem(
         value: () => onShowAnswered(answered),
         child: Text(context.l10n.goToAnswered),
       ),
     if (isGroup && reactions.isNotEmpty)
-      PopupMenuItem(
+      MenuItem(
         value: () => _showReactions(context),
         child: Text(context.l10n.seeReactions),
       ),
+    // a right click takes the place of the menu of the text
+    if (message.file == null)
+      MenuItem(
+        value: () =>
+            Clipboard.setData(ClipboardData(text: chat.textOf(message))),
+        child: Text(context.l10n.copyText),
+      ),
     // a keyboard and a screen reader do not reach those in the text
     for (final page in _pages.take(3))
-      PopupMenuItem(
+      MenuItem(
         value: () => onOpenLink(page),
         child: Text(context.l10n.openLink(page.host)),
       ),
-    if (onEdit != null)
-      PopupMenuItem(value: onEdit, child: Text(context.l10n.edit)),
+    if (onEdit != null) MenuItem(value: onEdit, child: Text(context.l10n.edit)),
     if (onDelete != null)
-      PopupMenuItem(value: onDelete, child: Text(context.l10n.delete)),
+      MenuItem(
+        value: onDelete,
+        destroys: true,
+        child: Text(context.l10n.delete),
+      ),
   ];
 
   @override
@@ -2003,7 +2016,20 @@ class _Bubble extends StatelessWidget {
     return _MenuOnHover(items: _actions, builder: _row);
   }
 
-  Widget _row(BuildContext context, Widget? menu) {
+  /// Opens the menu where it is right-clicked.
+  Widget _withMenu(BuildContext context, _Menu menu) => RawGestureDetector(
+    gestures: {
+      _RightClick: GestureRecognizerFactoryWithHandlers<_RightClick>(
+        _RightClick.new,
+        (click) => click
+          ..overText = message.file == null
+          ..onSecondaryTapUp = (details) => menu.openAt(details.globalPosition),
+      ),
+    },
+    child: _described(context, open: menu.isOpen),
+  );
+
+  Widget _row(BuildContext context, _Menu? menu) {
     final theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.only(top: startsGroup ? 10 : 2),
@@ -2025,10 +2051,16 @@ class _Bubble extends StatelessWidget {
             ),
           Row(
             mainAxisSize: MainAxisSize.min,
+            // by the hour, not lost halfway up a tall bubble
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (mine) ?menu,
-              Flexible(child: _described(context)),
-              if (!mine) ?menu,
+              if (mine) ?menu?.button,
+              Flexible(
+                child: menu == null
+                    ? _described(context)
+                    : _withMenu(context, menu),
+              ),
+              if (!mine) ?menu?.button,
             ],
           ),
           if (reactions.isNotEmpty)
@@ -2065,7 +2097,7 @@ class _Bubble extends StatelessWidget {
 
   /// Alignment and color say who wrote a message: a screen reader needs it
   /// in words.
-  Widget _described(BuildContext context) => FutureBuilder(
+  Widget _described(BuildContext context, {bool open = false}) => FutureBuilder(
     future: profiles.of(message.sender),
     builder: (context, sender) => FutureBuilder(
       future: answered == null ? null : profiles.of(answered!.sender),
@@ -2101,19 +2133,28 @@ class _Bubble extends StatelessWidget {
             _hourOf(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
           ].join(', '),
-          child: _bubble(context, answeredWho, excerpt),
+          child: _bubble(context, answeredWho, excerpt, open),
         );
       },
     ),
   );
 
-  Widget _bubble(BuildContext context, String answeredWho, String? excerpt) {
+  Widget _bubble(
+    BuildContext context,
+    String answeredWho,
+    String? excerpt,
+    bool menuIsOpen,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final (background, foreground) = found
+    final (color, foreground) = found
         ? (scheme.tertiaryContainer, scheme.onTertiaryContainer)
         : mine
         ? (scheme.primary, scheme.onPrimary)
         : (scheme.surfaceContainer, scheme.onSurface);
+    // the message the open menu is about
+    final background = menuIsOpen
+        ? Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.2), color)
+        : color;
     final content = _content(context, foreground);
     const round = Radius.circular(18);
     const tight = Radius.circular(4);
@@ -2206,11 +2247,26 @@ class _Bubble extends StatelessWidget {
   );
 }
 
-/// A message beside the button of its menu. Where there is a mouse, the
-/// button shows only on the message under it, or once the keyboard is on it.
+typedef _Menu = ({Widget button, bool isOpen, void Function(Offset at) openAt});
+
+/// A right click on a message. Over a text it wins at once, or the text
+/// selects a word and opens its own menu.
+class _RightClick extends TapGestureRecognizer {
+  bool overText = false;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    if (overText) resolve(GestureDisposition.accepted);
+  }
+}
+
+/// A message beside the button of its menu, which a right click opens too.
+/// Where there is a mouse, the button shows only on the message under it, or
+/// once the keyboard is on it.
 class _MenuOnHover extends StatefulWidget {
   final PopupMenuItemBuilder<VoidCallback> items;
-  final Widget Function(BuildContext context, Widget menu) builder;
+  final Widget Function(BuildContext context, _Menu menu) builder;
 
   const _MenuOnHover({required this.items, required this.builder});
 
@@ -2227,15 +2283,33 @@ class _MenuOnHoverState extends State<_MenuOnHover> {
   bool _focused = false;
   bool _open = false;
 
+  Future<void> _openAt(Offset at) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    setState(() => _open = true);
+    final action = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromRect(
+        at & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: widget.items(context),
+    );
+    if (!mounted) return;
+    setState(() => _open = false);
+    action?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final mouse = RendererBinding.instance.mouseTracker;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: widget.builder(
-        context,
-        ListenableBuilder(
+      child: widget.builder(context, (
+        isOpen: _open,
+        openAt: _openAt,
+        button: ListenableBuilder(
           listenable: mouse,
           builder: (context, button) {
             _mouseCame |= mouse.mouseIsConnected;
@@ -2269,7 +2343,7 @@ class _MenuOnHoverState extends State<_MenuOnHover> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

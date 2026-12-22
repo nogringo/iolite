@@ -7,6 +7,7 @@ import '../chat/scheduler_client.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'menu_item.dart';
 import 'scheduler_dialog.dart';
 
 /// When [entry] goes out, or what keeps it from going out.
@@ -380,20 +381,21 @@ class ScheduledDialog extends StatelessWidget {
               onSelected: (action) => action(),
               itemBuilder: (_) => [
                 if (onEdit(entry) case final edit?)
-                  PopupMenuItem(
+                  MenuItem(
                     value: () {
                       Navigator.of(context).pop();
                       edit();
                     },
                     child: Text(l10n.edit),
                   ),
-                PopupMenuItem(
+                MenuItem(
                   value: () {
                     if (chat.scheduledIn(conversation).length == 1) {
                       Navigator.of(context).pop();
                     }
                     onDelete(entry);
                   },
+                  destroys: true,
                   child: Text(l10n.delete),
                 ),
               ],

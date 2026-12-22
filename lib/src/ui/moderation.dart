@@ -6,6 +6,7 @@ import '../profiles.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'menu_item.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
@@ -65,11 +66,11 @@ List<PopupMenuEntry<VoidCallback>> accountActions(
   final blocked = chat.isBlocked(pubkey);
   final l10n = context.l10n;
   return [
-    PopupMenuItem(
+    MenuItem(
       value: () => _report(context, chat, profiles, pubkey, onRemoved),
       child: Text(l10n.report),
     ),
-    PopupMenuItem(
+    MenuItem(
       enabled: chat.canWrite,
       value: () => blocked
           ? chat.setBlocked(pubkey, false)

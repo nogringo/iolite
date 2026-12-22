@@ -7,6 +7,7 @@ import 'edit_profile_screen.dart';
 import 'l10n.dart';
 import 'language_dialog.dart';
 import 'login_screen.dart';
+import 'menu_item.dart';
 import 'npub_dialog.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
@@ -50,7 +51,7 @@ class IdentityMenu extends StatelessWidget {
       onSelected: (action) => action(),
       itemBuilder: (_) => [
         for (final pubkey in services.identities)
-          PopupMenuItem(
+          MenuItem(
             value: pubkey == session.pubkey
                 ? () => _openProfile(context)
                 : () => services.switchTo(pubkey),
@@ -71,7 +72,7 @@ class IdentityMenu extends StatelessWidget {
               ],
             ),
           ),
-        PopupMenuItem(
+        MenuItem(
           value: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => LoginScreen(services: services),
@@ -81,17 +82,17 @@ class IdentityMenu extends StatelessWidget {
         ),
         const PopupMenuDivider(),
         if (onSettings == null)
-          PopupMenuItem(
+          MenuItem(
             value: () => showLanguageDialog(context, services.language),
             child: Text(l10n.language),
           )
         else ...[
-          PopupMenuItem(
+          MenuItem(
             value: () => showNpubDialog(context, session.pubkey),
             child: Text(l10n.yourAddress),
           ),
           if (dot != null)
-            PopupMenuItem(
+            MenuItem(
               value: () => showBackupDialog(context, session),
               child: Row(
                 children: [
@@ -101,17 +102,15 @@ class IdentityMenu extends StatelessWidget {
                 ],
               ),
             ),
-          PopupMenuItem(value: onSettings, child: Text(l10n.settings)),
+          MenuItem(value: onSettings, child: Text(l10n.settings)),
         ],
         const PopupMenuDivider(),
-        PopupMenuItem(value: () => _logOut(context), child: Text(l10n.logOut)),
+        MenuItem(value: () => _logOut(context), child: Text(l10n.logOut)),
         if (onSettings == null)
-          PopupMenuItem(
+          MenuItem(
             value: () => showDeleteAccountDialog(context, session),
-            child: Text(
-              l10n.deleteAccount,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+            destroys: true,
+            child: Text(l10n.deleteAccount),
           ),
       ],
       child: SizedBox.square(

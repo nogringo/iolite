@@ -881,6 +881,7 @@
   "latestMessages": "Latest messages",
   "reactions": "Reactions",
   "seeReactions": "See the reactions",
+  "copyText": "Copy the text",
   "removeMessageBody": "It leaves your devices and your message relays. The others keep it.",
   "deleteConversation": "Delete the conversation",
   "deleteConversationTitle": "Delete this conversation?",

@@ -5,6 +5,7 @@ import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -214,6 +215,60 @@ void main() {
     await scene.pick('Open example.com');
     expect(opened, hasLength(2));
     expect(find.text('This link could not be opened.'), findsOneWidget);
+    await scene.close();
+  });
+
+  testWidgets('a right click on a message opens its menu over the one of its '
+      'text, and the message stands out until it closes', (tester) async {
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text']);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    await scene.run(() => me.send({me.me}, 'words to keep'));
+    await scene.show(me, me.conversations.single);
+    Color? colorOfBubble() {
+      final bubble = find.ancestor(
+        of: find.text('words to keep'),
+        matching: find.byType(DecoratedBox),
+      );
+      return (tester.widget<DecoratedBox>(bubble.first).decoration
+              as BoxDecoration)
+          .color;
+    }
+
+    final color = colorOfBubble();
+
+    await tester.tap(
+      find.text('words to keep'),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Select all'), findsNothing);
+    expect(colorOfBubble(), isNot(color));
+    final delete = tester.element(find.text('Delete'));
+    expect(
+      DefaultTextStyle.of(delete).style.color,
+      Theme.of(delete).colorScheme.error,
+    );
+
+    await scene.pick('Copy the text');
+    expect(copied, ['words to keep']);
+    expect(colorOfBubble(), color);
     await scene.close();
   });
 

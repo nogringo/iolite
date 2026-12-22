@@ -16,6 +16,7 @@ import '../media_metadata.dart';
 import 'l10n.dart';
 import 'media_player.dart';
 import 'media_types.dart';
+import 'menu_item.dart';
 import 'pasted_files.dart';
 import 'playable_media.dart';
 
@@ -754,9 +755,8 @@ class _ImageActions extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       items: [
-        if (canCopyImages)
-          PopupMenuItem(value: onCopy, child: Text(l10n.copyImage)),
-        PopupMenuItem(value: onSave, child: Text(l10n.save)),
+        if (canCopyImages) MenuItem(value: onCopy, child: Text(l10n.copyImage)),
+        MenuItem(value: onSave, child: Text(l10n.save)),
       ],
     );
     action?.call();

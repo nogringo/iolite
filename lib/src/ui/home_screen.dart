@@ -23,6 +23,7 @@ import 'file_widgets.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
+import 'menu_item.dart';
 import 'moderation.dart';
 import 'new_chat_dialog.dart';
 import 'notifications_dialog.dart';
@@ -779,9 +780,10 @@ class _ConversationTile extends StatelessWidget {
             pubkey: others.first,
             onRemoved: onRemoved,
           ),
-        PopupMenuItem(
+        MenuItem(
           enabled: chat.canWrite,
           value: () => _remove(context),
+          destroys: true,
           child: Text(context.l10n.deleteConversation),
         ),
       ],
