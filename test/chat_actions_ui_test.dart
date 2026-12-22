@@ -219,9 +219,8 @@ void main() {
   });
 
   testWidgets('a right click on a message opens its menu over the one of its '
-      'text, and a band across the view marks the message until it closes', (
-    tester,
-  ) async {
+      'text, beside the message, and a band across the view marks the message '
+      'until it closes', (tester) async {
     final copied = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -239,6 +238,7 @@ void main() {
       ),
     );
     final scene = await _Scene.open(tester);
+    tester.view.physicalSize = const Size(900, 700);
     final me = await scene.someone();
     await scene.run(() => me.send({me.me}, 'words to keep'));
     await scene.show(me, me.conversations.single);
@@ -272,7 +272,16 @@ void main() {
     expect(find.text('Select all'), findsNothing);
     expect(colorOfBubble(), color);
     expect(colorOfBand(), isNot(Colors.transparent));
-    expect(tester.getSize(band).width, 400);
+    expect(tester.getSize(band).width, 900);
+    final row = find
+        .ancestor(of: find.text('words to keep'), matching: find.byType(Row))
+        .first;
+    Rect menu() => tester.getRect(
+      find
+          .ancestor(of: find.text('Delete'), matching: find.byType(Material))
+          .first,
+    );
+    expect(menu().right, closeTo(tester.getRect(row).left - 8, 0.5));
     final delete = tester.element(find.text('Delete'));
     expect(
       DefaultTextStyle.of(delete).style.color,
@@ -282,6 +291,40 @@ void main() {
     await scene.pick('Copy the text');
     expect(copied, ['words to keep']);
     expect(colorOfBand(), Colors.transparent);
+
+    // its button opens it in the same place
+    await scene.openMenu('Message actions');
+    expect(menu().right, closeTo(tester.getRect(row).left - 8, 0.5));
+    await scene.close();
+  });
+
+  testWidgets('the menu of a message from someone else opens on its right', (
+    tester,
+  ) async {
+    final scene = await _Scene.open(tester);
+    tester.view.physicalSize = const Size(900, 700);
+    final me = await scene.someone();
+    final other = await scene.someone();
+    await scene.run(() => other.send({me.me}, 'from afar'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    await scene.show(me, me.conversations.single);
+
+    await tester.tap(
+      find.text('from afar'),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    final row = find
+        .ancestor(of: find.text('from afar'), matching: find.byType(Row))
+        .first;
+    final menu = find
+        .ancestor(of: find.text('Reply'), matching: find.byType(Material))
+        .first;
+    expect(
+      tester.getRect(menu).left,
+      closeTo(tester.getRect(row).right + 8, 0.5),
+    );
     await scene.close();
   });
 

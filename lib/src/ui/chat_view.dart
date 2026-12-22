@@ -2016,17 +2016,18 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!_hasActions) return _row(context, null);
-    return _MenuOnHover(items: _actions, builder: _row);
+    return _MenuOnHover(items: _actions, opensOnLeft: mine, builder: _row);
   }
 
-  /// Opens the menu where it is right-clicked.
+  /// Opens the menu at the height where it is right-clicked.
   Widget _withMenu(BuildContext context, _Menu menu) => RawGestureDetector(
     gestures: {
       _RightClick: GestureRecognizerFactoryWithHandlers<_RightClick>(
         _RightClick.new,
         (click) => click
           ..overText = message.file == null
-          ..onSecondaryTapUp = (details) => menu.openAt(details.globalPosition),
+          ..onSecondaryTapUp = (details) =>
+              menu.openAt(details.globalPosition.dy),
       ),
     },
     child: _described(context),
@@ -2066,6 +2067,7 @@ class _Bubble extends StatelessWidget {
           ),
         ),
       Row(
+        key: menu?.anchor,
         mainAxisSize: MainAxisSize.min,
         // by the hour, not lost halfway up a tall bubble
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -2250,7 +2252,12 @@ class _Bubble extends StatelessWidget {
   );
 }
 
-typedef _Menu = ({Widget button, bool isOpen, void Function(Offset at) openAt});
+typedef _Menu = ({
+  Widget button,
+  bool isOpen,
+  Key anchor,
+  void Function(double y) openAt,
+});
 
 /// A right click on a message. Over a text it wins at once, or the text
 /// selects a word and opens its own menu.
@@ -2269,9 +2276,17 @@ class _RightClick extends TapGestureRecognizer {
 /// once the keyboard is on it.
 class _MenuOnHover extends StatefulWidget {
   final PopupMenuItemBuilder<VoidCallback> items;
+
+  /// Whether the menu opens on the left of the message, where it leaves it in
+  /// sight, or on its right.
+  final bool opensOnLeft;
   final Widget Function(BuildContext context, _Menu menu) builder;
 
-  const _MenuOnHover({required this.items, required this.builder});
+  const _MenuOnHover({
+    required this.items,
+    required this.opensOnLeft,
+    required this.builder,
+  });
 
   @override
   State<_MenuOnHover> createState() => _MenuOnHoverState();
@@ -2286,16 +2301,26 @@ class _MenuOnHoverState extends State<_MenuOnHover> {
   bool _focused = false;
   bool _open = false;
 
-  Future<void> _openAt(Offset at) async {
+  /// The message and its button, which the menu stays clear of.
+  final _anchor = GlobalKey();
+
+  /// Opens the menu beside the message, from the height [y] down.
+  Future<void> _openAt(double y) async {
+    const gap = 8.0;
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final anchor = _anchor.currentContext!.findRenderObject()! as RenderBox;
+    final message =
+        anchor.localToGlobal(Offset.zero, ancestor: overlay) & anchor.size;
+    final top = overlay.globalToLocal(Offset(0, y)).dy;
+    final width = overlay.size.width;
     setState(() => _open = true);
     final action = await showMenu<VoidCallback>(
       context: context,
-      position: RelativeRect.fromRect(
-        at & Size.zero,
-        Offset.zero & overlay.size,
-      ),
+      // a menu grows away from the larger inset: these pick its side
+      position: widget.opensOnLeft
+          ? RelativeRect.fromLTRB(width, top, width - message.left + gap, 0)
+          : RelativeRect.fromLTRB(message.right + gap, top, width, 0),
       items: widget.items(context),
     );
     if (!mounted) return;
@@ -2311,6 +2336,7 @@ class _MenuOnHoverState extends State<_MenuOnHover> {
       onExit: (_) => setState(() => _hovered = false),
       child: widget.builder(context, (
         isOpen: _open,
+        anchor: _anchor,
         openAt: _openAt,
         button: ListenableBuilder(
           listenable: mouse,
@@ -2327,22 +2353,27 @@ class _MenuOnHoverState extends State<_MenuOnHover> {
             canRequestFocus: false,
             skipTraversal: true,
             onFocusChange: (focused) => setState(() => _focused = focused),
-            child: PopupMenuButton<VoidCallback>(
-              tooltip: context.l10n.messageActions,
-              icon: Icon(
-                Icons.more_horiz,
-                size: 18,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            child: Builder(
+              builder: (button) => IconButton(
+                tooltip: context.l10n.messageActions,
+                icon: Semantics(
+                  expanded: _open,
+                  child: Icon(
+                    Icons.more_horiz,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                // as tall as a bubble of one line
+                style: IconButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => _openAt(
+                  (button.findRenderObject()! as RenderBox)
+                      .localToGlobal(Offset.zero)
+                      .dy,
+                ),
               ),
-              // as tall as a bubble of one line
-              style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
-              onOpened: () => setState(() => _open = true),
-              onCanceled: () => setState(() => _open = false),
-              onSelected: (action) {
-                setState(() => _open = false);
-                action();
-              },
-              itemBuilder: widget.items,
             ),
           ),
         ),
