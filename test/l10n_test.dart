@@ -59,6 +59,8 @@ void main() {
     final now = DateTime.now();
     int at(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
     final today = at(DateTime(now.year, now.month, now.day, 21, 41));
+    final yesterday = at(DateTime(now.year, now.month, now.day - 1, 23, 55));
+    final thisWeek = at(DateTime(now.year, now.month, now.day - 6, 12));
     final older = at(DateTime(now.year - 1, 12, 5, 21, 41));
     addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
 
@@ -69,14 +71,34 @@ void main() {
       await pumpIn(tester, locale);
       await tester.pump();
       final context = tester.element(find.byType(CopyButton));
-      return [formatTime(context, today), formatTime(context, older)];
+      return [
+        for (final time in [today, yesterday, thisWeek, older])
+          formatTime(context, time),
+      ];
     }
 
     const en = Locale('en');
     const fr = Locale('fr');
-    expect(await read(en, is24h: false), ['9:41 PM', 'Dec 5']);
-    expect(await read(en, is24h: true), ['21:41', 'Dec 5']);
-    expect(await read(fr, is24h: false), ['21:41', '5 déc.']);
+    final weekdayEn = matches(r'^[A-Z][a-z]+day$');
+    final weekdayFr = matches(r'^[A-Z][a-z]+$');
+    expect(await read(en, is24h: false), [
+      '9:41 PM',
+      'Yesterday',
+      weekdayEn,
+      'Dec 5',
+    ]);
+    expect(await read(en, is24h: true), [
+      '21:41',
+      'Yesterday',
+      weekdayEn,
+      'Dec 5',
+    ]);
+    expect(await read(fr, is24h: false), [
+      '21:41',
+      'Hier',
+      weekdayFr,
+      '5 déc.',
+    ]);
   });
 
   testWidgets('a day reads from today back, with its year when another', (

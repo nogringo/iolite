@@ -36,9 +36,27 @@ String _hourOf(BuildContext context, int createdAt) =>
 
 String formatTime(BuildContext context, int createdAt) {
   final time = _dateOf(createdAt);
-  return DateUtils.isSameDay(time, DateTime.now())
-      ? _hourOf(context, createdAt)
-      : MaterialLocalizations.of(context).formatShortMonthDay(time);
+/// In UTC, or a change of hour would make a day 23 hours long.
+int _daysAgo(DateTime time) {
+  final now = DateTime.now();
+  return DateTime.utc(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime.utc(time.year, time.month, time.day)).inDays;
+}
+
+// French writes "samedi" in lowercase, even at the start of a line
+String _capitalized(String date) => date[0].toUpperCase() + date.substring(1);
+
+  return switch (_daysAgo(time)) {
+    0 => _hourOf(context, createdAt),
+    1 => context.l10n.yesterday,
+    >= 2 && < 7 => _capitalized(
+      DateFormat.EEEE(Localizations.localeOf(context).toString()).format(time),
+    ),
+    _ => MaterialLocalizations.of(context).formatShortMonthDay(time),
+  };
 }
 
 /// The day of [createdAt], above the messages of that day.
@@ -50,11 +68,11 @@ String formatDay(BuildContext context, int createdAt) {
     return context.l10n.yesterday;
   }
   final locale = Localizations.localeOf(context).toString();
-  final date = day.year == now.year
-      ? DateFormat.MMMMEEEEd(locale).format(day)
-      : DateFormat.yMMMMEEEEd(locale).format(day);
-  // French writes "samedi" in lowercase, even at the start of a line
-  return date[0].toUpperCase() + date.substring(1);
+  return _capitalized(
+    day.year == now.year
+        ? DateFormat.MMMMEEEEd(locale).format(day)
+        : DateFormat.yMMMMEEEEd(locale).format(day),
+  );
 }
 
 /// [seconds] in the largest unit that counts them whole.
