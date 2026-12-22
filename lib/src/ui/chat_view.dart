@@ -2153,7 +2153,7 @@ class _Bubble extends StatelessWidget {
         : (scheme.surfaceContainer, scheme.onSurface);
     // the message the open menu is about
     final background = menuIsOpen
-        ? Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.2), color)
+        ? Color.alphaBlend(foreground.withValues(alpha: 0.2), color)
         : color;
     final content = _content(context, foreground);
     const round = Radius.circular(18);
@@ -2378,7 +2378,8 @@ class _QuickReactionsState extends State<_QuickReactions> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        // a menu rounds its width up to a step of 56
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           for (final emoji in _QuickReactions._emojis)
             IconButton(

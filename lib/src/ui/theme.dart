@@ -82,7 +82,7 @@ abstract final class IoliteTheme {
       ),
       popupMenuTheme: PopupMenuThemeData(
         elevation: 0,
-        color: scheme.surface,
+        color: scheme.surfaceContainerLow,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: scheme.outlineVariant),
