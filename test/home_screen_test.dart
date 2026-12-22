@@ -247,6 +247,113 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('a conversation is pinned, muted and archived from its menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final (bob, closeBob) = (await tester.runAsync(() => openChat(relay)))!;
+    await tester.runAsync(() async {
+      await chat.start();
+      await chat.publishDmRelays([relay.url]);
+      await bob.start();
+      await chat.send({chat.me}, 'a note');
+      // the list orders by the second
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await bob.send({chat.me}, 'from bob');
+    });
+    await until(() => chat.conversations.length == 2);
+    chat.accept(chat.conversationWith({bob.me}));
+    final session = Session(_Services(Profiles(NoProfile())), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await tester.pump();
+    bool isAbove(String one, String other) =>
+        tester.getTopLeft(find.text(one)).dy <
+        tester.getTopLeft(find.text(other)).dy;
+    // the chat tells of a change on a timer, which may run on either clock
+    Future<void> settle() async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pick(String shown, String entry) async {
+      await tester.longPress(find.text(shown));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(entry));
+      await settle();
+    }
+
+    expect(isAbove('from bob', 'You: a note'), isTrue);
+
+    await pick('You: a note', 'Pin');
+    expect(isAbove('You: a note', 'from bob'), isTrue);
+    expect(find.byIcon(Icons.push_pin_outlined), findsOneWidget);
+
+    await pick('You: a note', 'Mute notifications');
+    await tester.tap(find.text('8 hours'));
+    await settle();
+    expect(chat.isMuted(chat.conversationWith({chat.me}).id), isTrue);
+    expect(find.byIcon(Icons.notifications_off_outlined), findsOneWidget);
+
+    await pick('from bob', 'Archive');
+    expect(find.text('from bob'), findsNothing);
+    expect(find.text('Archived conversations'), findsOneWidget);
+    expect(find.text('1 conversation'), findsOneWidget);
+    await tester.tap(find.text('Archived conversations'));
+    await tester.pumpAndSettle();
+    expect(find.text('from bob'), findsOneWidget);
+    expect(find.text('You: a note'), findsNothing);
+    // the system back button leaves the archive, not the app
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('You: a note'), findsOneWidget);
+
+    // a new message brings it back
+    await tester.runAsync(() => bob.send({chat.me}, 'again'));
+    await until(() => find.text('again').evaluate().isNotEmpty);
+    expect(find.text('Archived conversations'), findsNothing);
+    expect(isAbove('You: a note', 'again'), isTrue);
+
+    await pick('You: a note', 'Unmute notifications');
+    expect(find.byIcon(Icons.notifications_off_outlined), findsNothing);
+    await pick('You: a note', 'Unpin');
+    expect(isAbove('again', 'You: a note'), isTrue);
+    expect(tester.takeException(), isNull);
+
+    for (final close in [close, closeBob]) {
+      var closed = false;
+      unawaited(close().whenComplete(() => closed = true));
+      await until(() => closed);
+    }
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('two people who go by the same name show their npub', (
     tester,
   ) async {

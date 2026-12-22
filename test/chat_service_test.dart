@@ -1457,6 +1457,143 @@ void main() {
     });
   });
 
+  group('pinned, muted and archived', () {
+    test('a conversation is so on the other device, and the identity signs '
+        'nothing', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      final conversation = a.chat.conversations.single;
+      expect(a.chat.isPinned(conversation), isFalse);
+      expect(a.chat.isMuted(conversation.id), isFalse);
+      expect(a.chat.isArchived(conversation), isFalse);
+
+      a.chat.setPinned(conversation, true);
+      a.chat.mute(conversation.id, duration: const Duration(hours: 8));
+      expect(a.chat.isPinned(conversation), isTrue);
+      expect(a.chat.isMuted(conversation.id), isTrue);
+      final ringsAt = a.chat.mutedUntil(conversation.id)!;
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      expect(ringsAt - now, closeTo(8 * 3600, 5));
+
+      final other = await open(identity: alice, dataKeys: [aliceData]);
+      await until(
+        () =>
+            other.chat.conversations.isNotEmpty &&
+            other.chat.isPinned(other.chat.conversations.single) &&
+            other.chat.mutedUntil(conversation.id) == ringsAt,
+      );
+
+      // archived, it leaves the pinned ones
+      a.chat.setArchived(conversation, true);
+      a.chat.mute(conversation.id);
+      expect(a.chat.isArchived(conversation), isTrue);
+      expect(a.chat.isPinned(conversation), isFalse);
+      expect(a.chat.mutedUntil(conversation.id), isNull);
+      expect(a.chat.isMuted(conversation.id), isTrue);
+      await until(() {
+        final theirs = other.chat.conversations.single;
+        return other.chat.isArchived(theirs) &&
+            !other.chat.isPinned(theirs) &&
+            other.chat.isMuted(theirs.id) &&
+            other.chat.mutedUntil(theirs.id) == null;
+      });
+
+      a.chat.unmute(conversation.id);
+      a.chat.setArchived(conversation, false);
+      expect(a.chat.isMuted(conversation.id), isFalse);
+      expect(a.chat.isArchived(conversation), isFalse);
+      final byIdentity = relay.matchingEvents(
+        Filter(authors: [alice.publicKey]),
+      );
+      expect(byIdentity.map((event) => event.kind).toSet(), {10002, 10050});
+    });
+
+    test('an archived conversation comes back when a message comes, unless '
+        'it is muted', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await b.chat.send({alice.publicKey}, 'one');
+      await until(() => contentsOf(a).length == 1);
+      final conversation = a.chat.conversations.single;
+
+      a.chat.setArchived(conversation, true);
+      expect(a.chat.isArchived(conversation), isTrue);
+      await b.chat.send({alice.publicKey}, 'two');
+      await until(() => contentsOf(a).length == 2);
+      expect(a.chat.isArchived(conversation), isFalse);
+
+      a.chat.setArchived(conversation, true);
+      a.chat.mute(conversation.id, duration: const Duration(seconds: 1));
+      await b.chat.send({alice.publicKey}, 'three');
+      await until(() => contentsOf(a).length == 3);
+      expect(a.chat.isArchived(conversation), isTrue);
+
+      // once the mute ends, what came meanwhile brings it back, and the list
+      // hears of it
+      var told = false;
+      a.chat.addListener(() => told = true);
+      await until(() => told && !a.chat.isMuted(conversation.id));
+      expect(a.chat.isArchived(conversation), isFalse);
+    });
+
+    test(
+      'a message is forwarded as a new one, without what it answered',
+      () async {
+        final carol = _factory.createWithNewKeyPair();
+        (await relayListsOf(relay, carol)).forEach(relay.publish);
+        final a = await open(identity: alice, dataKeys: [aliceData]);
+        final b = await open(identity: bob, dataKeys: [bobData]);
+        await b.chat.send({alice.publicKey}, 'question');
+        await until(() => contentsOf(a).length == 1);
+        final withBob = a.chat.conversations.single;
+        final question = withBob.messages.single;
+        await a.chat.send(
+          {bob.publicKey},
+          'answer :soapbox:',
+          replyTo: question,
+        );
+        final answer = named(withBob, 'answer :soapbox:');
+        expect(a.chat.canForward(answer), isTrue);
+
+        await a.chat.forward(answer, {carol.publicKey});
+        final withCarol = a.chat.conversationWith({carol.publicKey});
+        final forwarded = withCarol.messages.single;
+        expect(forwarded.id, isNot(answer.id));
+        expect(forwarded.content, 'answer :soapbox:');
+        expect(forwarded.replyTo, isNull);
+        expect(withBob.messages, hasLength(2));
+        await until(() => wrapsFor(relay, carol.publicKey).length == 1);
+      },
+    );
+
+    test('a custom emoji keeps its image once forwarded', () async {
+      final carol = _factory.createWithNewKeyPair();
+      (await relayListsOf(relay, carol)).forEach(relay.publish);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      relay.publish(
+        await wrapFrom(
+          bob,
+          alice.publicKey,
+          kind: kChatMessageKind,
+          tags: [
+            ['p', alice.publicKey],
+            ['emoji', 'soapbox', 'https://example.com/soapbox.png'],
+            ['emoji', 'unused', 'https://example.com/unused.png'],
+          ],
+          content: 'look :soapbox:',
+        ),
+      );
+      await until(() => contentsOf(a).length == 1);
+      final received = a.chat.conversations.single.messages.single;
+
+      await a.chat.forward(received, {carol.publicKey});
+      final forwarded = a.chat.conversationWith({carol.publicKey}).last!;
+      expect(customEmojisOf(forwarded.rumor), {
+        'soapbox': Uri.parse('https://example.com/soapbox.png'),
+      });
+    });
+  });
+
   test('without a reachable data key the device cannot write', () async {
     final a = await open(
       identity: alice,
@@ -1470,5 +1607,9 @@ void main() {
     expect(() => a.chat.send({bob.publicKey}, 'x'), throwsStateError);
     expect(() => a.chat.setBlocked(bob.publicKey, true), throwsStateError);
     expect(() => a.chat.setDisappearAfter('any', 60), throwsStateError);
+    final conversation = a.chat.conversationWith({bob.publicKey});
+    expect(() => a.chat.setPinned(conversation, true), throwsStateError);
+    expect(() => a.chat.mute(conversation.id), throwsStateError);
+    expect(() => a.chat.setArchived(conversation, true), throwsStateError);
   });
 }

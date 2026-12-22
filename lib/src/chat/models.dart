@@ -626,6 +626,17 @@ const kDisappearAfter = 'disappearAfter';
 /// their messages is left, or none ever was.
 const kAccepted = 'accepted';
 
+/// The setting that keeps a conversation at the top of the list.
+const kPinned = 'pinned';
+
+/// The setting that silences the notifications of a conversation: `true` for
+/// good, or the time in seconds when they ring again.
+const kMuted = 'muted';
+
+/// The setting that takes a conversation out of the list: the
+/// [MessageHeader.order] of its last message when the user archived it.
+const kArchived = 'archived';
+
 /// The settings in the content of a [settingsOf] entry, a JSON object.
 Map<String, Object?> settingsIn(String? content) {
   if (content == null || content.isEmpty) return const {};

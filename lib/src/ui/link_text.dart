@@ -4,56 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'custom_emoji.dart';
-
-typedef TextLink = ({int start, int end, Uri uri});
-
-/// Where a domain written alone ends, among those that seldom end the name
-/// of a file too.
-const _bareDomainEndings =
-    'com|org|net|edu|gov|info|io|co|me|ly|dev|xyz|pub|social|blog|news|chat|'
-    'eu|fr|be|ch|ca|de|es|it|nl|uk|us';
-
-final _candidates = RegExp(
-  r'\b(?:https?://|www\.)[^\s<>"]+'
-  // a domain alone, but not the end of an email address
-  r'|(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+'
-  '(?:$_bareDomainEndings)'
-  r'(?![\w@-]|\.\w)(?:[/?#][^\s<>"]*)?',
-  caseSensitive: false,
-);
-final _scheme = RegExp('^https?://', caseSensitive: false);
-const _closing = {')': '(', ']': '[', '}': '{', '»': '«'};
-final _punctuation = RegExp(r"""[.,;:!?'*_~`\u201D\u2019\u2026]$""");
-
-/// The web addresses in [text], without the punctuation of the sentence
-/// around them.
-List<TextLink> linksIn(String text) => [
-  for (final match in _candidates.allMatches(text))
-    ?_linkAt(match.start, match[0]!),
-];
-
-TextLink? _linkAt(int start, String candidate) {
-  var link = candidate;
-  while (link.isNotEmpty) {
-    final last = link[link.length - 1];
-    final opening = _closing[last];
-    final isAround = opening == null
-        ? _punctuation.hasMatch(link)
-        // one that the address opened belongs to it
-        : last.allMatches(link).length > opening.allMatches(link).length;
-    if (!isAround) break;
-    link = link.substring(0, link.length - 1);
-  }
-  final hasScheme = _scheme.hasMatch(link);
-  final uri = Uri.tryParse(hasScheme ? link : 'https://$link');
-  if (uri == null || uri.host.isEmpty) return null;
-  // www. alone, or a word that starts like it
-  if (link.toLowerCase().startsWith('www.') &&
-      uri.host.split('.').where((p) => p.isNotEmpty).length < 3) {
-    return null;
-  }
-  return (start: start, end: start + link.length, uri: uri);
-}
+import 'markdown.dart';
 
 /// Opens [uri] in the browser of the device. False when it could not.
 Future<bool> openLink(Uri uri) async {
@@ -64,7 +15,8 @@ Future<bool> openLink(Uri uri) async {
   }
 }
 
-/// A text one can select, whose web addresses open when tapped.
+/// A text one can select, drawn with its markdown, whose web addresses open
+/// when tapped. See [markdownOf].
 class LinkText extends StatefulWidget {
   final String text;
   final TextStyle style;
@@ -89,8 +41,10 @@ class _LinkTextState extends State<LinkText> {
   // the colon after the shortcode may open the next one
   static final _shortcodes = RegExp(r':([A-Za-z0-9_-]+)(?=:)');
 
-  late List<TextLink> _links;
-  late List<TapGestureRecognizer> _taps;
+  late List<MarkdownPiece> _pieces;
+
+  /// One for each piece that is a link.
+  late List<TapGestureRecognizer?> _taps;
 
   @override
   void initState() {
@@ -113,21 +67,24 @@ class _LinkTextState extends State<LinkText> {
   }
 
   void _find() {
-    _links = linksIn(widget.text);
+    _pieces = markdownOf(widget.text);
     _taps = [
-      for (final link in _links)
-        TapGestureRecognizer()..onTap = () => widget.onOpen(link.uri),
+      for (final piece in _pieces)
+        if (piece.link case final uri?)
+          TapGestureRecognizer()..onTap = () => widget.onOpen(uri)
+        else
+          null,
     ];
   }
 
   void _forget() {
     for (final tap in _taps) {
-      tap.dispose();
+      tap?.dispose();
     }
   }
 
   /// [text], with the custom emojis it names in place of their shortcodes.
-  List<InlineSpan> _withEmojis(String text) {
+  List<InlineSpan> _withEmojis(String text, TextStyle style) {
     final emojis = widget.emojis;
     if (emojis.isEmpty) return [TextSpan(text: text)];
     final spans = <InlineSpan>[];
@@ -145,7 +102,7 @@ class _LinkTextState extends State<LinkText> {
               text.substring(match.start, end),
               image,
               size: (widget.style.fontSize ?? 14) * 1.5,
-              style: widget.style,
+              style: style,
             ),
           ),
         );
@@ -157,29 +114,43 @@ class _LinkTextState extends State<LinkText> {
 
   @override
   Widget build(BuildContext context) {
-    final text = widget.text;
-    if (_links.isEmpty && widget.emojis.isEmpty) {
-      return SelectableText(text, style: widget.style);
+    final style = widget.style;
+    if (_pieces.every((piece) => piece.isPlain) && widget.emojis.isEmpty) {
+      return SelectableText(
+        _pieces.map((piece) => piece.text).join(),
+        style: style,
+      );
     }
-    final spans = <InlineSpan>[];
-    var at = 0;
-    for (final (index, (:start, :end, uri: _)) in _links.indexed) {
-      spans
-        ..addAll(_withEmojis(text.substring(at, start)))
-        ..add(
+    final spans = <InlineSpan>[
+      for (final (index, piece) in _pieces.indexed)
+        if (piece.link != null)
           TextSpan(
-            text: text.substring(start, end),
-            style: TextStyle(
+            text: piece.text,
+            style: _lookOf(piece).copyWith(
               decoration: TextDecoration.underline,
-              decorationColor: widget.style.color,
+              decorationColor: style.color,
             ),
             mouseCursor: SystemMouseCursors.click,
             recognizer: _taps[index],
+          )
+        else if (piece.code)
+          TextSpan(text: piece.text, style: _lookOf(piece))
+        else
+          TextSpan(
+            style: _lookOf(piece),
+            children: _withEmojis(piece.text, style.merge(_lookOf(piece))),
           ),
-        );
-      at = end;
-    }
-    spans.addAll(_withEmojis(text.substring(at)));
-    return SelectableText.rich(TextSpan(children: spans), style: widget.style);
+    ];
+    return SelectableText.rich(TextSpan(children: spans), style: style);
   }
+
+  TextStyle _lookOf(MarkdownPiece piece) => TextStyle(
+    fontWeight: piece.bold ? FontWeight.w700 : null,
+    fontStyle: piece.italic ? FontStyle.italic : null,
+    fontFamily: piece.code ? 'Roboto Mono' : null,
+    fontSize: piece.code ? (widget.style.fontSize ?? 14) * 0.9 : null,
+    backgroundColor: piece.code
+        ? widget.style.color?.withValues(alpha: 0.12)
+        : null,
+  );
 }

@@ -1,6 +1,8 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/ui/custom_emoji.dart';
 import 'package:iolite/src/ui/link_text.dart';
+import 'package:iolite/src/ui/markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 List<String> _found(String text) => [
@@ -74,5 +76,28 @@ void main() {
       (':soapbox:', image),
       (':soapbox:', image),
     ]);
+  });
+
+  testWidgets('markdown loses its marks, and the address of a link opens', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LinkText(
+          '**bold** and [docs](https://a.test/d)',
+          style: const TextStyle(fontSize: 15),
+          onOpen: opened.add,
+        ),
+      ),
+    );
+    final text = tester.widget<SelectableText>(find.byType(SelectableText));
+    expect(text.textSpan!.toPlainText(), 'bold and docs (https://a.test/d)');
+    final spans = text.textSpan!.children!.cast<TextSpan>();
+    expect(spans.first.style?.fontWeight, FontWeight.w700);
+    final link = spans.singleWhere((span) => span.recognizer != null);
+    expect(link.text, 'https://a.test/d');
+    (link.recognizer! as TapGestureRecognizer).onTap!();
+    expect(opened, [Uri.parse('https://a.test/d')]);
   });
 }

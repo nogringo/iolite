@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:collection/collection.dart'
-    show IterableExtension, ListExtensions, groupBy;
+    show IterableExtension, IterableIntegerExtension, ListExtensions, groupBy;
 import 'package:crypto/crypto.dart';
 import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
@@ -355,6 +355,7 @@ class ChatService extends ChangeNotifier {
   Timer? _stateTimer;
   Timer? _deletionTimer;
   Timer? _expiryTimer;
+  Timer? _unmuteTimer;
   Timer? _notifyTimer;
   bool _disposed = false;
 
@@ -467,7 +468,7 @@ class ChatService extends ChangeNotifier {
 
   /// Puts [conversation] with those the user takes part in.
   void accept(Conversation conversation) =>
-      _setSetting(settingsOf(conversation.id), kAccepted, true);
+      _setSetting(settingsOf(conversation.id), {kAccepted: true});
 
   /// Accepts those of [conversations] where the last message of the user just
   /// left: they would look like those of strangers.
@@ -633,6 +634,10 @@ class ChatService extends ChangeNotifier {
   String textOf(ChatMessage message) =>
       message.contentWithout(_quotedBy(message));
 
+  /// Whether [message] took the place of a version its author edited.
+  bool isEdited(ChatMessage message) =>
+      _versionsOf(message.id, message.sender).length > 1;
+
   bool isGroup(Conversation conversation) =>
       conversation.othersThan(me).length > 1;
 
@@ -700,6 +705,56 @@ class ChatService extends ChangeNotifier {
     return seconds is int && seconds > 0 ? seconds : 0;
   }
 
+  /// Whether [conversation] stays at the top of the list.
+  bool isPinned(Conversation conversation) =>
+      _settingsOf(conversation.id)[kPinned] == true;
+
+  /// Whether the notifications of [conversationId] are silent now.
+  bool isMuted(String conversationId) =>
+      switch (_settingsOf(conversationId)[kMuted]) {
+        true => true,
+        final num until => until > _now(),
+        _ => false,
+      };
+
+  /// When the notifications of [conversationId] ring again, in seconds. Null
+  /// when they are not silent, or silent for good.
+  int? mutedUntil(String conversationId) =>
+      switch (_settingsOf(conversationId)[kMuted]) {
+        final num until when until > _now() => until.toInt(),
+        _ => null,
+      };
+
+  /// Whether [conversation] is out of the list: the user archived it, and no
+  /// message came since, or it is muted and stays there whatever comes.
+  bool isArchived(Conversation conversation) {
+    final since = _settingsOf(conversation.id)[kArchived];
+    if (since is! num) return false;
+    if (isMuted(conversation.id)) return true;
+    return (_lastHeaderOf(conversation)?.order ?? 0) <= since;
+  }
+
+  void setPinned(Conversation conversation, bool pinned) =>
+      _setSettings(conversation.id, {kPinned: pinned ? true : null});
+
+  /// Silences the notifications of [conversationId] for [duration], or for
+  /// good when it is null.
+  void mute(String conversationId, {Duration? duration}) => _setSettings(
+    conversationId,
+    {kMuted: duration == null ? true : _now() + duration.inSeconds},
+  );
+
+  void unmute(String conversationId) =>
+      _setSettings(conversationId, {kMuted: null});
+
+  /// Takes [conversation] out of the list, and out of the pinned ones, until
+  /// a message comes. Puts it back when [archived] is false.
+  void setArchived(Conversation conversation, bool archived) =>
+      _setSettings(conversation.id, {
+        kArchived: archived ? _lastHeaderOf(conversation)?.order ?? 0 : null,
+        if (archived) kPinned: null,
+      });
+
   /// Ends once the conversations are out of the store.
   Future<void> get opened => _opening;
 
@@ -708,6 +763,7 @@ class ChatService extends ChangeNotifier {
     if (_closing) return;
     _scheduleExpiry();
     _started = true;
+    _scheduleUnmute();
     scheduled.start();
     unawaited(_fillDataRelays());
     if (_wrapRelays.isNotEmpty) _subscribe();
@@ -1884,6 +1940,31 @@ class ChatService extends ChangeNotifier {
     _expiryTimer = Timer(wait, () => _writing(_dropExpired()));
   }
 
+  static final _settingsPrefix = settingsOf('');
+
+  /// Tells once the notifications of a conversation ring again: it loses its
+  /// crossed bell, and leaves the archive when a message came meanwhile.
+  void _scheduleUnmute() {
+    _unmuteTimer?.cancel();
+    _unmuteTimer = null;
+    if (_disposed || !_started) return;
+    final now = _now();
+    final next = [
+      for (final MapEntry(:key, :value) in _state.entries)
+        if (key.startsWith(_settingsPrefix))
+          if (settingsIn(value.content)[kMuted] case final num until
+              when until > now)
+            until.toInt(),
+    ].minOrNull;
+    if (next == null) return;
+    // a timer of the web overflows past 24 days and fires at once
+    final wait = Duration(seconds: min(next - now + 1, 86400));
+    _unmuteTimer = Timer(wait, () {
+      _changed();
+      _scheduleUnmute();
+    });
+  }
+
   Future<void> _dropExpired() => _drop([
     for (final header in _expiring.values)
       if (_isPast(header.expiresAt)) header.id,
@@ -2158,6 +2239,7 @@ class ChatService extends ChangeNotifier {
     _state[name] = entry;
     _dirtyState.remove(name);
     await store.putState(name, entry);
+    if (name.startsWith(_settingsPrefix)) _scheduleUnmute();
     _changed();
     if (name == kBlockedState) await _readLasts();
   }
@@ -2307,6 +2389,45 @@ class ChatService extends ChangeNotifier {
     );
   }
 
+  /// Whether [message] holds what [forward] sends: a text, or a file iolite
+  /// opens.
+  bool canForward(ChatMessage message) =>
+      message.file != null ||
+      message.rumor.kind == kChatMessageKind &&
+          textOf(message).trim().isNotEmpty;
+
+  /// Sends what [message] says or holds to [others], as a new message of the
+  /// user, which costs the identity as much. Neither the conversation it
+  /// comes from nor the message it answers goes with it. A file is encrypted
+  /// and uploaded again for them, as it is on this device or once downloaded:
+  /// one sent to an inbox server opens for the one it was sent to alone.
+  Future<void> forward(ChatMessage message, Set<String> others) async {
+    if (!canForward(message)) {
+      throw ArgumentError.value(message.id, 'message', 'Nothing to forward');
+    }
+    if (message.file case final file?) {
+      return sendFile(
+        others,
+        await openFile(message),
+        mimeType: file.mimeType,
+        width: file.width,
+        height: file.height,
+      );
+    }
+    final text = textOf(message);
+    await _sendMessage(
+      others,
+      kind: kChatMessageKind,
+      content: text,
+      tags: [
+        for (final MapEntry(key: shortcode, value: image) in customEmojisOf(
+          message.rumor,
+        ).entries)
+          if (text.contains(':$shortcode:')) ['emoji', shortcode, '$image'],
+      ],
+    );
+  }
+
   /// Where the messages to send later are left. Each one gets them all, so
   /// they go out even when another is down.
   List<Scheduler> get schedulers => [
@@ -2350,10 +2471,8 @@ class ChatService extends ChangeNotifier {
   void _pick(List<({Scheduler scheduler, String? name})> picked) {
     final isDefault =
         picked.length == 1 && picked.single.scheduler == defaultScheduler;
-    _setSetting(
-      kSettingsState,
-      kSchedulersSetting,
-      isDefault
+    _setSetting(kSettingsState, {
+      kSchedulersSetting: isDefault
           ? null
           : [
               for (final (:scheduler, :name) in picked)
@@ -2363,7 +2482,7 @@ class ChatService extends ChangeNotifier {
                   'name': name,
                 },
             ],
-    );
+    });
   }
 
   /// Leaves the next messages with the scheduler [pubkey] too, which calls
@@ -3537,21 +3656,27 @@ class ChatService extends ChangeNotifier {
 
   /// What the user sends to the conversation from now on disappears after
   /// [seconds], for the others as for the user, or stays when it is 0.
-  void setDisappearAfter(String conversationId, int seconds) {
+  void setDisappearAfter(String conversationId, int seconds) => _setSettings(
+    conversationId,
+    {kDisappearAfter: seconds > 0 ? seconds : null},
+  );
+
+  /// Sets the [changes] in the settings of [conversationId] at once. Null
+  /// takes a setting away.
+  void _setSettings(String conversationId, Map<String, Object?> changes) {
     if (!canWrite) {
       throw StateError('No data key of the dm scope is reachable here');
     }
-    _setSetting(
-      settingsOf(conversationId),
-      kDisappearAfter,
-      seconds > 0 ? seconds : null,
-    );
+    _setSetting(settingsOf(conversationId), changes);
   }
 
   /// Null takes the setting away.
-  void _setSetting(String state, String name, Object? value) {
+  void _setSetting(String state, Map<String, Object?> changes) {
     final settings = {...settingsIn(_state[state]?.content)};
-    value == null ? settings.remove(name) : settings[name] = value;
+    changes.forEach(
+      (name, value) =>
+          value == null ? settings.remove(name) : settings[name] = value,
+    );
     _setState(state, settings.isEmpty ? '' : jsonEncode(settings));
   }
 
@@ -3612,6 +3737,7 @@ class ChatService extends ChangeNotifier {
     _dirtyState.add(name);
     _stateTimer?.cancel();
     _stateTimer = Timer(delays.state, _flushState);
+    if (name.startsWith(_settingsPrefix)) _scheduleUnmute();
     _changed();
   }
 
@@ -3712,6 +3838,7 @@ class ChatService extends ChangeNotifier {
     _stateTimer?.cancel();
     _deletionTimer?.cancel();
     _expiryTimer?.cancel();
+    _unmuteTimer?.cancel();
     _fileTimer?.cancel();
     _copyTimer?.cancel();
     _lookupTimer?.cancel();

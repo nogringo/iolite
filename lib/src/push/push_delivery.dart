@@ -94,7 +94,11 @@ class PushDelivery {
       await notifications.show(chat, conversation, alerts: true);
     }
     if (isStale) await notifications.refresh(chat);
-    if (isUnopened) await notifications.showUnopened(chat.me);
+    if (isUnopened) {
+      await notifications.showUnopened(chat.me);
+    } else {
+      await notifications.settle();
+    }
   }
 
   /// The gift wraps [payload] brings, null when a relay did not give them.

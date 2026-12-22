@@ -7,6 +7,7 @@ import '../chat/scheduler_client.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'markdown.dart';
 import 'menu_item.dart';
 import 'scheduler_dialog.dart';
 
@@ -39,7 +40,7 @@ String scheduledExcerpt(
   ScheduledMessage entry,
 ) => switch (entry.message.file) {
   final file? => fileLabel(l10n, file),
-  null => chat.textOf(entry.message),
+  null => plainTextOf(chat.textOf(entry.message)),
 };
 
 /// Asks when what the user wrote goes out, and closes once [onSchedule] left

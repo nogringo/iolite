@@ -149,3 +149,48 @@ class ProfileName extends StatelessWidget {
     ),
   );
 }
+
+/// The name of a group, or the names of the others.
+class ConversationTitle extends StatelessWidget {
+  final Profiles profiles;
+  final List<String> others;
+  final String? subject;
+  final TextStyle? style;
+
+  const ConversationTitle({
+    super.key,
+    required this.profiles,
+    required this.others,
+    this.subject,
+    this.style,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (subject case final subject?)
+        Flexible(
+          child: Text(
+            subject,
+            style: style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        )
+      else ...[
+        for (final (index, pubkey) in others.take(3).indexed) ...[
+          if (index > 0) Text(', ', style: style),
+          Flexible(
+            child: ProfileName(
+              profiles: profiles,
+              pubkey: pubkey,
+              style: style,
+            ),
+          ),
+        ],
+        if (others.length > 3) Text(' +${others.length - 3}', style: style),
+      ],
+    ],
+  );
+}

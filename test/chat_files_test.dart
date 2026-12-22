@@ -379,6 +379,36 @@ void main() {
       );
     });
 
+    test('a forwarded file is encrypted and uploaded again, from the device '
+        'of the one it was sent to', () async {
+      blossom = FakeBlossom([serverOne, serverTwo, _inboxOfBob]);
+      await receiveFilesOn(bob, _inboxOfBob);
+      final carol = _factory.createWithNewKeyPair();
+      (await relayListsOf(relay, carol)).forEach(relay.publish);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      final c = await open(
+        identity: carol,
+        dataKeys: [_factory.createWithNewKeyPair()],
+      );
+      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await until(() => b.chat.conversations.isNotEmpty);
+      final received = b.chat.conversations.single.last!;
+      expect(received.file!.url, startsWith(_inboxOfBob));
+
+      await b.chat.forward(received, {carol.publicKey});
+      final forwarded = b.chat.conversationWith({carol.publicKey}).last!;
+      expect(forwarded.file!.sha256, isNot(received.file!.sha256));
+      expect(forwarded.file!.key, isNot(received.file!.key));
+      expect(forwarded.file!.url, isNot(startsWith(_inboxOfBob)));
+      expect(b.chat.openedFile(forwarded), photo);
+
+      await until(() => c.chat.conversations.isNotEmpty);
+      final theirs = c.chat.conversations.single.last!;
+      expect(theirs.sender, bob.publicKey);
+      expect(await c.chat.openFile(theirs), photo);
+    });
+
     test('a file for a group goes by link', () async {
       blossom = FakeBlossom([serverOne, serverTwo, _inboxOfBob]);
       await receiveFilesOn(bob, _inboxOfBob);

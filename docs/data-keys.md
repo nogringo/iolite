@@ -165,9 +165,9 @@ State is a kind 30078 signed by the data key, under one of these names:
 
 | Name | Content |
 |---------|---------|
-| `iolite:read:<conversation>` | `created_at` of the last message read |
+| `iolite:read:<conversation>` | the time of the last message read, in milliseconds. One in seconds, written by an older version, covers its whole second |
 | `iolite:draft:<conversation>` | the unsent text |
-| `iolite:conversation:<conversation>` | JSON object of the settings of the conversation: `disappearAfter`, a number of seconds, and `accepted`, `true` for one the user takes part in (see [Requests](#requests)). The entries a client does not know are kept |
+| `iolite:conversation:<conversation>` | JSON object of the settings of the conversation: `disappearAfter`, a number of seconds; `accepted`, `true` for one the user takes part in (see [Requests](#requests)); `pinned`, `true` for one at the top of the list; `muted`, `true` when its notifications are silent for good, or the time in seconds when they ring again; `archived`, the time of its last message when the user archived it, in milliseconds. An archived conversation is out of the list until a later message comes, unless it is muted: then it stays there whatever comes. The entries a client does not know are kept |
 | `iolite:settings` | JSON object of the app settings: `schedulers`, an array with the `pubkey`, the `relay` and the `name` of each one the user picked (see [Scheduled messages](#scheduled-messages)), absent for the one iolite proposes alone. The entries a client does not know are kept |
 | `iolite:blocked` | JSON array of the blocked pubkeys |
 
@@ -185,7 +185,7 @@ The relays are tidied by the data keys. iolite keeps, for each message the user 
 
 Deleting costs the identity what sending cost: one encryption and one signature per recipient. Nothing is asked of it on the way in beyond opening the wrap.
 
-NIP-17 has no event for an edit: the message is deleted and another one takes its place. The user edits a text they sent (kind 14) that way. The new rumor has the tags and the `created_at` of the old one, so it holds the same place in the conversation and keeps the name it gave a group, and another id since its content differs. Its wraps and copies have the expiration the old ones had: an edit does not give a message more time. The events of the new message and of the deletion are all made before any is published, so a signer that refuses midway leaves the message as it was. Nothing marks a message as edited, on either side, and a client that does not follow the deletion shows both texts. An edit costs the identity two encryptions and two signatures per recipient.
+NIP-17 has no event for an edit: the message is deleted and another one takes its place. The user edits a text they sent (kind 14) that way. The new rumor has the tags and the `created_at` of the old one, so it holds the same place in the conversation and keeps the name it gave a group, and another id since its content differs. Its wraps and copies have the expiration the old ones had: an edit does not give a message more time. The events of the new message and of the deletion are all made before any is published, so a signer that refuses midway leaves the message as it was. iolite marks the new version as edited, on both sides, once the deletion that names it in its `edit` tag came. A client that ignores that tag shows the new text without a mark, and one that does not follow the deletion shows both texts. An edit costs the identity two encryptions and two signatures per recipient.
 
 ### Removing for oneself
 

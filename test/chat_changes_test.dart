@@ -327,15 +327,18 @@ void main() {
     await until(() => dataOf(relay, aliceData.publicKey).length == 1);
     final copy = dataOf(relay, aliceData.publicKey).single.id;
 
+    expect(a.chat.isEdited(before), isFalse);
     await a.chat.editMessage(before, 'hello');
     final after = conversation.messages.single;
     expect(after.content, 'hello');
     expect(after.createdAt, before.createdAt);
     expect(after.id, isNot(before.id));
+    expect(a.chat.isEdited(after), isTrue);
     expect(await a.chat.store.messages(), hasLength(1));
 
     await until(() => contentsOf(b).join() == 'hello');
     expect(b.chat.unreadOf(theirs), 0);
+    await until(() => b.chat.isEdited(theirs.messages.single));
     // one more message and its deletion, to the other and to the data key
     await until(() => wrapsFor(relay, bob.publicKey).length == 3);
     await until(() {
@@ -350,6 +353,30 @@ void main() {
     await until(() => contentsOf(other).isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(contentsOf(other), ['hello']);
+    expect(
+      other.chat.isEdited(other.chat.conversations.single.messages.single),
+      isTrue,
+    );
+
+    // and after a new launch, from what the device kept
+    final store = newStore();
+    final kept = await open(
+      identity: alice,
+      dataKeys: [aliceData],
+      store: store,
+    );
+    await until(() => contentsOf(kept).isNotEmpty);
+    await devices.removeLast().close();
+    final again = await open(
+      identity: alice,
+      dataKeys: [aliceData],
+      store: store,
+    );
+    await again.chat.opened;
+    expect(
+      again.chat.isEdited(again.chat.conversations.single.messages.single),
+      isTrue,
+    );
   });
 
   test('an edited message keeps its name of the group and its timer', () async {

@@ -249,4 +249,14 @@ class BrowserShelf implements NotificationShelf {
           in (await registration.getNotifications().toDart).toDart)
         if (notification.tag != _pushed) notification.tag,
   };
+
+  /// What the worker showed while no page had the focus. A muted
+  /// conversation, a reaction or a message seen already post nothing that
+  /// would take its place.
+  @override
+  Future<void> settle() async {
+    for (final registration in await _pushRegistrations()) {
+      await _close(registration, _pushed);
+    }
+  }
 }

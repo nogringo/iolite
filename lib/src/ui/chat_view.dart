@@ -20,9 +20,11 @@ import 'custom_emoji.dart';
 import 'emoji_choice.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
+import 'forward_dialog.dart';
 import 'l10n.dart';
 import 'link_preview_card.dart';
 import 'link_text.dart';
+import 'markdown.dart';
 import 'media_types.dart';
 import 'menu_item.dart';
 import 'moderation.dart';
@@ -96,7 +98,9 @@ String _excerptOf(
   ChatMessage message,
 ) => switch (message.file) {
   final file? => fileLabel(l10n, file),
-  null => chat.textOf(message).replaceAll(RegExp(r'\s+'), ' ').trim(),
+  null => plainTextOf(
+    chat.textOf(message),
+  ).replaceAll(RegExp(r'\s+'), ' ').trim(),
 };
 
 const _timers = [300, 3600, 86400, 604800, 2419200];
@@ -134,6 +138,93 @@ Future<void> _pickDisappearAfter(
   if (picked != null) chat.setDisappearAfter(conversationId, picked);
 }
 
+const _muteFor = [
+  Duration(hours: 1),
+  Duration(hours: 8),
+  Duration(days: 1),
+  Duration(days: 7),
+];
+
+/// The entry of a menu that silences the notifications of [conversationId],
+/// for as long as the user picks, or that lets them ring again.
+MenuItem<VoidCallback> muteAction(
+  BuildContext context, {
+  required ChatService chat,
+  required String conversationId,
+}) {
+  final l10n = context.l10n;
+  if (chat.isMuted(conversationId)) {
+    return MenuItem(
+      enabled: chat.canWrite,
+      value: () => chat.unmute(conversationId),
+      child: Text(l10n.unmute),
+    );
+  }
+  Future<void> pick() async {
+    final picked = await showDialog<({Duration? duration})>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(l10n.mute),
+        children: [
+          for (final duration in [..._muteFor, null])
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              title: Text(
+                duration == null
+                    ? l10n.muteForGood
+                    : formatTimer(l10n, duration.inSeconds),
+              ),
+              onTap: () => Navigator.of(context).pop((duration: duration)),
+            ),
+        ],
+      ),
+    );
+    if (picked != null) chat.mute(conversationId, duration: picked.duration);
+  }
+
+  return MenuItem(enabled: chat.canWrite, value: pick, child: Text(l10n.mute));
+}
+
+/// A crossed bell, which says until when the notifications of a
+/// conversation are silent.
+class MutedMark extends StatelessWidget {
+  final ChatService chat;
+  final String conversationId;
+  final double size;
+
+  const MutedMark({
+    super.key,
+    required this.chat,
+    required this.conversationId,
+    this.size = 16,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final label = switch (chat.mutedUntil(conversationId)) {
+      null => l10n.muted,
+      final until => l10n.mutedUntil(_untilText(context, until)),
+    };
+    return Tooltip(
+      message: label,
+      child: Icon(
+        Icons.notifications_off_outlined,
+        size: size,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+
+  static String _untilText(BuildContext context, int seconds) {
+    final hour = _hourOf(context, seconds);
+    final at = _dateOf(seconds);
+    if (DateUtils.isSameDay(at, DateTime.now())) return hour;
+    final locale = Localizations.localeOf(context).toString();
+    return '${DateFormat.MMMEd(locale).format(at)} $hour';
+  }
+}
+
 /// Name and members of the group [conversation], as the entries of a menu
 /// whose value is called once picked.
 List<PopupMenuEntry<VoidCallback>> groupActions(
@@ -162,51 +253,6 @@ List<PopupMenuEntry<VoidCallback>> groupActions(
     child: Text(context.l10n.members),
   ),
 ];
-
-/// The name of a group, or the names of the others.
-class ConversationTitle extends StatelessWidget {
-  final Profiles profiles;
-  final List<String> others;
-  final String? subject;
-  final TextStyle? style;
-
-  const ConversationTitle({
-    super.key,
-    required this.profiles,
-    required this.others,
-    this.subject,
-    this.style,
-  });
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (subject case final subject?)
-        Flexible(
-          child: Text(
-            subject,
-            style: style,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        )
-      else ...[
-        for (final (index, pubkey) in others.take(3).indexed) ...[
-          if (index > 0) Text(', ', style: style),
-          Flexible(
-            child: ProfileName(
-              profiles: profiles,
-              pubkey: pubkey,
-              style: style,
-            ),
-          ),
-        ],
-        if (others.length > 3) Text(' +${others.length - 3}', style: style),
-      ],
-    ],
-  );
-}
 
 /// Names a group for every member.
 class GroupNameDialog extends StatefulWidget {
@@ -418,6 +464,9 @@ class ChatView extends StatefulWidget {
   /// Null to show no preview of the pages messages name.
   final LinkPreviews? linkPreviews;
 
+  /// Opens another conversation: the one a message was forwarded to.
+  final void Function(Conversation conversation)? onOpen;
+
   const ChatView({
     super.key,
     required this.chat,
@@ -428,6 +477,7 @@ class ChatView extends StatefulWidget {
     this.onRemoved,
     this.newRecorder = VoiceRecorder.new,
     this.linkPreviews,
+    this.onOpen,
   });
 
   @override
@@ -877,6 +927,16 @@ class _ChatViewState extends State<ChatView> {
     if (recording != null && send) await _send();
   }
 
+  Future<void> _forward(ChatMessage message) async {
+    final to = await showForwardDialog(
+      context,
+      chat: _chat,
+      profiles: widget.profiles,
+      message: message,
+    );
+    if (to != null && mounted) widget.onOpen?.call(to);
+  }
+
   Future<void> _react(ChatMessage message, String emoji) async {
     final l10n = context.l10n;
     setState(() => _error = null);
@@ -968,8 +1028,12 @@ class _ChatViewState extends State<ChatView> {
               previews: mine || accepted ? widget.linkPreviews : null,
               reactions: _chat.reactionsOf(message),
               answered: _chat.repliedTo(message),
+              edited: _chat.isEdited(message),
               onReact: canSend ? (emoji) => _react(message, emoji) : null,
               onReply: _chat.canWrite ? () => _replyingTo(message) : null,
+              onForward: _chat.canWrite && _chat.canForward(message)
+                  ? () => _forward(message)
+                  : null,
               onShowAnswered: _goTo,
               onOpenLink: _openLink,
               isGroup: isGroup,
@@ -1030,6 +1094,15 @@ class _ChatViewState extends State<ChatView> {
                   ),
                 ),
               ),
+              if (_chat.isMuted(_conversation.id))
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: MutedMark(
+                    chat: _chat,
+                    conversationId: _conversation.id,
+                    size: 20,
+                  ),
+                ),
               if (timer > 0)
                 IconButton(
                   tooltip: l10n.disappearingMessagesOn(
@@ -1047,6 +1120,12 @@ class _ChatViewState extends State<ChatView> {
                     value: pickTimer,
                     child: Text(l10n.disappearingMessages),
                   ),
+                  if (!_chat.isRequest(_conversation))
+                    muteAction(
+                      context,
+                      chat: _chat,
+                      conversationId: _conversation.id,
+                    ),
                   if (isGroup)
                     ...groupActions(
                       context,
@@ -1958,6 +2037,9 @@ class _Bubble extends StatelessWidget {
   /// does not hold it.
   final ChatMessage? answered;
 
+  /// Whether its sender changed its text.
+  final bool edited;
+
   /// Gives a reaction or takes it back. Null where the user cannot send one.
   final void Function(String emoji)? onReact;
 
@@ -1965,9 +2047,10 @@ class _Bubble extends StatelessWidget {
   final void Function(ChatMessage answered) onShowAnswered;
   final void Function(Uri uri) onOpenLink;
 
-  /// Makes this message the one the next answers, gives it another text, or
-  /// deletes it. Null where the user cannot.
-  final VoidCallback? onReply, onEdit, onDelete;
+  /// Makes this message the one the next answers, sends it to another
+  /// conversation, gives it another text, or deletes it. Null where the user
+  /// cannot.
+  final VoidCallback? onReply, onForward, onEdit, onDelete;
 
   /// Whether one may ask who reacted.
   final bool isGroup;
@@ -1985,10 +2068,12 @@ class _Bubble extends StatelessWidget {
     required this.previews,
     required this.reactions,
     required this.answered,
+    required this.edited,
     required this.onReact,
     required this.onShowAnswered,
     required this.onOpenLink,
     required this.onReply,
+    required this.onForward,
     required this.onEdit,
     required this.onDelete,
     required this.isGroup,
@@ -2008,7 +2093,7 @@ class _Bubble extends StatelessWidget {
 
   /// The pages the text names, once each.
   Set<Uri> get _pages => message.file == null
-      ? {for (final link in linksIn(chat.textOf(message))) link.uri}
+      ? {for (final piece in markdownOf(chat.textOf(message))) ?piece.link}
       : const {};
 
   bool get _hasActions =>
@@ -2032,6 +2117,8 @@ class _Bubble extends StatelessWidget {
       ),
     if (onReply != null)
       MenuItem(value: onReply, child: Text(context.l10n.reply)),
+    if (onForward != null)
+      MenuItem(value: onForward, child: Text(context.l10n.forward)),
     if (answered case final answered?)
       MenuItem(
         value: () => onShowAnswered(answered),
@@ -2196,6 +2283,7 @@ class _Bubble extends StatelessWidget {
             else if (message.replyTo != null)
               l10n.answeredMessageUnavailable,
             if (file == null) chat.textOf(message),
+            if (edited) l10n.edited,
             _hourOf(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
           ].join(', '),
@@ -2316,28 +2404,28 @@ class _Bubble extends StatelessWidget {
     children: [content, hour],
   );
 
-  Widget _hour(BuildContext context, Color foreground) => ExcludeSemantics(
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (message.expiresAt != null) ...[
-          Icon(
-            Icons.timer_outlined,
-            size: 12,
-            color: foreground.withValues(alpha: 0.8),
-          ),
-          const SizedBox(width: 3),
+  Widget _hour(BuildContext context, Color foreground) {
+    final style = TextStyle(
+      color: foreground.withValues(alpha: 0.8),
+      fontSize: 11,
+    );
+    return ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (edited) ...[
+            Text(context.l10n.edited, style: style),
+            const SizedBox(width: 4),
+          ],
+          if (message.expiresAt != null) ...[
+            Icon(Icons.timer_outlined, size: 12, color: style.color),
+            const SizedBox(width: 3),
+          ],
+          Text(_hourOf(context, message.createdAt), style: style),
         ],
-        Text(
-          _hourOf(context, message.createdAt),
-          style: TextStyle(
-            color: foreground.withValues(alpha: 0.8),
-            fontSize: 11,
-          ),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 typedef _Menu = ({

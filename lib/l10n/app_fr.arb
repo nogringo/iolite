@@ -457,5 +457,22 @@
   "schedulerNotAnAddress": "Ce n'est ni un npub ni un nprofile.",
   "schedulerNowhere": "Aucun relais ne dit où ce planificateur reçoit ses demandes.",
   "schedulerSilent": "Il n'a pas répondu à l'essai : il est arrêté, ou iolite ne peut pas l'utiliser.",
-  "scheduleTooLate": "Trop tard pour l'annuler : il est déjà parti."
+  "scheduleTooLate": "Trop tard pour l'annuler : il est déjà parti.",
+  "edited": "modifié",
+  "forward": "Transférer",
+  "forwardTo": "Transférer à",
+  "nowhereToForward": "Aucune autre conversation où l'envoyer.",
+  "pin": "Épingler",
+  "unpin": "Désépingler",
+  "pinned": "Épinglée",
+  "mute": "Couper les notifications",
+  "unmute": "Rétablir les notifications",
+  "muteForGood": "Jusqu'à ce que je les rétablisse",
+  "muted": "Notifications coupées",
+  "mutedUntil": "Notifications coupées jusqu'à {time}",
+  "archive": "Archiver",
+  "unarchive": "Désarchiver",
+  "archivedConversations": "Conversations archivées",
+  "archiveNote": "Un nouveau message ramène une conversation dans la liste, sauf si ses notifications sont coupées.",
+  "conversationCount": "{count, plural, one{{count} conversation} other{{count} conversations}}"
 }

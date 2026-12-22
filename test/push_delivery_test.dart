@@ -316,6 +316,22 @@ void main() {
     expect(tray.shown, isEmpty);
   });
 
+  test('a muted conversation shows nothing, until it is not muted', () async {
+    await withChat(me.publicKey, (chat) async {
+      chat.mute(chat.conversationWith({alice.publicKey}).id);
+    });
+    await push(await wrap(alice, rumor(alice, 'Hello', ago: 2)));
+    await push(await wrap(bob, rumor(bob, 'Other', ago: 1)));
+    expect(tray.titles, ['Bob']);
+    expect(tray.rang, hasLength(1));
+
+    await withChat(me.publicKey, (chat) async {
+      chat.unmute(chat.conversationWith({alice.publicKey}).id);
+    });
+    await push(await wrap(alice, rumor(alice, 'Again')));
+    expect(tray.titles, unorderedEquals(['Alice', 'Bob']));
+  });
+
   test('a message taken back leaves the notification', () async {
     final first = rumor(alice, 'One', ago: 2);
     final second = rumor(alice, 'Two', ago: 1);

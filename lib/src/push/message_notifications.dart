@@ -9,6 +9,7 @@ import '../chat/models.dart';
 import '../profiles.dart';
 import '../storage/local_store.dart';
 import '../ui/file_widgets.dart' show fileLabel;
+import '../ui/markdown.dart' show plainTextOf;
 import 'notification_shelf.dart';
 
 /// What a notification opens: the messages of an identity, at a conversation
@@ -102,7 +103,7 @@ class MessageNotifications {
     if (chat.isRequest(conversation)) return _showRequests(chat, alerts);
     final unread = _unreadIn(chat, conversation);
     final tag = _tagOf(chat.me, conversation.id);
-    if (unread.isEmpty) return _cancel(tag);
+    if (unread.isEmpty || chat.isMuted(conversation.id)) return _cancel(tag);
     final l10n = this.l10n();
     final store = chat.store.store;
     final shown = unread.skip(max(0, unread.length - _maxShown)).toList();
@@ -120,7 +121,7 @@ class MessageNotifications {
         message.subject!.isEmpty
             ? l10n.groupNameRemoved
             : l10n.groupNamed(message.subject!),
-      null => chat.textOf(message),
+      null => plainTextOf(chat.textOf(message)),
     };
     await _post(
       tag,
@@ -188,12 +189,16 @@ class MessageNotifications {
           : switch (_aboutIn(tag, chat)) {
               final conversation? =>
                 chat.isRequest(conversation) ||
+                    chat.isMuted(conversation.id) ||
                     _unreadIn(chat, conversation).isEmpty,
               null => tag != _tagOf(chat.me, _unopened),
             };
       if (isRead) await _cancel(tag);
     }
   }
+
+  /// iolite opened all that a push brought.
+  Future<void> settle() => shelf.settle();
 
   /// The user has the messages of [pubkey] before their eyes.
   Future<void> clearUnopened(String pubkey) =>

@@ -1102,5 +1102,57 @@
   "schedulerNotAnAddress": "This is neither an npub nor an nprofile.",
   "schedulerNowhere": "No relay says where this scheduler takes its requests.",
   "schedulerSilent": "It did not answer the try: it is off, or it is not a scheduler iolite can use.",
-  "scheduleTooLate": "Too late to cancel: it was already sent."
+  "scheduleTooLate": "Too late to cancel: it was already sent.",
+  "edited": "edited",
+  "@edited": {
+    "description": "Beside the hour of a message whose sender changed its text"
+  },
+  "forward": "Forward",
+  "@forward": {
+    "description": "Entry of the menu of a message, which sends what it says or holds to another conversation"
+  },
+  "forwardTo": "Forward to",
+  "@forwardTo": {
+    "description": "Title of the dialog that picks the conversation a message is forwarded to"
+  },
+  "nowhereToForward": "No other conversation to send it to.",
+  "pin": "Pin",
+  "@pin": {
+    "description": "Entry of the menu of a conversation, which keeps it at the top of the list"
+  },
+  "unpin": "Unpin",
+  "pinned": "Pinned",
+  "@pinned": {
+    "description": "Read by a screen reader for the pin beside a conversation of the list"
+  },
+  "mute": "Mute notifications",
+  "@mute": {
+    "description": "Entry of the menu of a conversation, and title of the dialog it opens, which picks for how long its notifications stay silent"
+  },
+  "unmute": "Unmute notifications",
+  "muteForGood": "Until I turn them back on",
+  "muted": "Notifications muted",
+  "@muted": {
+    "description": "Read by a screen reader, and shown when pointed at, for the crossed bell beside a conversation muted for good"
+  },
+  "mutedUntil": "Notifications muted until {time}",
+  "@mutedUntil": {
+    "description": "The same for a conversation muted for a time",
+    "placeholders": {
+      "time": {"type": "String"}
+    }
+  },
+  "archive": "Archive",
+  "@archive": {
+    "description": "Entry of the menu of a conversation, which takes it out of the list"
+  },
+  "unarchive": "Unarchive",
+  "archivedConversations": "Archived conversations",
+  "archiveNote": "A new message brings a conversation back to the list, unless its notifications are muted.",
+  "conversationCount": "{count, plural, =1{1 conversation} other{{count} conversations}}",
+  "@conversationCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  }
 }

@@ -27,7 +27,7 @@ The web version runs at https://iolite.uid.ovh/. Each push to `main` [builds and
 - One signature when the servers where it receives files (kind 11708) change.
 - One signature a day for each of those servers, the first time the user opens a file sent there. Nothing to open a file sent by link.
 
-The copy of each message and reaction, sent or received, the scheduled messages, the read markers, the drafts, the accepted requests and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a key made for it, or by a data key to the servers the identity lists, so it costs the identity no more than a text. The device keeps the files it opened or sent.
+The copy of each message and reaction, sent or received, the scheduled messages, the read markers, the drafts, what the user set for each conversation (its timer, and whether it is accepted, pinned, muted or archived) and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a key made for it, or by a data key to the servers the identity lists, so it costs the identity no more than a text. The device keeps the files it opened or sent.
 
 ## Run
 
@@ -68,6 +68,7 @@ The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_
 - [lib/src/server_list_editor.dart](lib/src/server_list_editor.dart): how the identity changes its file servers, those where it receives files (kind 11708) and those where it puts its own (kind 10063).
 - [lib/src/vanish.dart](lib/src/vanish.dart): how the relays are asked to forget a key, when the account is deleted or a data key is replaced.
 - [lib/src/push/](lib/src/push/): the notifications. [push_subscriptions.dart](lib/src/push/push_subscriptions.dart) has the message relays wake the device, through a distributor on Android ([push_device.dart](lib/src/push/push_device.dart)) or the browser ([browser_push_web.dart](lib/src/push/browser_push_web.dart)). [push_delivery.dart](lib/src/push/push_delivery.dart) turns a push into a message, and [message_notifications.dart](lib/src/push/message_notifications.dart) shows it, by way of the system of each platform ([notification_shelf.dart](lib/src/push/notification_shelf.dart)). What strangers write is neither named nor quoted there.
+- [lib/src/ui/markdown.dart](lib/src/ui/markdown.dart): how the text of a message reads, with its web addresses, bold, italics, code and lists. Other NIP-17 apps show the marks as they were typed, so iolite draws no more than that, and shows the address of a link whose text says something else.
 - [lib/src/links.dart](lib/src/links.dart): the `nostr:` links the system gives iolite on Android, iOS and macOS. Those of a person open the conversation with them.
 - [lib/src/ui/](lib/src/ui/): the screens.
 - [lib/l10n/](lib/l10n/): the texts of the screens, in English ([app_en.arb](lib/l10n/app_en.arb), the template) and French. `flutter pub get` generates the Dart classes from them.

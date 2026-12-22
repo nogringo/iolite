@@ -24,6 +24,7 @@ import 'file_widgets.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
+import 'markdown.dart';
 import 'menu_item.dart';
 import 'moderation.dart';
 import 'new_chat_dialog.dart';
@@ -68,6 +69,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Whether the list shows what strangers wrote, instead of the rest.
   bool _inRequests = false;
+
+  /// Whether it shows the conversations the user archived.
+  bool _inArchive = false;
   final _search = TextEditingController();
   String _query = '';
 
@@ -160,11 +164,18 @@ class _HomeScreenState extends State<HomeScreen> {
               target: target,
               onRemoved: () => Navigator.of(context).pop(),
               linkPreviews: _linkPreviews,
+              onOpen: _openAbove,
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// Opens [conversation] in place of any other.
+  void _openAbove(Conversation conversation) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
   }
 
   /// Opens the conversation with whom the link names.
@@ -261,6 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             target: _target,
                             onRemoved: () => setState(() => _openId = null),
                             linkPreviews: _linkPreviews,
+                            onOpen: _openAbove,
                           )
                         : _chat.conversations.isEmpty
                         ? _Welcome(
@@ -282,16 +294,47 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _list(bool wide) {
     final conversations = _chat.conversations;
     final requests = conversations.where(_chat.isRequest).toList();
-    final others = conversations
-        .whereNot((conversation) => _chat.isRequest(conversation))
-        .toList();
+    final archived = <Conversation>[];
+    final pinned = <Conversation>[];
+    final unpinned = <Conversation>[];
+    for (final conversation in conversations) {
+      if (_chat.isRequest(conversation)) continue;
+      (_chat.isArchived(conversation)
+              ? archived
+              : _chat.isPinned(conversation)
+              ? pinned
+              : unpinned)
+          .add(conversation);
+    }
+    final others = [...pinned, ...unpinned];
     final l10n = context.l10n;
     final query = SearchQuery(_query);
     if (requests.isEmpty) _inRequests = false;
+    if (archived.isEmpty) _inArchive = false;
     // where nothing else is, they need no place of their own
     if (_inRequests && others.isNotEmpty) {
       return _requestList(requests, wide);
     }
+    if (_inArchive) return _archiveList(archived, wide);
+    final rows = <Widget Function()>[
+      if (requests.isNotEmpty)
+        others.isEmpty
+            ? () => _SectionTitle(
+                l10n.messageRequests,
+                action: _deleteRequests(requests),
+              )
+            : () => _RequestsTile(
+                count: requests.length,
+                onTap: () => setState(() => _inRequests = true),
+              ),
+      for (final conversation in others.isEmpty ? requests : others)
+        () => _tile(conversation, wide),
+      if (archived.isNotEmpty)
+        () => _ArchiveTile(
+          count: archived.length,
+          onTap: () => setState(() => _inArchive = true),
+        ),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.messages),
@@ -397,24 +440,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           onNew: () => _newChat(wide: false),
                         )
                 : ListView.builder(
-                    itemCount:
-                        conversations.length -
-                        (others.isEmpty ? 0 : requests.length) +
-                        (requests.isEmpty ? 0 : 1),
-                    itemBuilder: (context, index) {
-                      final shown = others.isEmpty ? requests : others;
-                      if (requests.isEmpty) return _tile(shown[index], wide);
-                      if (index > 0) return _tile(shown[index - 1], wide);
-                      return others.isEmpty
-                          ? _SectionTitle(
-                              l10n.messageRequests,
-                              action: _deleteRequests(requests),
-                            )
-                          : _RequestsTile(
-                              count: requests.length,
-                              onTap: () => setState(() => _inRequests = true),
-                            );
-                    },
+                    itemCount: rows.length,
+                    itemBuilder: (context, index) => rows[index](),
                   ),
           ),
         ],
@@ -456,6 +483,35 @@ class _HomeScreenState extends State<HomeScreen> {
       body: ListView.builder(
         itemCount: requests.length,
         itemBuilder: (context, index) => _tile(requests[index], wide),
+      ),
+    ),
+  );
+
+  Widget _archiveList(List<Conversation> archived, bool wide) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) setState(() => _inArchive = false);
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => setState(() => _inArchive = false),
+        ),
+        title: Text(context.l10n.archivedConversations),
+      ),
+      body: ListView.builder(
+        itemCount: archived.length + 1,
+        itemBuilder: (context, index) => index == 0
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  context.l10n.archiveNote,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            : _tile(archived[index - 1], wide),
       ),
     ),
   );
@@ -547,6 +603,33 @@ class _RequestsTile extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.w500),
       ),
       subtitle: Text(context.l10n.requestCount(count)),
+      trailing: const Icon(Icons.chevron_right),
+    );
+  }
+}
+
+/// Where the archived conversations wait, under the others.
+class _ArchiveTile extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+
+  const _ArchiveTile({required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: scheme.surfaceContainerHigh,
+        foregroundColor: scheme.onSurfaceVariant,
+        child: const Icon(Icons.archive_outlined),
+      ),
+      title: Text(
+        context.l10n.archivedConversations,
+        style: const TextStyle(fontWeight: FontWeight.w500),
+      ),
+      subtitle: Text(context.l10n.conversationCount(count)),
       trailing: const Icon(Icons.chevron_right),
     );
   }
@@ -755,10 +838,13 @@ class _ConversationTile extends StatelessWidget {
     }
   }
 
-  /// Report, block and delete without opening the conversation, which would
-  /// mark it read.
+  /// Pin, mute, archive, report, block and delete without opening the
+  /// conversation, which would mark it read.
   Future<void> _menu(BuildContext context, Offset at) async {
     final others = conversation.othersThan(chat.me);
+    final l10n = context.l10n;
+    final archived = chat.isArchived(conversation);
+    final pinned = chat.isPinned(conversation);
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<VoidCallback>(
@@ -768,6 +854,20 @@ class _ConversationTile extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       items: [
+        if (!chat.isRequest(conversation)) ...[
+          if (!archived)
+            MenuItem(
+              enabled: chat.canWrite,
+              value: () => chat.setPinned(conversation, !pinned),
+              child: Text(pinned ? l10n.unpin : l10n.pin),
+            ),
+          muteAction(context, chat: chat, conversationId: conversation.id),
+          MenuItem(
+            enabled: chat.canWrite,
+            value: () => chat.setArchived(conversation, !archived),
+            child: Text(archived ? l10n.unarchive : l10n.archive),
+          ),
+        ],
         if (others.length > 1)
           ...groupActions(
             context,
@@ -832,6 +932,7 @@ class _ConversationTile extends StatelessWidget {
     final unread = chat.unreadOf(conversation);
     final draft = chat.draft(conversation.id);
     final subject = chat.subjectOf(conversation);
+    final muted = chat.isMuted(conversation.id);
     final String preview;
     if (last == null) {
       preview = waiting != null
@@ -845,7 +946,9 @@ class _ConversationTile extends StatelessWidget {
           : l10n.groupNamed(last.subject!);
     } else {
       final file = last.file;
-      final content = file == null ? chat.textOf(last) : fileLabel(l10n, file);
+      final content = file == null
+          ? plainTextOf(chat.textOf(last))
+          : fileLabel(l10n, file);
       preview = last.sender == chat.me
           ? l10n.ownMessagePreview(content)
           : content;
@@ -879,6 +982,14 @@ class _ConversationTile extends StatelessWidget {
                 ),
                 if (others.length == 1 && subject == null)
                   _Homonym(chat: chat, profiles: profiles, pubkey: others[0]),
+                if (muted)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: MutedMark(
+                      chat: chat,
+                      conversationId: conversation.id,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -908,7 +1019,18 @@ class _ConversationTile extends StatelessWidget {
             const SizedBox(width: 8),
             Badge(
               label: Text('$unread', semanticsLabel: l10n.unreadCount(unread)),
-              backgroundColor: theme.colorScheme.primary,
+              backgroundColor: muted
+                  ? theme.colorScheme.outline
+                  : theme.colorScheme.primary,
+            ),
+          ] else if (chat.isPinned(conversation) &&
+              !chat.isArchived(conversation)) ...[
+            const SizedBox(width: 8),
+            Icon(
+              Icons.push_pin_outlined,
+              size: 16,
+              semanticLabel: l10n.pinned,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ],
         ],

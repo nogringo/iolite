@@ -78,6 +78,10 @@ abstract interface class NotificationShelf {
 
   /// The tags of those still shown, as far as this device tells.
   Future<Set<String>> shown();
+
+  /// Takes away what the system showed for a push before iolite looked at
+  /// it, once iolite opened all it brought.
+  Future<void> settle();
 }
 
 /// Android tells notifications apart by their tags, under one id.
@@ -155,6 +159,9 @@ class AndroidShelf implements NotificationShelf {
     for (final notification in await _plugin.getActiveNotifications())
       ?notification.tag,
   };
+
+  @override
+  Future<void> settle() async {}
 }
 
 /// macOS, Linux and Windows, which tell notifications apart by their ids
@@ -251,4 +258,7 @@ class DesktopShelf implements NotificationShelf {
 
   @override
   Future<Set<String>> shown() async => {..._ids.keys};
+
+  @override
+  Future<void> settle() async {}
 }

@@ -88,6 +88,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('kept'), findsNothing);
     expect(find.text('changed'), findsOneWidget);
+    expect(find.text('edited'), findsOneWidget);
     expect(conversation.messages, hasLength(2));
 
     await openMenuOf(long);

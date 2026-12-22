@@ -125,6 +125,7 @@ class _Scene {
     VoidCallback? onRemoved,
     VoiceRecorder Function()? newRecorder,
     LinkPreviews? linkPreviews,
+    void Function(Conversation conversation)? onOpen,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -138,6 +139,7 @@ class _Scene {
             onRemoved: onRemoved,
             newRecorder: newRecorder ?? VoiceRecorder.new,
             linkPreviews: linkPreviews,
+            onOpen: onOpen,
           ),
         ),
       ),
@@ -502,6 +504,41 @@ void main() {
       await scene.close();
     },
   );
+
+  testWidgets('a message is forwarded to the conversation picked, which then '
+      'opens', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    final carol = await scene.someone();
+    await scene.run(() => me.send({carol.me}, 'hi Carol'));
+    await scene.run(() => bob.send({me.me}, 'the **news**'));
+    final withBob = me.conversationWith({bob.me});
+    await scene.until(() => withBob.messages.isNotEmpty);
+    Conversation? opened;
+    await scene.show(me, withBob, onOpen: (to) => opened = to);
+    expect(find.text('the news'), findsOneWidget);
+
+    await scene.openMenu('Message actions');
+    await scene.pick('Forward');
+    expect(find.text('Forward to'), findsOneWidget);
+    final offered = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(ListTile),
+    );
+    // the conversation it comes from is not among them
+    expect(offered, findsOneWidget);
+    await tester.tap(offered);
+    await scene.until(() => opened != null);
+    expect(opened!.id, me.conversationWith({carol.me}).id);
+    await tester.pumpAndSettle();
+    expect(find.text('Forward to'), findsNothing);
+    await scene.until(
+      () => carol.conversations.firstOrNull?.messages.length == 2,
+    );
+    expect(carol.conversations.single.last!.content, 'the **news**');
+    await scene.close();
+  });
 
   testWidgets('a received message is deleted from its menu, then the whole '
       'conversation', (tester) async {
