@@ -245,8 +245,8 @@ void main() {
     );
   });
 
-  test('turning off one of two identities asks its relays to delete its '
-      'subscription, and keeps the token', () async {
+  test('turning off an identity asks its relays to delete its subscription, '
+      'and keeps the token', () async {
     final first = MoodySigner(_factory.createWithNewKeyPair());
     final second = MoodySigner(_factory.createWithNewKeyPair());
     for (final signer in [first, second]) {
@@ -273,7 +273,11 @@ void main() {
     );
 
     await push.turnOff(second.publicKey);
-    expect(kindOn(5), hasLength(1), reason: 'Apple forgets the token');
+    expect(
+      kindOn(5).map((event) => event.pubkey),
+      unorderedEquals([first.publicKey, second.publicKey]),
+      reason: 'Apple keeps taking pushes for a token given back',
+    );
     expect(apple.instances, isEmpty);
   });
 

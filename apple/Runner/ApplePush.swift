@@ -21,8 +21,9 @@ final class ApplePush: NSObject, UNUserNotificationCenterDelegate {
   /// The identity whose messages the user has before their eyes.
   private var shownIdentity: String?
 
-  /// The identities that want pushes share the one token of the app: the last
-  /// one to leave gives it back.
+  /// The identities that want pushes share the one token of the app. The last
+  /// one to leave keeps it: Apple would give another one, and keep taking
+  /// pushes for this one.
   private static let instancesKey = "iolite.push.instances"
   private var instances: [String] {
     get { UserDefaults.standard.stringArray(forKey: Self.instancesKey) ?? [] }
@@ -54,10 +55,6 @@ final class ApplePush: NSObject, UNUserNotificationCenterDelegate {
     case "unregister":
       let instance = arguments["instance"] as? String
       instances.removeAll { $0 == instance }
-      if instances.isEmpty {
-        token = nil
-        unregisterForRemoteNotifications()
-      }
       result(nil)
     case "openSettings":
       openSettings()
@@ -122,16 +119,6 @@ final class ApplePush: NSObject, UNUserNotificationCenterDelegate {
         UIApplication.shared.registerForRemoteNotifications()
       #else
         NSApplication.shared.registerForRemoteNotifications()
-      #endif
-    }
-  }
-
-  private func unregisterForRemoteNotifications() {
-    DispatchQueue.main.async {
-      #if os(iOS)
-        UIApplication.shared.unregisterForRemoteNotifications()
-      #else
-        NSApplication.shared.unregisterForRemoteNotifications()
       #endif
     }
   }

@@ -167,18 +167,16 @@ class PushSubscriptions extends ChangeNotifier {
   }
 
   /// Costs no signature: the push server answers the relays that the device is
-  /// gone, and they delete the subscription. Save on iOS and macOS while
-  /// another identity keeps the token of the app: the relays are then asked to
-  /// delete it, when the identity can sign.
+  /// gone, and they delete the subscription. Save on iOS and macOS, where Apple
+  /// keeps taking pushes for a token long after the app gave it back: the
+  /// relays are then asked to delete it, when the identity can sign.
   Future<void> turnOff(String pubkey) async {
     final registration = _registrations.remove(pubkey);
     if (registration == null) return;
     await store.delete(Tables.push, [pubkey]);
     await device.unregister(registration.instance);
     notifyListeners();
-    if (registration.endpoint is ApnsEndpoint && _registrations.isNotEmpty) {
-      await _withdraw(registration);
-    }
+    if (registration.endpoint is ApnsEndpoint) await _withdraw(registration);
   }
 
   /// NIP-09, to the relays that have the subscription.
