@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/ui/custom_emoji.dart';
 import 'package:iolite/src/ui/link_text.dart';
+import 'package:material_ui/material_ui.dart';
 
 List<String> _found(String text) => [
   for (final link in linksIn(text)) text.substring(link.start, link.end),
@@ -50,5 +52,27 @@ void main() {
     expect(_found('mail@example.com awww.example'), []);
     expect(_found('README.md, app.py, Safari.app, example.com.au'), []);
     expect(_found('contact.me@example.org'), []);
+  });
+
+  testWidgets('a custom emoji takes the place of its shortcode', (
+    tester,
+  ) async {
+    final image = Uri.parse('https://example.com/soapbox.png');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LinkText(
+          'a :soapbox::soapbox: b :unknown: https://example.com/:soapbox:',
+          style: const TextStyle(fontSize: 15),
+          onOpen: (_) {},
+          emojis: {'soapbox': image},
+        ),
+      ),
+    );
+    // not inside an address
+    final shown = tester.widgetList<CustomEmoji>(find.byType(CustomEmoji));
+    expect(shown.map((emoji) => (emoji.emoji, emoji.image)), [
+      (':soapbox:', image),
+      (':soapbox:', image),
+    ]);
   });
 }

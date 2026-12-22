@@ -16,6 +16,8 @@ import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
 import '../link_previews.dart';
 import '../profiles.dart';
+import 'custom_emoji.dart';
+import 'emoji_choice.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
@@ -1297,6 +1299,29 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
+  /// A phone has them on its keyboard.
+  static bool get _hasEmojiKeyboard =>
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
+
+  Future<void> _addEmoji() async {
+    final emoji = await pickEmoji(context);
+    if (emoji == null || !mounted) return;
+    final value = _input.value;
+    final selection = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    final text = value.text.replaceRange(selection.start, selection.end, emoji);
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: selection.start + emoji.length,
+      ),
+    );
+    _chat.setDraft(_conversation.id, text);
+    _focus.requestFocus();
+  }
+
   bool get _canSchedule =>
       (_attachment != null || _input.text.trim().isNotEmpty) &&
       !_sendingFile &&
@@ -1318,6 +1343,12 @@ class _ChatViewState extends State<ChatView> {
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         _attachButton(context.l10n),
+        if (!_hasEmojiKeyboard)
+          IconButton(
+            tooltip: context.l10n.addEmoji,
+            icon: const Icon(Icons.emoji_emotions_outlined),
+            onPressed: _chat.canWrite ? _addEmoji : null,
+          ),
         const SizedBox(width: 4),
         Expanded(
           child: CallbackShortcuts(
@@ -1967,8 +1998,12 @@ class _Bubble extends StatelessWidget {
 
   Future<void> _showReactions(BuildContext context) => showDialog<void>(
     context: context,
-    builder: (_) =>
-        _ReactionsDialog(chat: chat, profiles: profiles, message: message),
+    builder: (_) => _ReactionsDialog(
+      chat: chat,
+      profiles: profiles,
+      message: message,
+      loadsImage: loadsImage,
+    ),
   );
 
   /// The pages the text names, once each.
@@ -1990,6 +2025,10 @@ class _Bubble extends StatelessWidget {
             if (senders.contains(chat.me)) emoji,
         },
         onReact: onReact,
+        onPickOther: () async {
+          final emoji = await pickEmoji(context);
+          if (emoji != null) onReact(emoji);
+        },
       ),
     if (onReply != null)
       MenuItem(value: onReply, child: Text(context.l10n.reply)),
@@ -2108,6 +2147,7 @@ class _Bubble extends StatelessWidget {
                     in reactions.entries)
                   _ReactionChip(
                     emoji: emoji,
+                    image: loadsImage ? chat.imageOf(message, emoji) : null,
                     senders: senders,
                     me: chat.me,
                     profiles: isGroup ? profiles : null,
@@ -2237,6 +2277,7 @@ class _Bubble extends StatelessWidget {
       chat.textOf(message),
       style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
       onOpen: onOpenLink,
+      emojis: loadsImage ? customEmojisOf(message.rumor) : const {},
     );
     final previews = this.previews;
     final page = previews == null ? null : _pages.firstOrNull;
@@ -2440,7 +2481,14 @@ class _QuickReactions extends PopupMenuEntry<VoidCallback> {
   final Set<String> given;
   final void Function(String emoji) onReact;
 
-  const _QuickReactions({required this.given, required this.onReact});
+  /// Opens the choice of every emoji, once the menu is closed.
+  final VoidCallback onPickOther;
+
+  const _QuickReactions({
+    required this.given,
+    required this.onReact,
+    required this.onPickOther,
+  });
 
   @override
   double get height => 48;
@@ -2469,8 +2517,8 @@ class _QuickReactionsState extends State<_QuickReactions> {
                 emoji,
                 widget.given.contains(emoji),
               ),
-              // six of them fit the width of a menu
-              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+              // seven fit the width of a menu
+              constraints: const BoxConstraints.tightFor(width: 36, height: 40),
               padding: EdgeInsets.zero,
               style: IconButton.styleFrom(
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -2483,6 +2531,17 @@ class _QuickReactionsState extends State<_QuickReactions> {
                   Navigator.of(context)
                       .pop<VoidCallback>(() => widget.onReact(emoji)),
             ),
+          IconButton(
+            tooltip: context.l10n.otherReactions,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 40),
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: const Icon(Icons.add_reaction_outlined, size: 22),
+            onPressed: () =>
+                Navigator.of(context).pop<VoidCallback>(widget.onPickOther),
+          ),
         ],
       ),
     );
@@ -2493,6 +2552,9 @@ class _QuickReactionsState extends State<_QuickReactions> {
 /// takes back the one of the user.
 class _ReactionChip extends StatelessWidget {
   final String emoji;
+
+  /// What [emoji] stands for, when it is a custom emoji (NIP-30).
+  final Uri? image;
   final Set<String> senders;
   final String me;
 
@@ -2502,6 +2564,7 @@ class _ReactionChip extends StatelessWidget {
 
   const _ReactionChip({
     required this.emoji,
+    required this.image,
     required this.senders,
     required this.me,
     required this.profiles,
@@ -2531,6 +2594,10 @@ class _ReactionChip extends StatelessWidget {
     final l10n = context.l10n;
     final count = senders.length;
     final given = senders.contains(me);
+    final style = TextStyle(
+      fontSize: 13,
+      color: given ? scheme.onPrimaryContainer : scheme.onSurface,
+    );
     return Tooltip(
       message: [
         if (names.isNotEmpty) names,
@@ -2564,15 +2631,21 @@ class _ReactionChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 160),
-                child: Text(
-                  count > 1 ? '$emoji $count' : emoji,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: given ? scheme.onPrimaryContainer : scheme.onSurface,
+                child: switch (image) {
+                  null => Text(
+                    count > 1 ? '$emoji $count' : emoji,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
                   ),
-                ),
+                  final image => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CustomEmoji(emoji, image, size: 18, style: style),
+                      if (count > 1) Text(' $count', style: style),
+                    ],
+                  ),
+                },
               ),
             ),
           ),
@@ -2588,10 +2661,14 @@ class _ReactionsDialog extends StatelessWidget {
   final Profiles profiles;
   final ChatMessage message;
 
+  /// Whether a custom emoji shows its image.
+  final bool loadsImage;
+
   const _ReactionsDialog({
     required this.chat,
     required this.profiles,
     required this.message,
+    required this.loadsImage,
   });
 
   @override
@@ -2615,12 +2692,22 @@ class _ReactionsDialog extends StatelessWidget {
                       : ProfileName(profiles: profiles, pubkey: sender),
                   trailing: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 160),
-                    child: Text(
-                      emoji,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 20),
-                    ),
+                    child: switch (loadsImage
+                        ? chat.imageOf(message, emoji)
+                        : null) {
+                      null => Text(
+                        emoji,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 20),
+                      ),
+                      final image => CustomEmoji(
+                        emoji,
+                        image,
+                        size: 24,
+                        style: const TextStyle(fontSize: 20),
+                      ),
+                    },
                   ),
                 ),
           ],

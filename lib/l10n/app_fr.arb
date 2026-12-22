@@ -112,6 +112,8 @@
   "messageActions": "Actions du message",
   "reactWith": "Réagir avec {emoji}",
   "removeReaction": "Retirer votre {emoji}",
+  "otherReactions": "Autres réactions",
+  "addEmoji": "Emoji",
   "reactionCount": "{count, plural, one{{emoji}, {count} réaction} other{{emoji}, {count} réactions}}",
   "youReacted": "dont la vôtre",
   "reply": "Répondre",

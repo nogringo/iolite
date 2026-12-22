@@ -583,6 +583,22 @@ class ChatService extends ChangeNotifier {
     return byEmoji;
   }
 
+  /// NIP-30: the image a reaction to [message] that [reactionsOf] counts
+  /// gives for [emoji], null when it is no custom emoji.
+  Uri? imageOf(ChatMessage message, String emoji) {
+    final blocked = this.blocked;
+    return _reactionsToAll(message)
+        .where(
+          (reaction) =>
+              reaction.emoji == emoji &&
+              message.participants.contains(reaction.sender) &&
+              !blocked.contains(reaction.sender),
+        )
+        .map((reaction) => reaction.image)
+        .nonNulls
+        .firstOrNull;
+  }
+
   /// Those to [message] and to the versions it took the place of.
   List<Reaction> _reactionsToAll(ChatMessage message) => [
     for (final id in _versionsOf(message.id, message.sender))
@@ -2181,7 +2197,8 @@ class ChatService extends ChangeNotifier {
   /// Reacts to [message] with [emoji], or takes that reaction back when the
   /// user already gave it. NIP-17: a kind 7 that names the message, wrapped
   /// like a message, and a kind 5 that names the kind 7 to take it back. One
-  /// identity signature per recipient, either way.
+  /// identity signature per recipient, either way. A custom emoji (NIP-30)
+  /// takes the image another reaction gave it.
   Future<void> toggleReaction(ChatMessage message, String emoji) async {
     if (_isPast(message.expiresAt)) return;
     final others = message.participants;
@@ -2191,6 +2208,7 @@ class ChatService extends ChangeNotifier {
     ];
     if (given.isEmpty) {
       final at = _nextSendTime();
+      final image = imageOf(message, emoji);
       final rumor = Nip01Event(
         pubkey: me,
         kind: kReactionKind,
@@ -2202,6 +2220,8 @@ class ChatService extends ChangeNotifier {
           ['p', message.sender],
           ['e', message.id, '', message.sender],
           ['k', '${message.rumor.kind}'],
+          if (image != null)
+            ['emoji', emoji.substring(1, emoji.length - 1), '$image'],
           ...orderTagsOf(at, null),
         ],
         content: emoji,

@@ -311,6 +311,14 @@
       "emoji": {"type": "String"}
     }
   },
+  "otherReactions": "Other reactions",
+  "@otherReactions": {
+    "description": "Tooltip of the button, after the quick reactions of a message, that opens the choice of every emoji"
+  },
+  "addEmoji": "Emoji",
+  "@addEmoji": {
+    "description": "Tooltip of the button of the message field that opens the choice of every emoji"
+  },
   "reactionCount": "{count, plural, =1{{emoji}, 1 reaction} other{{emoji}, {count} reactions}}",
   "@reactionCount": {
     "description": "Screen reader label of an emoji under a message and of how many gave it",

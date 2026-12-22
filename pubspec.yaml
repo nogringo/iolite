@@ -54,6 +54,7 @@ dependencies:
   unifiedpush_android: ^3.5.1
   unifiedpush_platform_interface: ^4.1.0
   flutter_local_notifications: ^23.2.0
+  emoji_picker_flutter: ^5.0.1
 
 dev_dependencies:
   flutter_test:

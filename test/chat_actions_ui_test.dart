@@ -455,6 +455,54 @@ void main() {
     await scene.close();
   });
 
+  testWidgets('any emoji is given from the menu of a message', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => me.send({bob.me}, 'hello'));
+    final conversation = me.conversations.single;
+    await scene.show(me, conversation);
+    await tester.pumpAndSettle();
+
+    await scene.openMenu('Message actions');
+    await tester.tap(find.byTooltip('Other reactions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.pets));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('🐶'));
+    await tester.pumpAndSettle();
+    await scene.until(() => me.reactionsOf(conversation.last!).isNotEmpty);
+    expect(me.reactionsOf(conversation.last!), {
+      '🐶': {me.me},
+    });
+    await scene.close();
+  });
+
+  testWidgets(
+    'an emoji goes where the cursor is, on a computer',
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    (tester) async {
+      final scene = await _Scene.open(tester);
+      final me = await scene.someone();
+      final bob = await scene.someone();
+      await scene.run(() => me.send({bob.me}, 'hello'));
+      await scene.show(me, me.conversations.single);
+      await tester.pumpAndSettle();
+
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'hi there');
+      final input = tester.widget<TextField>(field).controller!;
+      input.selection = const TextSelection.collapsed(offset: 2);
+      await tester.tap(find.byTooltip('Emoji'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('😀'));
+      await tester.pumpAndSettle();
+      expect(input.text, 'hi😀 there');
+      expect(input.selection, const TextSelection.collapsed(offset: 4));
+      await scene.close();
+    },
+  );
+
   testWidgets('a received message is deleted from its menu, then the whole '
       'conversation', (tester) async {
     final scene = await _Scene.open(tester);

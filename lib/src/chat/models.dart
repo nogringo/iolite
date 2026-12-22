@@ -121,6 +121,17 @@ String? _replyToIn(Nip01Event rumor) {
 /// text.
 final _eventAddress = RegExp(r'nostr:(?:note|nevent)1[02-9ac-hj-np-z]+');
 
+final _shortcode = RegExp(r'^[A-Za-z0-9_-]+$');
+
+/// NIP-30: the images [event] puts in place of `:shortcode:`, by shortcode.
+/// Only those served over https.
+Map<String, Uri> customEmojisOf(Nip01Event event) => {
+  for (final tag in event.tags)
+    if (tag.length > 2 && tag[0] == 'emoji' && _shortcode.hasMatch(tag[1]))
+      if (Uri.tryParse(tag[2]) case final url? when url.isScheme('https'))
+        tag[1]: url,
+};
+
 String? _eventIdIn(String address) => switch (Nip19Entity.tryDecode(address)) {
   Note(:final eventId) || Nevent(:final eventId) => eventId,
   _ => null,
@@ -351,6 +362,16 @@ class Reaction {
     '-' => '👎',
     final emoji => emoji,
   };
+
+  /// NIP-30: the image [emoji] stands for, when it is a `:shortcode:` the
+  /// reaction gives one for.
+  Uri? get image {
+    final emoji = this.emoji;
+    if (emoji.length < 3 || !emoji.startsWith(':') || !emoji.endsWith(':')) {
+      return null;
+    }
+    return customEmojisOf(rumor)[emoji.substring(1, emoji.length - 1)];
+  }
 }
 
 /// What iolite holds in memory of every message: enough to sort, count and

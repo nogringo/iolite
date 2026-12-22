@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'custom_emoji.dart';
+
 typedef TextLink = ({int start, int end, Uri uri});
 
 /// Where a domain written alone ends, among those that seldom end the name
@@ -68,11 +70,15 @@ class LinkText extends StatefulWidget {
   final TextStyle style;
   final void Function(Uri uri) onOpen;
 
+  /// The images shown in place of `:shortcode:`, by shortcode (NIP-30).
+  final Map<String, Uri> emojis;
+
   const LinkText(
     this.text, {
     super.key,
     required this.style,
     required this.onOpen,
+    this.emojis = const {},
   });
 
   @override
@@ -80,6 +86,9 @@ class LinkText extends StatefulWidget {
 }
 
 class _LinkTextState extends State<LinkText> {
+  // the colon after the shortcode may open the next one
+  static final _shortcodes = RegExp(r':([A-Za-z0-9_-]+)(?=:)');
+
   late List<TextLink> _links;
   late List<TapGestureRecognizer> _taps;
 
@@ -117,15 +126,46 @@ class _LinkTextState extends State<LinkText> {
     }
   }
 
+  /// [text], with the custom emojis it names in place of their shortcodes.
+  List<InlineSpan> _withEmojis(String text) {
+    final emojis = widget.emojis;
+    if (emojis.isEmpty) return [TextSpan(text: text)];
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final match in _shortcodes.allMatches(text)) {
+      final image = emojis[match[1]];
+      if (image == null || match.start < at) continue;
+      final end = match.end + 1;
+      spans
+        ..add(TextSpan(text: text.substring(at, match.start)))
+        ..add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: CustomEmoji(
+              text.substring(match.start, end),
+              image,
+              size: (widget.style.fontSize ?? 14) * 1.5,
+              style: widget.style,
+            ),
+          ),
+        );
+      at = end;
+    }
+    spans.add(TextSpan(text: text.substring(at)));
+    return spans;
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = widget.text;
-    if (_links.isEmpty) return SelectableText(text, style: widget.style);
-    final spans = <TextSpan>[];
+    if (_links.isEmpty && widget.emojis.isEmpty) {
+      return SelectableText(text, style: widget.style);
+    }
+    final spans = <InlineSpan>[];
     var at = 0;
     for (final (index, (:start, :end, uri: _)) in _links.indexed) {
       spans
-        ..add(TextSpan(text: text.substring(at, start)))
+        ..addAll(_withEmojis(text.substring(at, start)))
         ..add(
           TextSpan(
             text: text.substring(start, end),
@@ -139,7 +179,7 @@ class _LinkTextState extends State<LinkText> {
         );
       at = end;
     }
-    spans.add(TextSpan(text: text.substring(at)));
+    spans.addAll(_withEmojis(text.substring(at)));
     return SelectableText.rich(TextSpan(children: spans), style: widget.style);
   }
 }

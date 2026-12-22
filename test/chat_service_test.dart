@@ -894,6 +894,41 @@ void main() {
       });
     });
 
+    test('a custom emoji keeps the image it came with', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({bob.publicKey}, 'hello');
+      final message = a.chat.conversations.single.last!;
+      const image = 'https://example.com/soapbox.png';
+      for (final (content, url) in [
+        (':soapbox:', image),
+        // NIP-30 asks for https, and so does a web page
+        (':plain:', 'http://example.com/plain.png'),
+      ]) {
+        relay.publish(
+          await wrapFrom(
+            bob,
+            alice.publicKey,
+            kind: kReactionKind,
+            tags: [
+              ['e', message.id],
+              ['emoji', content.substring(1, content.length - 1), url],
+            ],
+            content: content,
+          ),
+        );
+      }
+      await until(() async => (await a.chat.store.reactions()).length == 2);
+      expect(a.chat.imageOf(message, ':soapbox:'), Uri.parse(image));
+      expect(a.chat.imageOf(message, ':plain:'), isNull);
+
+      await a.chat.toggleReaction(message, ':soapbox:');
+      final mine = (await a.chat.store.reactions()).singleWhere(
+        (rumor) => rumor.pubkey == alice.publicKey,
+      );
+      expect(mine.content, ':soapbox:');
+      expect(mine.tags, contains(equals(['emoji', 'soapbox', image])));
+    });
+
     test('the reactions to a deleted message leave with it', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: bob, dataKeys: [bobData]);
