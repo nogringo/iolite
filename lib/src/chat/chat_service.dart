@@ -1978,8 +1978,10 @@ class ChatService extends ChangeNotifier {
         ids.length == 1 &&
         into != null &&
         (_headers[ids.single]?.sender ?? author) == author;
-    await store.markDeleted(fresh, editedInto: edited ? into : '');
+    // before any wait, or the message could come in between and be taken as
+    // deleted, with its reactions
     if (edited) await _noteEditOf(ids.single, author, into);
+    await store.markDeleted(fresh, editedInto: edited ? into : '');
     if (isRemoval) await _forgetScheduled(ids);
     final taken = [
       for (final id in ids)

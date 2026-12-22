@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/data_keys/data_events.dart';
+import 'package:iolite/src/storage/local_store.dart';
 
 import 'chat_devices.dart';
 import 'moody_signer.dart';
@@ -431,6 +435,45 @@ void main() {
     expect(await a.chat.store.reactions(), isEmpty);
   });
 
+  test('an edit keeps the reactions while a device writes it down', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final b = await open(
+      identity: bob,
+      dataKeys: [bobData],
+      copyWait: Duration.zero,
+    );
+    final mine = a.chat.conversationWith({bob.publicKey});
+    await a.chat.send({bob.publicKey}, 'helo');
+    await until(() => contentsOf(b).length == 1);
+    final original = wrapsFor(relay, bob.publicKey).single;
+    await b.chat.toggleReaction(
+      named(b.chat.conversations.single, 'helo'),
+      '👍',
+    );
+    await until(() => a.chat.reactionsOf(named(mine, 'helo')).length == 1);
+    await a.chat.editMessage(named(mine, 'helo'), 'hello');
+    await until(() => contentsOf(b).join() == 'hello');
+    // the reaction, the new version and the deletion
+    List<Nip01Event> copies() => [
+      for (final event in dataOf(relay, bobData.publicKey))
+        if (event.kind == kDataRecordKind) event,
+    ];
+    await until(() => copies().length == 3);
+
+    // the original comes while a new device writes the deletion down
+    relay.events.removeWhere((event) => event.id == original.id);
+    final store = _HeldDeletions(newStore(), until: original.id);
+    final other = await open(identity: bob, dataKeys: [bobData], store: store);
+    await store.writing(Tables.deletions);
+    await store.writing(Tables.reactions);
+    relay.publish(original);
+    await until(() => contentsOf(other).join() == 'hello');
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final edited = named(other.chat.conversations.single, 'hello');
+    expect(other.chat.reactionsOf(edited).keys, ['👍']);
+    expect(copies(), hasLength(3));
+  });
+
   test('only a text of the user is edited', () async {
     final a = await open(identity: alice, dataKeys: [aliceData]);
     final b = await open(identity: bob, dataKeys: [bobData]);
@@ -578,4 +621,57 @@ void main() {
       expect(wrapsFor(relay, bob.publicKey), hasLength(1));
     });
   });
+}
+
+/// Writes no deletion down before the gift wrap [until] is opened.
+class _HeldDeletions implements LocalStore {
+  final LocalStore store;
+  final String until;
+  final _opened = Completer<void>();
+  final _writes = <String, Completer<void>>{};
+
+  _HeldDeletions(this.store, {required this.until});
+
+  @override
+  Future<void> close() => store.close();
+
+  @override
+  Future<void> delete(String table, Iterable<String> keys) =>
+      store.delete(table, keys);
+
+  @override
+  Future<void> deleteByPrefix(String table, String keyPrefix) =>
+      store.deleteByPrefix(table, keyPrefix);
+
+  @override
+  Future<String?> read(String table, String key) => store.read(table, key);
+
+  @override
+  Future<Map<String, String>> readAll(String table) => store.readAll(table);
+
+  @override
+  Future<Map<String, String>> readMany(String table, Iterable<String> keys) =>
+      store.readMany(table, keys);
+
+  /// Completes once something is being written down in [table].
+  Future<void> writing(String table) =>
+      _writes.putIfAbsent(table, Completer.new).future;
+
+  @override
+  Future<void> write(String table, Map<String, String> records) async {
+    final writing = _writes.putIfAbsent(table, Completer.new);
+    if (!writing.isCompleted) writing.complete();
+    if (table == Tables.deletions) {
+      await _opened.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {},
+      );
+    }
+    await store.write(table, records);
+    if (table == Tables.wraps &&
+        records.containsKey(until) &&
+        !_opened.isCompleted) {
+      _opened.complete();
+    }
+  }
 }
