@@ -919,11 +919,16 @@
   "@newMessage": {
     "description": "Title of a notification that cannot say who wrote or what"
   },
+  "openNotification": "Open",
+  "@openNotification": {
+    "description": "Name of what a click on a notification does, which Linux may show"
+  },
   "notificationsOffer": "iolite can tell you about new messages while it is closed.",
   "notificationsBroken": "This device is no longer told about new messages.",
   "turnOn": "Turn on",
   "turnOff": "Turn off",
   "notificationsOff": "iolite can tell you about new messages while it is closed. An app you choose receives the notifications for it.",
+  "notificationsOffBrowser": "iolite can tell you about new messages while it is closed. Your browser receives the notifications for it.",
   "notificationsPrivacy": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. The app that receives the notifications only knows when one comes.",
   "@notificationsPrivacy": {
     "placeholders": {
@@ -931,12 +936,20 @@
     }
   },
   "notificationsOn": "This device is told about new messages, even while iolite is closed.",
+  "notificationsPrivacyBrowser": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. The push service of your browser only knows when one comes.",
+  "@notificationsPrivacyBrowser": {
+    "placeholders": {
+      "server": { "type": "String" }
+    }
+  },
   "notificationsTurningOn": "Turning the notifications on",
   "openSettings": "Open the settings",
   "pushNotAllowed": "Android doesn't let iolite show notifications. Allow them in its settings, then try again.",
+  "pushNotAllowedBrowser": "Your browser doesn't let iolite show notifications. Allow them in the settings of this site, then try again.",
   "pushNoDistributor": "iolite needs another app to receive its notifications, such as ntfy or Sunup. Install one and open it, then try again.",
   "seeDistributors": "See the apps",
   "pushDistributorFailed": "The app that receives the notifications didn't answer. Open it, then try again.",
+  "pushDistributorFailedBrowser": "Your browser gave no address for the notifications. Try again in a moment.",
   "pushServerFailed": "The push server can't be used: {detail}",
   "@pushServerFailed": {
     "description": "The detail is in English",
@@ -945,6 +958,7 @@
     }
   },
   "pushNothingCame": "Nothing came through yet. Open the app that receives the notifications, and do what it asks to run in the background. Then come back here.",
+  "pushNothingCameBrowser": "Nothing came through yet. Keep this page open, then try again.",
   "pushNoRelay": "None of your message relays can tell a device about new messages.",
   "pushNoRelayButOne": "None of your message relays can tell a device about new messages. {relay} can: people would also write to you there.",
   "@pushNoRelayButOne": {

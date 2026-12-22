@@ -35,6 +35,10 @@ final class PushReceived extends PushDeviceEvent {
 
 /// How the pushes reach this device.
 abstract interface class PushDevice {
+  /// Whether a browser delivers them: it asks the user only right after a
+  /// tap, and has no settings an app can open.
+  bool get isBrowser;
+
   /// Also gives what came while nothing listened.
   Future<void> listen(void Function(PushDeviceEvent event) onEvent);
 
@@ -65,6 +69,9 @@ class UnifiedPushDevice implements PushDevice {
 
   static bool get isSupported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  bool get isBrowser => false;
 
   @override
   Future<void> listen(void Function(PushDeviceEvent event) onEvent) =>

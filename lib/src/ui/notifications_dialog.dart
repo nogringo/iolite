@@ -103,13 +103,20 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
   /// Whether the relay of iolite would do what the others cannot.
   bool get _hasRelayToAdd => inboxRelay != '';
 
+  bool get _inBrowser => _push.device.isBrowser;
+
   String _textOf(AppLocalizations l10n, PushException problem) =>
       switch (problem.problem) {
-        PushProblem.notAllowed => l10n.pushNotAllowed,
+        PushProblem.notAllowed =>
+          _inBrowser ? l10n.pushNotAllowedBrowser : l10n.pushNotAllowed,
         PushProblem.noDistributor => l10n.pushNoDistributor,
-        PushProblem.distributorFailed => l10n.pushDistributorFailed,
+        PushProblem.distributorFailed =>
+          _inBrowser
+              ? l10n.pushDistributorFailedBrowser
+              : l10n.pushDistributorFailed,
         PushProblem.serverFailed => l10n.pushServerFailed(problem.detail),
-        PushProblem.nothingCame => l10n.pushNothingCame,
+        PushProblem.nothingCame =>
+          _inBrowser ? l10n.pushNothingCameBrowser : l10n.pushNothingCame,
         PushProblem.noRelay =>
           _hasRelayToAdd
               ? l10n.pushNoRelayButOne(Uri.parse(inboxRelay).host)
@@ -132,7 +139,7 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
     if (_problem case final problem?) {
       return [
         Text(_textOf(l10n, problem)),
-        if (problem.problem == PushProblem.notAllowed)
+        if (problem.problem == PushProblem.notAllowed && !_inBrowser)
           _help(l10n.openSettings, _push.device.openSettings)
         else if (problem.problem == PushProblem.noDistributor)
           _help(
@@ -145,12 +152,21 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
       ];
     }
     if (_push.isOn(_me)) return [Text(l10n.notificationsOn)];
+    final server = Uri.parse(_push.server.url).host;
     return [
       Text(
-        _push.isWanted(_me) ? l10n.notificationsBroken : l10n.notificationsOff,
+        _push.isWanted(_me)
+            ? l10n.notificationsBroken
+            : _inBrowser
+            ? l10n.notificationsOffBrowser
+            : l10n.notificationsOff,
       ),
       const SizedBox(height: 12),
-      Text(l10n.notificationsPrivacy(Uri.parse(_push.server.url).host)),
+      Text(
+        _inBrowser
+            ? l10n.notificationsPrivacyBrowser(server)
+            : l10n.notificationsPrivacy(server),
+      ),
     ];
   }
 

@@ -213,6 +213,23 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a browser that refuses is to be set in the site settings', (
+    tester,
+  ) async {
+    device
+      ..isBrowser = true
+      ..isAllowed = false;
+    await show(tester);
+    await tester.tap(turnOn);
+    await until(
+      tester,
+      () => find.textContaining('settings of this site').evaluate().isNotEmpty,
+    );
+    // a page cannot open those of its browser
+    expect(find.text('Open the settings'), findsNothing);
+    await close(tester);
+  });
+
   testWidgets('message relays that cannot are said so', (tester) async {
     isCalling = false;
     await show(tester);

@@ -136,6 +136,10 @@ class PushSubscriptions extends ChangeNotifier {
   /// for [PushProblem.nothingCame]: the rest follows what comes later.
   Future<void> turnOn(NostrSigner signer) async {
     final pubkey = signer.publicKey;
+    // the tap would be too far behind once the relays answered
+    if (device.isBrowser && !await device.mayNotify(asks: true)) {
+      throw const PushException(PushProblem.notAllowed);
+    }
     // first: without one, the rest would be for nothing
     await _pushRelaysOf(await _messageRelaysOf(pubkey));
     if (!await device.mayNotify(asks: true)) {

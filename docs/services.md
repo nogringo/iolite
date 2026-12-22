@@ -4,7 +4,7 @@ iolite-server is the one server iolite needs. A single program holds an inbox re
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. iolite uses its four services by default: a new identity receives its messages on its relay and its files on its file server, the messages to send later wait on its scheduler, and the notifications of Android come from its push server. A build may name others: see the [README](../README.md#run) and the [open points](#open-points).
+Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. iolite uses its four services by default: a new identity receives its messages on its relay and its files on its file server, the messages to send later wait on its scheduler, and the notifications of Android and of browsers come from its push server. A build may name others: see the [README](../README.md#run) and the [open points](#open-points).
 
 ## Principles
 
@@ -296,6 +296,13 @@ For each identity, iolite registers one UnifiedPush instance under a random name
 - An event that comes by push takes the same path as one from a relay: it is opened once and stored. When the signer does not answer within 10 seconds, the notification only says that a message came, and the message waits for the next launch.
 - A user whose message relays do not support NIP-9a is offered to add this one to them.
 - They could also use a bridge such as [npb](https://github.com/coracle-social/npb), with the same push server. Not in the first version.
+
+In a browser, the same steps go through a service worker, [web/push_sw.js](../web/push_sw.js), registered once per identity under `push/<instance>/`, so that two identities of a browser have nothing in common for the push server either:
+
+- The browser asks the user to allow notifications only right after a tap, so iolite asks before it looks at the relays.
+- The worker passes each push to the pages of iolite that are open. With none in front, it shows a notification that says only that a message came. A page in the background opens the message and replaces it with who wrote and what, as on Android.
+- Safari, and every browser of an iPhone, takes the subscription back after three pushes that show nothing. There the worker shows one for a moment even when iolite is in front, and when the callback comes.
+- An iPhone gives push only to iolite added to the home screen. Elsewhere on it, the notifications are not offered.
 
 ### For the scheduler
 

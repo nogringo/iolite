@@ -312,6 +312,14 @@ void main() {
       await expectFailure(PushProblem.notAllowed);
     });
 
+    test('a browser asks the user first, while the tap is recent', () async {
+      calling.clear();
+      device
+        ..isBrowser = true
+        ..isAllowed = false;
+      await expectFailure(PushProblem.notAllowed);
+    });
+
     test('no app receives the pushes', () async {
       device.installed = null;
       await expectFailure(PushProblem.noDistributor);

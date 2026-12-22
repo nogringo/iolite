@@ -38,7 +38,9 @@ import 'platform.dart';
 import 'private_relays.dart';
 import 'profile_editor.dart';
 import 'profiles.dart';
+import 'push/browser_push.dart';
 import 'push/message_notifications.dart';
+import 'push/notification_shelf.dart';
 import 'push/push_delivery.dart';
 import 'push/push_device.dart';
 import 'push/push_server.dart';
@@ -254,26 +256,56 @@ class Services {
     );
     services._restored = await services._saved.restore();
     if (pushServer != '' && UnifiedPushDevice.isSupported) {
-      await services._openPush(verifier);
+      await services._openPush(verifier, UnifiedPushDevice());
+    } else if (pushServer != '' && kIsWeb && BrowserPushDevice.isSupported) {
+      await services._openPush(
+        verifier,
+        BrowserPushDevice(),
+        shelf: BrowserShelf(services._l10n),
+      );
+    } else if (DesktopShelf.isSupported) {
+      await services._openNotifications(DesktopShelf(services._l10n));
     }
     return services;
   }
 
-  /// Opens what a push needs: it may have started the app, without a screen.
-  Future<void> _openPush(EventVerifier verifier) async {
-    final notifications = _notifications = MessageNotifications(
+  AppLocalizations _l10n() => lookupAppLocalizations(
+    language.value ??
+        basicLocaleListResolution(
+          WidgetsBinding.instance.platformDispatcher.locales,
+          AppLocalizations.supportedLocales,
+        ),
+  );
+
+  /// Null where the system shows none, such as a Linux without a
+  /// notification server.
+  Future<MessageNotifications?> _openNotifications([
+    NotificationShelf? shelf,
+  ]) async {
+    final notifications = MessageNotifications(
       profiles: profiles,
-      l10n: () => lookupAppLocalizations(
-        language.value ??
-            basicLocaleListResolution(
-              WidgetsBinding.instance.platformDispatcher.locales,
-              AppLocalizations.supportedLocales,
-            ),
-      ),
+      l10n: _l10n,
       hasSeveralIdentities: () => identities.length > 1,
       onOpened: _openTarget,
+      shelf: shelf,
     );
-    await notifications.open();
+    try {
+      await notifications.open();
+    } catch (_) {
+      // what fails here is the system's, which a plugin reports as it likes
+      return null;
+    }
+    return _notifications = notifications;
+  }
+
+  /// Opens what a push needs: it may have started the app, without a screen.
+  Future<void> _openPush(
+    EventVerifier verifier,
+    PushDevice device, {
+    NotificationShelf? shelf,
+  }) async {
+    final notifications = await _openNotifications(shelf);
+    if (notifications == null) return;
     final delivery = PushDelivery(
       withChat: withChat,
       notifications: notifications,
@@ -283,7 +315,7 @@ class Services {
     );
     push = PushSubscriptions(
       store: await openLocalStore('iolite_push'),
-      device: UnifiedPushDevice(),
+      device: device,
       server: PushServer(pushServer),
       relayManager: relayManager,
       reqs: reqs,
@@ -300,6 +332,11 @@ class Services {
         AppLifecycleState.resumed || AppLifecycleState.inactive => true,
         _ => false,
       };
+
+  /// Whether the window has the focus. A computer leaves it inactive while
+  /// another window has it, where a phone does so only for a moment.
+  static bool get _hasFocus =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   /// The signer of [pubkey], unless it would ask a user who is not there.
   NostrSigner? _signerNow(String pubkey) {
@@ -384,15 +421,24 @@ class Services {
   }
 
   /// Follows the chat of the session: what was read needs no notification, and
-  /// other message relays have to be asked to wake this device.
+  /// other message relays have to be asked to wake this device. Without push,
+  /// what comes while the window does not have the focus is notified here.
   Future<void> _followChat(Session current, ChatService chat) async {
     final (push, notifications) = (this.push, _notifications);
-    if (push == null || notifications == null) return;
+    if (notifications == null) return;
     await chat.opened;
+    final arrivals = push == null ? Arrivals(chat) : null;
+    if (notifications.shelf case final DesktopShelf shelf) {
+      unawaited(shelf.askToNotify());
+    }
     var relays = chat.identityRelays;
     void onChanged() {
+      for (final conversation in arrivals?.take() ?? const []) {
+        if (_hasFocus) continue;
+        unawaited(notifications.show(chat, conversation, alerts: true));
+      }
       unawaited(notifications.clearRead(chat));
-      if (listEquals(relays, chat.identityRelays)) return;
+      if (push == null || listEquals(relays, chat.identityRelays)) return;
       relays = chat.identityRelays;
       push
           .keepUp(current.account, now: true)

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:collection/collection.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../chat/chat_service.dart';
@@ -10,14 +9,40 @@ import '../chat/models.dart';
 import '../profiles.dart';
 import '../storage/local_store.dart';
 import '../ui/file_widgets.dart' show fileLabel;
+import 'notification_shelf.dart';
 
 /// What a notification opens: the messages of an identity, at a conversation
 /// when it names one.
 typedef NotificationTarget = ({String pubkey, String? conversationId});
 
-/// The notifications of this device (Android): one for each conversation with
-/// unread messages that a push brought, and one for all the requests of an
-/// identity.
+/// The conversations of a chat whose latest message someone else wrote since
+/// it started, each time another comes. What came before is left alone, or a
+/// launch would ring for all the messages the device missed.
+class Arrivals {
+  final ChatService chat;
+
+  /// In seconds.
+  final int _since;
+  final _seen = <String>{};
+
+  Arrivals(this.chat, {int? since})
+    : _since = since ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+  /// Those that came since the last call.
+  List<Conversation> take() => [
+    for (final conversation in chat.conversations)
+      if (conversation.last case final last?
+          when last.sender != chat.me &&
+              last.createdAt >= _since &&
+              !chat.isBlocked(last.sender) &&
+              _seen.add(last.id))
+        conversation,
+  ];
+}
+
+/// The notifications of this device: one for each conversation with unread
+/// messages, and one for all the requests of an identity. Their tags give back
+/// what they are about.
 class MessageNotifications {
   final Profiles profiles;
   final AppLocalizations Function() l10n;
@@ -26,17 +51,12 @@ class MessageNotifications {
   final bool Function() hasSeveralIdentities;
 
   final void Function(NotificationTarget target) onOpened;
+  final NotificationShelf shelf;
 
-  static const _messages = 'messages';
   static const _requests = 'requests';
   static const _unopened = 'unopened';
   static const _maxShown = 8;
   static const _namesStay = Duration(days: 7);
-
-  // told apart by their tags, which give back what they are about
-  static const _id = 0;
-
-  final _plugin = AndroidFlutterLocalNotificationsPlugin();
 
   /// The tags shown since this process started or found then, gone or not.
   final _tags = <String>{};
@@ -47,22 +67,16 @@ class MessageNotifications {
     required this.l10n,
     required this.hasSeveralIdentities,
     required this.onOpened,
-  });
+    NotificationShelf? shelf,
+  }) : shelf = shelf ?? AndroidShelf(l10n);
 
   Future<void> open() async {
-    await _plugin.initialize(
-      settings: const AndroidInitializationSettings('ic_notification'),
-      onDidReceiveNotificationResponse: (response) => _open(response.payload),
-    );
-    _tags.addAll(await _shown());
+    await shelf.open(_open);
+    _tags.addAll(await shelf.shown());
   }
 
   /// Opens what the user tapped, when that opened the app.
-  Future<void> openLaunching() async {
-    final launch = await _plugin.getNotificationAppLaunchDetails();
-    if (launch == null || !launch.didNotificationLaunchApp) return;
-    _open(launch.notificationResponse?.payload);
-  }
+  Future<void> openLaunching() async => _open(await shelf.launchPayload());
 
   void _open(String? payload) {
     // the activity keeps what it was opened with
@@ -118,19 +132,16 @@ class MessageNotifications {
       at: shown.last.createdAt,
       store: store,
       expiresAt: shown.map((message) => message.expiresAt).nonNulls.minOrNull,
-      style: MessagingStyleInformation(
-        Person(name: l10n.you),
-        conversationTitle: isGroup ? title : null,
-        groupConversation: isGroup,
-        messages: [
-          for (final message in shown)
-            Message(
-              textIn(message),
-              _timeOf(message.createdAt),
-              Person(name: names[message.sender], key: message.sender),
-            ),
-        ],
-      ),
+      group: isGroup ? title : null,
+      messages: [
+        for (final message in shown)
+          (
+            sender: names[message.sender]!,
+            senderKey: message.sender,
+            text: textIn(message),
+            at: _timeOf(message.createdAt),
+          ),
+      ],
     );
   }
 
@@ -161,7 +172,7 @@ class MessageNotifications {
   /// Brings the notifications of [chat] to what it holds now: messages may
   /// have been taken back.
   Future<void> refresh(ChatService chat) async {
-    for (final tag in await _shown()) {
+    for (final tag in await shelf.shown()) {
       final conversation = _aboutIn(tag, chat);
       if (conversation != null) await show(chat, conversation);
     }
@@ -190,7 +201,7 @@ class MessageNotifications {
 
   /// Takes away all the notifications of [pubkey].
   Future<void> clear(String pubkey) async {
-    for (final tag in {..._tags, ...await _shown()}) {
+    for (final tag in {..._tags, ...await shelf.shown()}) {
       if (tag.startsWith(_tagOf(pubkey, ''))) await _cancel(tag);
     }
   }
@@ -271,54 +282,41 @@ class MessageNotifications {
     int? at,
     int? expiresAt,
     LocalStore? store,
-    StyleInformation? style,
+    String? group,
+    List<QuotedMessage> messages = const [],
   }) async {
-    final l10n = this.l10n();
-    final isRequest = tag == _tagOf(pubkey, _requests);
     final left = expiresAt == null
         ? null
-        : _timeOf(expiresAt).difference(DateTime.now()).inMilliseconds;
-    if (left != null && left <= 0) return _cancel(tag);
+        : _timeOf(expiresAt).difference(DateTime.now());
+    if (left != null && left <= Duration.zero) return _cancel(tag);
     _tags.add(tag);
-    await _plugin.show(
-      id: _id,
-      title: title,
-      body: body,
-      notificationDetails: AndroidNotificationDetails(
-        isRequest ? _requests : _messages,
-        isRequest ? l10n.messageRequests : l10n.messages,
+    await shelf.post(
+      NotificationContent(
         tag: tag,
-        importance: isRequest ? Importance.defaultImportance : Importance.high,
-        priority: isRequest ? Priority.defaultPriority : Priority.high,
-        category: AndroidNotificationCategory.message,
-        visibility: NotificationVisibility.private,
-        styleInformation: style,
-        silent: !alerts,
-        // strangers ring once until the user looks
-        onlyAlertOnce: isRequest,
-        when: at == null ? null : at * 1000,
-        timeoutAfter: left,
-        subText: store != null && hasSeveralIdentities()
+        title: title,
+        body: body,
+        isRequest: tag == _tagOf(pubkey, _requests),
+        alerts: alerts,
+        at: at == null ? null : _timeOf(at),
+        lasts: left,
+        identity: store != null && hasSeveralIdentities()
             ? await _nameOf(pubkey, store)
             : null,
+        group: group,
+        messages: messages,
+        payload: jsonEncode({
+          'pubkey': pubkey,
+          'conversation': conversationId,
+          // tells a tap from the one before
+          'at': DateTime.now().microsecondsSinceEpoch,
+        }),
       ),
-      payload: jsonEncode({
-        'pubkey': pubkey,
-        'conversation': conversationId,
-        // tells a tap from the one before
-        'at': DateTime.now().microsecondsSinceEpoch,
-      }),
     );
   }
 
   Future<void> _cancel(String tag) async {
-    if (_tags.remove(tag)) await _plugin.cancel(id: _id, tag: tag);
+    if (_tags.remove(tag)) await shelf.cancel(tag);
   }
-
-  Future<Set<String>> _shown() async => {
-    for (final notification in await _plugin.getActiveNotifications())
-      ?notification.tag,
-  };
 
   static DateTime _timeOf(int seconds) =>
       DateTime.fromMillisecondsSinceEpoch(seconds * 1000);

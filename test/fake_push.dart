@@ -22,6 +22,9 @@ class FakeDevice implements PushDevice {
   var _hasAnswered = false;
   late void Function(PushDeviceEvent event) _onEvent;
 
+  @override
+  var isBrowser = false;
+
   void say(PushDeviceEvent event) => _onEvent(event);
 
   void push(String instance, Object? json) =>
