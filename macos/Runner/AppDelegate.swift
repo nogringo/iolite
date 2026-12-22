@@ -10,4 +10,25 @@ class AppDelegate: FlutterAppDelegate {
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
   }
+
+  override func application(
+    _ application: NSApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+  ) {
+    ApplePush.shared.didRegister(deviceToken: deviceToken)
+  }
+
+  override func application(
+    _ application: NSApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    ApplePush.shared.didFailToRegister(error: error)
+  }
+
+  override func application(
+    _ application: NSApplication,
+    didReceiveRemoteNotification userInfo: [String: Any]
+  ) {
+    ApplePush.shared.didReceiveRemoteNotification(userInfo)
+  }
 }

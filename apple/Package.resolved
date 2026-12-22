@@ -1,0 +1,15 @@
+{
+  "originHash" : "f74d8d059413583dc513325f73e4c4e91eb05c3b02bae144d3aa23e04631e699",
+  "pins" : [
+    {
+      "identity" : "swift-secp256k1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/21-DOT-DEV/swift-secp256k1",
+      "state" : {
+        "revision" : "ba04e9db3567bf345af7334b8e9be5727a73cc42",
+        "version" : "0.25.1"
+      }
+    }
+  ],
+  "version" : 3
+}

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../chat/chat_service.dart';
 import '../config.dart';
+import '../push/apple_push.dart';
 import '../push/push_subscriptions.dart';
 import 'l10n.dart';
 
@@ -105,18 +106,30 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
 
   bool get _inBrowser => _push.device.isBrowser;
 
+  bool get _onApple => _push.device is ApplePush;
+
   String _textOf(AppLocalizations l10n, PushException problem) =>
       switch (problem.problem) {
         PushProblem.notAllowed =>
-          _inBrowser ? l10n.pushNotAllowedBrowser : l10n.pushNotAllowed,
+          _inBrowser
+              ? l10n.pushNotAllowedBrowser
+              : _onApple
+              ? l10n.pushNotAllowedApple
+              : l10n.pushNotAllowed,
         PushProblem.noDistributor => l10n.pushNoDistributor,
         PushProblem.distributorFailed =>
           _inBrowser
               ? l10n.pushDistributorFailedBrowser
+              : _onApple
+              ? l10n.pushDistributorFailedApple
               : l10n.pushDistributorFailed,
         PushProblem.serverFailed => l10n.pushServerFailed(problem.detail),
         PushProblem.nothingCame =>
-          _inBrowser ? l10n.pushNothingCameBrowser : l10n.pushNothingCame,
+          _inBrowser
+              ? l10n.pushNothingCameBrowser
+              : _onApple
+              ? l10n.pushNothingCameApple
+              : l10n.pushNothingCame,
         PushProblem.noRelay =>
           _hasRelayToAdd
               ? l10n.pushNoRelayButOne(Uri.parse(inboxRelay).host)
@@ -159,12 +172,16 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
             ? l10n.notificationsBroken
             : _inBrowser
             ? l10n.notificationsOffBrowser
+            : _onApple
+            ? l10n.notificationsOffApple
             : l10n.notificationsOff,
       ),
       const SizedBox(height: 12),
       Text(
         _inBrowser
             ? l10n.notificationsPrivacyBrowser(server)
+            : _onApple
+            ? l10n.notificationsPrivacyApple(server)
             : l10n.notificationsPrivacy(server),
       ),
     ];

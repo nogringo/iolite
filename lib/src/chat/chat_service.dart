@@ -457,14 +457,19 @@ class ChatService extends ChangeNotifier {
   bool isRequest(Conversation conversation) {
     final senders = conversation.senders.whereNot(isBlocked);
     if (senders.isEmpty || isAccepted(conversation)) return false;
-    final contacts = _contacts ??= {
-      for (final conversation in _conversations.values)
-        if (isAccepted(conversation)) ...conversation.othersThan(me),
-    };
+    final contacts = _contactsNow;
     return !senders.any(
       (sender) => contacts.contains(sender) || _follows.contains(sender),
     );
   }
+
+  Set<String> get _contactsNow => _contacts ??= {
+    for (final conversation in _conversations.values)
+      if (isAccepted(conversation)) ...conversation.othersThan(me),
+  };
+
+  /// Those whose messages are no requests: who the user talks to or follows.
+  Set<String> get known => {..._contactsNow, ..._follows};
 
   /// Puts [conversation] with those the user takes part in.
   void accept(Conversation conversation) =>

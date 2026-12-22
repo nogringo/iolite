@@ -131,7 +131,7 @@ class BrowserPushDevice implements PushDevice {
     final p256dh = _stringIn(json.keys, 'p256dh');
     final auth = _stringIn(json.keys, 'auth');
     if (p256dh == null || auth == null) throw StateError('no Web Push keys');
-    return (url: json.endpoint, p256dh: p256dh, auth: auth);
+    return WebPushEndpoint(url: json.endpoint, p256dh: p256dh, auth: auth);
   }
 
   @override

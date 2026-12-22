@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/config.dart';
 import 'src/data_keys/data_key_list.dart';
+import 'src/desktop_tray.dart';
 import 'src/self_list.dart';
 import 'src/services.dart';
 import 'src/ui/data_relays_screen.dart';
@@ -18,15 +19,42 @@ import 'src/ui/playable_media.dart';
 import 'src/ui/setup_screen.dart';
 import 'src/ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // before the stores open: a second launch only shows the window of the first
+  final tray = await DesktopTray.start(args);
   unawaited(deleteMediaLeftovers());
   final services = await Services.create();
+  if (tray != null) _follow(tray, services);
   await _untilShown();
   services.show();
   runApp(IoliteApp(services: services));
   // off by default on the web, where a screen reader would find nothing
   if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
+}
+
+void _follow(DesktopTray tray, Services services) {
+  void label() {
+    final l10n = lookupAppLocalizations(
+      services.language.value ??
+          basicLocaleListResolution(
+            WidgetsBinding.instance.platformDispatcher.locales,
+            AppLocalizations.supportedLocales,
+          ),
+    );
+    tray.labels = (
+      open: l10n.trayOpen,
+      startAtLogin: l10n.trayStartAtLogin,
+      quit: l10n.trayQuit,
+    );
+  }
+
+  label();
+  services.language.addListener(label);
+  // a tap on a notification
+  services.toOpen.addListener(() {
+    if (services.toOpen.value != null) tray.showWindow();
+  });
 }
 
 /// On Android, a push starts the app without a screen.

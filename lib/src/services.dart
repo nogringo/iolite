@@ -38,6 +38,7 @@ import 'platform.dart';
 import 'private_relays.dart';
 import 'profile_editor.dart';
 import 'profiles.dart';
+import 'push/apple_push.dart';
 import 'push/browser_push.dart';
 import 'push/message_notifications.dart';
 import 'push/notification_shelf.dart';
@@ -102,6 +103,9 @@ class Services {
   /// What wakes this device for new messages, null where iolite cannot.
   PushSubscriptions? push;
   MessageNotifications? _notifications;
+
+  /// On iOS and macOS, what the notification service extension reads.
+  NotificationBook? _book;
   Future<void>? _pushCheck;
 
   /// The conversation the user asked for by a notification, until a screen
@@ -257,6 +261,10 @@ class Services {
     services._restored = await services._saved.restore();
     if (pushServer != '' && UnifiedPushDevice.isSupported) {
       await services._openPush(verifier, UnifiedPushDevice());
+    } else if (pushServer != '' && ApplePush.isSupported) {
+      final apple = ApplePush();
+      await services._openPush(verifier, apple, shelf: apple);
+      await services._openBook(apple);
     } else if (pushServer != '' && kIsWeb && BrowserPushDevice.isSupported) {
       await services._openPush(
         verifier,
@@ -327,6 +335,31 @@ class Services {
     await push!.open();
   }
 
+  Future<void> _openBook(ApplePush apple) async {
+    final push = this.push;
+    if (push == null) return;
+    final book = _book = NotificationBook(
+      apple: apple,
+      l10n: _l10n,
+      profiles: profiles,
+      hasSeveralIdentities: () => identities.length > 1,
+      wanted: () => push.pubkeys,
+      privateKeyOf: (pubkey) =>
+          SignerCodec.privateKeyOf(_saved.signerOf(pubkey)),
+    );
+    await book.open();
+    push.addListener(book.sync);
+    language.addListener(book.sync);
+    book.sync();
+  }
+
+  /// Tells the extension whose messages the user has before their eyes.
+  void _tellShown() {
+    if (_notifications?.shelf case final ApplePush apple) {
+      unawaited(apple.showing(_hasFocus ? session.value?.pubkey : null));
+    }
+  }
+
   static bool get _isInFront =>
       switch (WidgetsBinding.instance.lifecycleState) {
         AppLifecycleState.resumed || AppLifecycleState.inactive => true,
@@ -357,7 +390,7 @@ class Services {
     final signer = _restored;
     _restored = null;
     if (signer != null && session.value == null) unawaited(_show(signer));
-    AppLifecycleListener(onResume: wake);
+    AppLifecycleListener(onResume: wake, onStateChange: (_) => _tellShown());
     links.listen();
     unawaited(_notifications?.openLaunching());
     unawaited(_keepPushUp());
@@ -421,23 +454,31 @@ class Services {
   }
 
   /// Follows the chat of the session: what was read needs no notification, and
-  /// other message relays have to be asked to wake this device. Without push,
-  /// what comes while the window does not have the focus is notified here.
+  /// other message relays have to be asked to wake this device. Without push for
+  /// the identity, what comes while the window does not have the focus is
+  /// notified here.
   Future<void> _followChat(Session current, ChatService chat) async {
     final (push, notifications) = (this.push, _notifications);
     if (notifications == null) return;
     await chat.opened;
-    final arrivals = push == null ? Arrivals(chat) : null;
-    if (notifications.shelf case final DesktopShelf shelf) {
-      unawaited(shelf.askToNotify());
+    final arrivals = Arrivals(chat);
+    switch (notifications.shelf) {
+      case final DesktopShelf shelf:
+        unawaited(shelf.askToNotify());
+      case final ApplePush apple:
+        unawaited(apple.askToNotify());
     }
+    _tellShown();
     var relays = chat.identityRelays;
     void onChanged() {
-      for (final conversation in arrivals?.take() ?? const []) {
-        if (_hasFocus) continue;
-        unawaited(notifications.show(chat, conversation, alerts: true));
+      final arrived = arrivals.take();
+      if (push?.isOn(chat.me) != true && !_hasFocus) {
+        for (final conversation in arrived) {
+          unawaited(notifications.show(chat, conversation, alerts: true));
+        }
       }
       unawaited(notifications.clearRead(chat));
+      _book?.follow(chat);
       if (push == null || listEquals(relays, chat.identityRelays)) return;
       relays = chat.identityRelays;
       push
@@ -446,6 +487,7 @@ class Services {
     }
 
     chat.addListener(onChanged);
+    await notifications.recall();
     onChanged();
     await notifications.clearUnopened(current.pubkey);
   }
@@ -458,9 +500,21 @@ class Services {
     session.value?.wake();
     unawaited(_notifications?.openLaunching());
     unawaited(_keepPushUp());
-    if (session.value?.pubkey case final pubkey?) {
-      unawaited(_notifications?.clearUnopened(pubkey));
+    unawaited(_clearSeen());
+  }
+
+  /// Takes away what the system showed for the session while iolite was away,
+  /// and is read or before the user's eyes now.
+  Future<void> _clearSeen() async {
+    final notifications = _notifications;
+    final current = session.value;
+    if (notifications == null || current == null) return;
+    await notifications.recall();
+    if (current.chat case final chat?) {
+      await chat.opened;
+      await notifications.clearRead(chat);
     }
+    await notifications.clearUnopened(current.pubkey);
   }
 
   /// Logs [signer] in as the identity, next to the ones this device already

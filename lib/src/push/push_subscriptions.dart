@@ -167,13 +167,50 @@ class PushSubscriptions extends ChangeNotifier {
   }
 
   /// Costs no signature: the push server answers the relays that the device is
-  /// gone, and they delete the subscription.
+  /// gone, and they delete the subscription. Save on iOS and macOS while
+  /// another identity keeps the token of the app: the relays are then asked to
+  /// delete it, when the identity can sign.
   Future<void> turnOff(String pubkey) async {
     final registration = _registrations.remove(pubkey);
     if (registration == null) return;
     await store.delete(Tables.push, [pubkey]);
     await device.unregister(registration.instance);
     notifyListeners();
+    if (registration.endpoint is ApnsEndpoint && _registrations.isNotEmpty) {
+      await _withdraw(registration);
+    }
+  }
+
+  /// NIP-09, to the relays that have the subscription.
+  Future<void> _withdraw(PushRegistration registration) async {
+    final pubkey = registration.pubkey;
+    final subscription = registration.subscription;
+    final signer = signerNow(pubkey);
+    if (subscription == null || signer == null) return;
+    try {
+      final deletion = await signer.sign(
+        Nip01Event(
+          pubkey: pubkey,
+          kind: 5,
+          tags: [
+            ['a', '$kPushSubscriptionKind:$pubkey:${registration.d}'],
+            ['e', subscription.id],
+            ['k', '$kPushSubscriptionKind'],
+          ],
+          content: '',
+        ),
+      );
+      await publishes
+          .publish(
+            deletion,
+            relays: registration.relays.toList(),
+            auth: AuthPolicy.allow(signer),
+            timeout: _timeout,
+          )
+          .done;
+    } on Exception {
+      // a relay that keeps it calls for an identity the extension ignores
+    }
   }
 
   /// Forgets all there is of [pubkey] here.

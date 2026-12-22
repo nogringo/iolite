@@ -69,15 +69,7 @@ class PushRegistration {
         instance: instance,
         d: d,
         vapid: vapid,
-        endpoint: switch (json['endpoint']) {
-          {
-            'url': final String url,
-            'p256dh': final String p256dh,
-            'auth': final String auth,
-          } =>
-            (url: url, p256dh: p256dh, auth: auth),
-          _ => null,
-        },
+        endpoint: PushEndpoint.tryFromJson(json['endpoint']),
         callback: json['callback'] as String?,
         subscription: Nip01Event.tryFromJson(json['subscription']),
         relays: {
@@ -94,14 +86,7 @@ class PushRegistration {
     'instance': instance,
     'd': d,
     'vapid': vapid,
-    'endpoint': switch (endpoint) {
-      (:final url, :final p256dh, :final auth) => {
-        'url': url,
-        'p256dh': p256dh,
-        'auth': auth,
-      },
-      null => null,
-    },
+    'endpoint': endpoint?.toJson(),
     'callback': callback,
     'subscription': subscription?.toJson(),
     'relays': relays.toList(),

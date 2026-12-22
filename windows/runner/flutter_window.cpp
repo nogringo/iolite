@@ -4,8 +4,9 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             bool starts_hidden)
+    : project_(project), starts_hidden_(starts_hidden) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -28,7 +29,7 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!starts_hidden_) this->Show();
   });
 
   // Flutter can complete the first frame before the "show window" callback is

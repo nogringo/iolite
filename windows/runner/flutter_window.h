@@ -12,7 +12,8 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  // With |starts_hidden|, it waits in the tray (lib/src/desktop_tray_io.dart).
+  FlutterWindow(const flutter::DartProject& project, bool starts_hidden);
   virtual ~FlutterWindow();
 
  protected:
@@ -25,6 +26,8 @@ class FlutterWindow : public Win32Window {
  private:
   // The project to run.
   flutter::DartProject project_;
+
+  bool starts_hidden_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

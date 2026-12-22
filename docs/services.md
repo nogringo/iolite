@@ -174,7 +174,7 @@ The bytes are counted as the store takes them, in whole pages of 4 KB. What some
 
 ## 2. Push server
 
-It turns an event of a relay into an encrypted Web Push message for one app on one device, which covers UnifiedPush on Android and browsers. It exists: its [README](https://github.com/nogringo/nostr-push-server#readme) describes the API, what the device receives and what a relay is answered. What matters here:
+It turns an event of a relay into an encrypted Web Push message for one app on one device, which covers UnifiedPush on Android and browsers, and into a push through Apple (APNs) for iolite on iOS and macOS. It exists: its [README](https://github.com/nogringo/nostr-push-server#readme) describes the API, what the device receives and what a relay is answered. What matters here:
 
 - **No database.** A callback is the push subscription itself, sealed with a key only the server has. A lost key makes every callback answer `404`, and each app subscribes again at its next launch.
 - **The callback comes by push, never in the answer to the subscription.** Only the app that reads the messages of an endpoint gets one, and an app that gets it knows that push works on this device.
@@ -184,14 +184,16 @@ It turns an event of a relay into an encrypted Web Push message for one app on o
 
 It serves the relays of others too: an identity that keeps another relay with NIP-9a gives it a callback from here.
 
+Apple only delivers what the holder of the app's key sends, so APNs works for iolite alone, with the key of its Apple developer account in `[push.apns]`. A server without that key still serves Android and browsers.
+
 ### Not in the first version
 
-- **APNs**, for iOS. Apple only delivers what the holder of the app's key sends, so this part will work for iolite alone.
 - **FCM**. A distributor that goes through Google gives a Web Push endpoint like the others.
 
 ### Done when
 
 - ntfy and Sunup both get a callback, then a message, with iolite closed.
+- An iPhone and a Mac show who wrote and what with iolite closed, or that a message came when a bunker holds the key.
 - An app that was uninstalled ends with its subscription deleted from the relay, at a push or when it expires.
 - 1000 wraps in a minute wake the phone about 25 times, not 1000.
 
@@ -304,6 +306,18 @@ In a browser, the same steps go through a service worker, [web/push_sw.js](../we
 - Safari, and every browser of an iPhone, takes the subscription back after three pushes that show nothing. There the worker shows one for a moment even when iolite is in front, and when the callback comes.
 - An iPhone gives push only to iolite added to the home screen. Elsewhere on it, the notifications are not offered.
 
+On iOS and macOS, Apple delivers the pushes, to the app iolite ([apple/](../apple/)):
+
+- Apple gives one token to the app, which all its identities share: the push server can tell that two identities are on the same device. Each identity still has its own subscription and callback.
+- The callback comes as a silent push, which reaches iolite while it waits for it. The events come as alerts that a notification service extension replaces before they show, iolite running or not. The push server writes `New message` in them, which shows when the extension cannot run.
+- The extension opens the wrap, in Swift (NIP-44 and NIP-59), with the key of the identity. iolite puts there only the keys of the identities that it holds and that want notifications, in a keychain the two share, readable once the device was unlocked after it started and never in a backup. The data keys never go there. With a bunker or a signer app, the notification only says that a message came.
+- iolite writes in the App Group what the extension needs to word a notification as on Android: the texts in the language of the app, and for each identity the names of its contacts, which conversations are accepted, muted or named, and who is blocked. What strangers write is neither named nor quoted.
+- What iolite would not show (a message of the user from another device, a reaction, a muted conversation) can be hidden only by an extension that has the `com.apple.developer.usernotifications.filtering` entitlement, which Apple grants on request. Without it, `New message` shows.
+- Turning notifications off for an identity while another keeps them leaves the token alive, so the push server cannot tell the relays that the device is gone. iolite then asks them to delete the subscription (NIP-09), for one signature, when the identity can sign. The last one to leave gives the token back to Apple, which costs nothing.
+- On a Mac, iolite also notifies, while it runs, what comes for an identity without push.
+
+On Linux and Windows, iolite has no push. Closing its window leaves it in the tray, where it keeps its relay connections and notifies what comes. The tray starts it at login, without a window, when the user asks. What came while it did not run is not notified.
+
 ### For the scheduler
 
 The default scheduler is the one of this server: iolite holds its address and its key, and `SCHEDULER` replaces both with the `nprofile` another server logs at its start. The key is in the backup of the server: a server that lost it would leave each iolite with a scheduler that does not answer. Messages already scheduled stay where they are, and iolite keeps reading both until the last one has gone: each job names the scheduler that holds it. A user who picked the old one next to others keeps it.
@@ -338,6 +352,7 @@ Files older than four weeks are not on a new device. That is the price of the re
 | Scheduler | who a scheduled message is for and when it goes out, the address it was sent from | who writes it, what is said |
 | File server | the size of a file, the addresses that upload and download it, and its recipient when it was sent to their inbox | what it is, who sent it |
 | Push service and distributor | when the device gets a push, and its size | the identity, any event |
+| Apple, on iOS and macOS | when the device gets a push, the wrap it carries and so the identity it is for, and the Apple account of the device | who writes, what is said |
 
 One program holds all of this, so its operator could match addresses and times: tie an identity to the files it sends, and the sender of a message to its recipient when both use the server. Principles 5 and 6 keep this out of the events and out of the logs. They are a promise of the operator, not a protection. Someone who does not want to rely on it changes the addresses in iolite, or hosts the server: that is what principle 4 is for.
 
@@ -373,6 +388,13 @@ max_data_storage = "20 GB"
 enabled = true
 # Also takes push services in http and on private addresses.
 allow_private_endpoints = false
+
+# For iolite on iOS and macOS: the key of its Apple developer account.
+# [push.apns]
+# team_id = "ABCDE12345"
+# key_id = "KEY1234567"
+# key_file = "/data/apns.p8"
+# topics = ["com.nogringo.iolite"]
 
 [scheduler]
 enabled = true
@@ -418,6 +440,7 @@ The web admin, at `/admin`, shows what the server stores, the push services that
 5. Files for their recipients, with the kind 11708.
 6. Copies of the received messages under the data keys, then the end of the second relay.
 7. The web admin.
+8. Push on iOS and macOS, through APNs.
 
 Each step is useful without the next.
 
@@ -430,4 +453,6 @@ Each step is useful without the next.
 5. **A device that was off for long.** A push service drops what it kept, 12 hours on ntfy, and iolite then shows nothing until it is opened. A check every few hours by Android's WorkManager would cover it.
 6. **Where no distributor is installed.** The permanent connection, as Peridot does, is the candidate. It asks nothing of this server.
 7. **NIP-9a is a draft** ([nips#2194](https://github.com/nostr-protocol/nips/pull/2194)), and so are inbox servers. Their kinds and their tags may change.
-8. **The machine.** The server shares a machine with a mail server: its address, so what the file server and the scheduler do counts for the reputation of the mail, and its disk, which leaves 2 GB for the messages and 4 GB for the files. To settle before a public build.
+8. **What Apple sees.** An APNs push is not encrypted for the device as Web Push is, so Apple reads the wrap, and the identity in its `p` tag. The push server could encrypt it with a key the app gives when it subscribes (RFC 8291), for the extension to open.
+9. **The filtering entitlement.** Until Apple grants it to iolite, iOS shows `New message` for each wrap the extension would hide. To request at Apple before a public build.
+10. **The machine.** The server shares a machine with a mail server: its address, so what the file server and the scheduler do counts for the reputation of the mail, and its disk, which leaves 2 GB for the messages and 4 GB for the files. To settle before a public build.

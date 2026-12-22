@@ -31,7 +31,11 @@ class FakeDevice implements PushDevice {
       say(PushReceived(instance, utf8.encode(jsonEncode(json))));
 
   static PushEndpoint endpointOf(String instance, [String change = '']) =>
-      (url: 'https://ntfy.example/$instance$change', p256dh: 'p', auth: 'a');
+      WebPushEndpoint(
+        url: 'https://ntfy.example/$instance$change',
+        p256dh: 'p',
+        auth: 'a',
+      );
 
   @override
   Future<void> listen(void Function(PushDeviceEvent event) onEvent) async =>

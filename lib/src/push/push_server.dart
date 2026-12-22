@@ -37,10 +37,13 @@ class PushServer {
     () => client.post(
       Uri.parse('$url/v1/subscriptions'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'endpoint': endpoint.url,
-        'p256dh': endpoint.p256dh,
-        'auth': endpoint.auth,
+      body: jsonEncode(switch (endpoint) {
+        WebPushEndpoint(:final url, :final p256dh, :final auth) => {
+          'endpoint': url,
+          'p256dh': p256dh,
+          'auth': auth,
+        },
+        ApnsEndpoint() => endpoint.toJson(),
       }),
     ),
   );

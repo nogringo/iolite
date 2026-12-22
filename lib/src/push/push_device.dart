@@ -3,9 +3,87 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:unifiedpush_android/unifiedpush_android.dart';
 import 'package:unifiedpush_platform_interface/data/failed_reason.dart';
 
-/// Where a push server writes to reach this device, and the keys it encrypts
-/// to (RFC 8291).
-typedef PushEndpoint = ({String url, String p256dh, String auth});
+/// How a push server reaches this device.
+sealed class PushEndpoint {
+  const PushEndpoint();
+
+  /// What the push server is asked to subscribe, which is also how the
+  /// endpoint is kept.
+  Map<String, Object> toJson();
+
+  static PushEndpoint? tryFromJson(Object? json) => switch (json) {
+    {
+      'url': final String url,
+      'p256dh': final String p256dh,
+      'auth': final String auth,
+    } =>
+      WebPushEndpoint(url: url, p256dh: p256dh, auth: auth),
+    {
+      'apns': final String token,
+      'topic': final String topic,
+      'sandbox': final bool sandbox,
+    } =>
+      ApnsEndpoint(token: token, topic: topic, sandbox: sandbox),
+    _ => null,
+  };
+}
+
+/// Where a push server writes, and the keys it encrypts to (RFC 8291).
+final class WebPushEndpoint extends PushEndpoint {
+  final String url;
+  final String p256dh;
+  final String auth;
+
+  const WebPushEndpoint({
+    required this.url,
+    required this.p256dh,
+    required this.auth,
+  });
+
+  @override
+  Map<String, Object> toJson() => {'url': url, 'p256dh': p256dh, 'auth': auth};
+
+  @override
+  bool operator ==(Object other) =>
+      other is WebPushEndpoint &&
+      other.url == url &&
+      other.p256dh == p256dh &&
+      other.auth == auth;
+
+  @override
+  int get hashCode => Object.hash(url, p256dh, auth);
+}
+
+/// The device token Apple gave the app [topic], in hex. [sandbox] for a
+/// development build.
+final class ApnsEndpoint extends PushEndpoint {
+  final String token;
+  final String topic;
+  final bool sandbox;
+
+  const ApnsEndpoint({
+    required this.token,
+    required this.topic,
+    required this.sandbox,
+  });
+
+  @override
+  Map<String, Object> toJson() => {
+    'apns': token,
+    'topic': topic,
+    'sandbox': sandbox,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ApnsEndpoint &&
+      other.token == token &&
+      other.topic == topic &&
+      other.sandbox == sandbox;
+
+  @override
+  int get hashCode => Object.hash(token, topic, sandbox);
+}
 
 /// What the system says of [instance], one subscription of this device.
 sealed class PushDeviceEvent {
@@ -82,11 +160,14 @@ class UnifiedPushDevice implements PushDevice {
             return onEvent(EndpointRefused(instance, 'no Web Push keys'));
           }
           onEvent(
-            EndpointGiven(instance, (
-              url: endpoint.url,
-              p256dh: keys.pubKey,
-              auth: keys.auth,
-            )),
+            EndpointGiven(
+              instance,
+              WebPushEndpoint(
+                url: endpoint.url,
+                p256dh: keys.pubKey,
+                auth: keys.auth,
+              ),
+            ),
           );
         },
         onRegistrationFailed: (reason, instance) => onEvent(

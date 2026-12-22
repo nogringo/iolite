@@ -73,8 +73,12 @@ class MessageNotifications {
 
   Future<void> open() async {
     await shelf.open(_open);
-    _tags.addAll(await shelf.shown());
+    await recall();
   }
+
+  /// Takes in those the system showed without iolite, such as what the
+  /// notification service extension of iOS and macOS shows for a push.
+  Future<void> recall() async => _tags.addAll(await shelf.shown());
 
   /// Opens what the user tapped, when that opened the app.
   Future<void> openLaunching() async => _open(await shelf.launchPayload());

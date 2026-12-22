@@ -929,6 +929,7 @@
   "turnOff": "Turn off",
   "notificationsOff": "iolite can tell you about new messages while it is closed. An app you choose receives the notifications for it.",
   "notificationsOffBrowser": "iolite can tell you about new messages while it is closed. Your browser receives the notifications for it.",
+  "notificationsOffApple": "iolite can tell you about new messages while it is closed. Apple delivers the notifications for it.",
   "notificationsPrivacy": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. The app that receives the notifications only knows when one comes.",
   "@notificationsPrivacy": {
     "placeholders": {
@@ -942,14 +943,25 @@
       "server": { "type": "String" }
     }
   },
+  "notificationsPrivacyApple": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. Apple also knows when one comes, and for which public key.",
+  "@notificationsPrivacyApple": {
+    "placeholders": {
+      "server": { "type": "String" }
+    }
+  },
   "notificationsTurningOn": "Turning the notifications on",
+  "trayOpen": "Open iolite",
+  "trayStartAtLogin": "Start at login",
+  "trayQuit": "Quit",
   "openSettings": "Open the settings",
   "pushNotAllowed": "Android doesn't let iolite show notifications. Allow them in its settings, then try again.",
   "pushNotAllowedBrowser": "Your browser doesn't let iolite show notifications. Allow them in the settings of this site, then try again.",
+  "pushNotAllowedApple": "This device doesn't let iolite show notifications. Allow them in its settings, then try again.",
   "pushNoDistributor": "iolite needs another app to receive its notifications, such as ntfy or Sunup. Install one and open it, then try again.",
   "seeDistributors": "See the apps",
   "pushDistributorFailed": "The app that receives the notifications didn't answer. Open it, then try again.",
   "pushDistributorFailedBrowser": "Your browser gave no address for the notifications. Try again in a moment.",
+  "pushDistributorFailedApple": "Apple gave no address for the notifications. Check that this device is online, then try again.",
   "pushServerFailed": "The push server can't be used: {detail}",
   "@pushServerFailed": {
     "description": "The detail is in English",
@@ -959,6 +971,7 @@
   },
   "pushNothingCame": "Nothing came through yet. Open the app that receives the notifications, and do what it asks to run in the background. Then come back here.",
   "pushNothingCameBrowser": "Nothing came through yet. Keep this page open, then try again.",
+  "pushNothingCameApple": "Nothing came through yet. Check that this device is online, then try again.",
   "pushNoRelay": "None of your message relays can tell a device about new messages.",
   "pushNoRelayButOne": "None of your message relays can tell a device about new messages. {relay} can: people would also write to you there.",
   "@pushNoRelayButOne": {
