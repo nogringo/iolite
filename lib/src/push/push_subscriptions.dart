@@ -364,10 +364,17 @@ class PushSubscriptions extends ChangeNotifier {
 
   Future<void> _getCallback(PushRegistration registration) async {
     final came = _callbacks[registration.instance] = Completer<void>();
+    final String? given;
     try {
-      await server.subscribe(registration.endpoint!);
+      given = await server.subscribe(registration.endpoint!);
     } on http.ClientException catch (e) {
       throw PushException(PushProblem.serverFailed, e.message);
+    }
+    if (given != null && server.gave(given)) {
+      _callbacks.remove(registration.instance);
+      registration.callback = given;
+      await _save(registration);
+      return;
     }
     await came.future.timeout(
       patience,

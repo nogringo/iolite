@@ -25,6 +25,9 @@ class FakeDevice implements PushDevice {
   @override
   var isBrowser = false;
 
+  /// Gives Apple device tokens, whose callback comes in the answer of the server.
+  var isApple = false;
+
   void say(PushDeviceEvent event) => _onEvent(event);
 
   void push(String instance, Object? json) =>
@@ -57,7 +60,14 @@ class FakeDevice implements PushDevice {
         return say(EndpointRefused(instance, refusal));
       }
       _hasAnswered = true;
-      say(EndpointGiven(instance, endpointOf(instance)));
+      say(
+        EndpointGiven(
+          instance,
+          isApple
+              ? ApnsEndpoint(token: instance, topic: 'app', sandbox: false)
+              : endpointOf(instance),
+        ),
+      );
     });
   }
 
@@ -97,9 +107,13 @@ class FakePushServer {
       return http.Response(jsonEncode({'vapid': vapid}), 200);
     }
     if (request.url.path.endsWith('/v1/subscriptions')) {
-      final endpoint = (jsonDecode(request.body) as Map)['endpoint'] as String;
+      final body = jsonDecode(request.body) as Map;
       final callback = '$url/n/${_given++}';
       callbacks.add(callback);
+      if (body.containsKey('apns')) {
+        return http.Response(jsonEncode({'callback': callback}), 200);
+      }
+      final endpoint = body['endpoint'] as String;
       final instance = Uri.parse(endpoint).pathSegments.last.split('~').first;
       if (!isMute) {
         Future.microtask(() => device.push(instance, {'callback': callback}));

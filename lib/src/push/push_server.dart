@@ -31,22 +31,34 @@ class PushServer {
     throw http.ClientException('$url is not a push server');
   }
 
-  /// Asks for a callback that leads to [endpoint]. It comes as a push, so that
-  /// only who reads the messages of an endpoint can have one.
-  Future<void> subscribe(PushEndpoint endpoint) => _ask(
-    () => client.post(
-      Uri.parse('$url/v1/subscriptions'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(switch (endpoint) {
-        WebPushEndpoint(:final url, :final p256dh, :final auth) => {
-          'endpoint': url,
-          'p256dh': p256dh,
-          'auth': auth,
-        },
-        ApnsEndpoint() => endpoint.toJson(),
-      }),
-    ),
-  );
+  /// Asks for a callback that leads to [endpoint]. For Web Push it comes as a
+  /// push, so that only who reads the messages of an endpoint can have one, and
+  /// this gives null. An Apple device gets it here: iOS may hold a background
+  /// notification for long.
+  Future<String?> subscribe(PushEndpoint endpoint) async {
+    final response = await _ask(
+      () => client.post(
+        Uri.parse('$url/v1/subscriptions'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(switch (endpoint) {
+          WebPushEndpoint(:final url, :final p256dh, :final auth) => {
+            'endpoint': url,
+            'p256dh': p256dh,
+            'auth': auth,
+          },
+          ApnsEndpoint() => endpoint.toJson(),
+        }),
+      ),
+    );
+    try {
+      if (jsonDecode(response.body) case {'callback': final String callback}) {
+        return callback;
+      }
+    } on FormatException {
+      // no body: the callback comes as a push
+    }
+    return null;
+  }
 
   bool gave(String callback) => callback.startsWith('$url/');
 

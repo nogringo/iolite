@@ -158,6 +158,18 @@ void main() {
     expect(device.instances.keys.single, isNot(contains(signer.publicKey)));
   });
 
+  test('an Apple device takes its callback from the answer', () async {
+    device.isApple = true;
+    server.isMute = true;
+    await push.turnOn(signer);
+
+    expect(push.isOn(signer.publicKey), isTrue);
+    expect(
+      subscriptionsOn(relay).single.getFirstTag('callback'),
+      server.callbacks.single,
+    );
+  });
+
   test('one subscription names every relay that can', () async {
     calling.add(portOf(other));
     await push.turnOn(signer);
