@@ -14,10 +14,12 @@ import '../chat/models.dart';
 import '../chat/pending_file.dart';
 import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
+import '../link_previews.dart';
 import '../profiles.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'link_preview_card.dart';
 import 'link_text.dart';
 import 'media_types.dart';
 import 'menu_item.dart';
@@ -411,6 +413,9 @@ class ChatView extends StatefulWidget {
   final VoidCallback? onRemoved;
   final VoiceRecorder Function() newRecorder;
 
+  /// Null to show no preview of the pages messages name.
+  final LinkPreviews? linkPreviews;
+
   const ChatView({
     super.key,
     required this.chat,
@@ -420,6 +425,7 @@ class ChatView extends StatefulWidget {
     this.target,
     this.onRemoved,
     this.newRecorder = VoiceRecorder.new,
+    this.linkPreviews,
   });
 
   @override
@@ -957,6 +963,7 @@ class _ChatViewState extends State<ChatView> {
               announce: announce,
               found: at == target,
               loadsImage: mine || accepted,
+              previews: mine || accepted ? widget.linkPreviews : null,
               reactions: _chat.reactionsOf(message),
               answered: _chat.repliedTo(message),
               onReact: canSend ? (emoji) => _react(message, emoji) : null,
@@ -1909,6 +1916,10 @@ class _Bubble extends StatelessWidget {
   final bool found;
   final bool loadsImage;
 
+  /// Where the page the text names is described from, null to show no
+  /// preview: its site learns who reads it, as the server of an image does.
+  final LinkPreviews? previews;
+
   /// Who reacted, by emoji.
   final Map<String, Set<String>> reactions;
 
@@ -1940,6 +1951,7 @@ class _Bubble extends StatelessWidget {
     required this.announce,
     required this.found,
     required this.loadsImage,
+    required this.previews,
     required this.reactions,
     required this.answered,
     required this.onReact,
@@ -2208,47 +2220,82 @@ class _Bubble extends StatelessWidget {
     );
   }
 
-  Widget _content(BuildContext context, Color foreground) => Wrap(
-    alignment: WrapAlignment.end,
-    crossAxisAlignment: WrapCrossAlignment.end,
-    spacing: 10,
-    children: [
-      if (message.file == null)
-        LinkText(
-          chat.textOf(message),
-          style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
-          onOpen: onOpenLink,
-        )
-      else
+  Widget _content(BuildContext context, Color foreground) {
+    final hour = _hour(context, foreground);
+    if (message.file != null) {
+      return _beside(
         FileContent(
           chat: chat,
           message: message,
           foreground: foreground,
           loadsImage: loadsImage,
         ),
-      ExcludeSemantics(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (message.expiresAt != null) ...[
-              Icon(
-                Icons.timer_outlined,
-                size: 12,
-                color: foreground.withValues(alpha: 0.8),
+        hour,
+      );
+    }
+    final text = LinkText(
+      chat.textOf(message),
+      style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
+      onOpen: onOpenLink,
+    );
+    final previews = this.previews;
+    final page = previews == null ? null : _pages.firstOrNull;
+    if (previews == null || page == null) return _beside(text, hour);
+    return FutureBuilder(
+      future: previews.of(page),
+      initialData: previews.known(page),
+      builder: (context, found) => switch (found.data) {
+        null => _beside(text, hour),
+        final preview => SizedBox(
+          width: 400,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              text,
+              const SizedBox(height: 6),
+              LinkPreviewCard(
+                preview: preview,
+                foreground: foreground,
+                onOpen: () => onOpenLink(page),
               ),
-              const SizedBox(width: 3),
+              const SizedBox(height: 4),
+              Align(alignment: Alignment.centerRight, child: hour),
             ],
-            Text(
-              _hourOf(context, message.createdAt),
-              style: TextStyle(
-                color: foreground.withValues(alpha: 0.8),
-                fontSize: 11,
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
-    ],
+      },
+    );
+  }
+
+  Widget _beside(Widget content, Widget hour) => Wrap(
+    alignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.end,
+    spacing: 10,
+    children: [content, hour],
+  );
+
+  Widget _hour(BuildContext context, Color foreground) => ExcludeSemantics(
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (message.expiresAt != null) ...[
+          Icon(
+            Icons.timer_outlined,
+            size: 12,
+            color: foreground.withValues(alpha: 0.8),
+          ),
+          const SizedBox(width: 3),
+        ],
+        Text(
+          _hourOf(context, message.createdAt),
+          style: TextStyle(
+            color: foreground.withValues(alpha: 0.8),
+            fontSize: 11,
+          ),
+        ),
+      ],
+    ),
   );
 }
 

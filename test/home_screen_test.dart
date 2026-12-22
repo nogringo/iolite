@@ -8,6 +8,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
@@ -36,6 +37,9 @@ class _Named implements MetadataFetcher {
 }
 
 class _Services implements Services {
+  @override
+  final LinkPreviews? linkPreviews = null;
+
   @override
   final Profiles profiles;
 

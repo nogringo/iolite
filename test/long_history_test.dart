@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
@@ -21,6 +22,9 @@ import 'local_chat.dart';
 import 'local_only.dart';
 
 class _Services implements Services {
+  @override
+  final LinkPreviews? linkPreviews = null;
+
   @override
   final Profiles profiles = Profiles(NoProfile());
 

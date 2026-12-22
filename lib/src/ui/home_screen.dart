@@ -9,6 +9,7 @@ import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../chat/search.dart';
 import '../config.dart';
+import '../link_previews.dart';
 import '../links.dart';
 import '../profile_editor.dart';
 import '../profiles.dart';
@@ -76,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   ChatService get _chat => widget.session.chat!;
   Profiles get _profiles => widget.session.services.profiles;
+  LinkPreviews? get _linkPreviews => widget.session.services.linkPreviews;
 
   @override
   void initState() {
@@ -157,6 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
               showBack: true,
               target: target,
               onRemoved: () => Navigator.of(context).pop(),
+              linkPreviews: _linkPreviews,
             ),
           ),
         ),
@@ -257,6 +260,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             conversation: open,
                             target: _target,
                             onRemoved: () => setState(() => _openId = null),
+                            linkPreviews: _linkPreviews,
                           )
                         : _chat.conversations.isEmpty
                         ? _Welcome(

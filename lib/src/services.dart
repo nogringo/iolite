@@ -31,6 +31,7 @@ import 'delays.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
 import 'language.dart';
+import 'link_previews.dart';
 import 'links.dart';
 import 'message_relay_checks.dart';
 import 'platform.dart';
@@ -87,6 +88,11 @@ class Services {
   final _bunkerAuthUrls = StreamController<String>.broadcast();
 
   final links = NostrLinks();
+
+  /// Null on the web, where few sites let another page read theirs.
+  late final LinkPreviews? linkPreviews = kIsWeb
+      ? null
+      : LinkPreviews(http.Client());
 
   /// The session of the logged identity, null when logged out.
   final session = ValueNotifier<Session?>(null);

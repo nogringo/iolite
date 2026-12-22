@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/push/message_notifications.dart';
@@ -30,6 +31,9 @@ import 'local_chat.dart';
 import 'local_only.dart';
 
 class _Services implements Services {
+  @override
+  final LinkPreviews? linkPreviews = null;
+
   @override
   final profiles = Profiles(NoProfile());
   @override

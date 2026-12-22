@@ -1,0 +1,124 @@
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../link_previews.dart';
+
+/// What a page says of itself, in the bubble of the message that names it.
+class LinkPreviewCard extends StatelessWidget {
+  final LinkPreview preview;
+  final Color foreground;
+  final VoidCallback onOpen;
+
+  const LinkPreviewCard({
+    super.key,
+    required this.preview,
+    required this.foreground,
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final image = preview.image;
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          preview.site,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: foreground.withValues(alpha: 0.75),
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        if (preview.title case final title?)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: foreground,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                height: 1.3,
+              ),
+            ),
+          ),
+        if (preview.description case final description?)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              description,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: foreground.withValues(alpha: 0.85),
+                fontSize: 13,
+                height: 1.35,
+              ),
+            ),
+          ),
+      ],
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Material(
+        color: foreground.withValues(alpha: 0.08),
+        child: InkWell(
+          onTap: onOpen,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(
+                  color: foreground.withValues(alpha: 0.6),
+                  width: 3,
+                ),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            child: switch (image) {
+              null => words,
+              _ when preview.hasBanner => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  words,
+                  const SizedBox(height: 8),
+                  AspectRatio(
+                    aspectRatio: preview.imageSize!.aspectRatio.clamp(1.3, 2.4),
+                    child: _image(context, image),
+                  ),
+                ],
+              ),
+              _ => Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: words),
+                  const SizedBox(width: 10),
+                  SizedBox.square(dimension: 56, child: _image(context, image)),
+                ],
+              ),
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _image(BuildContext context, Uint8List bytes) => ClipRRect(
+    borderRadius: BorderRadius.circular(6),
+    child: Image.memory(
+      bytes,
+      fit: BoxFit.cover,
+      cacheWidth: (400 * MediaQuery.devicePixelRatioOf(context)).round(),
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    ),
+  );
+}

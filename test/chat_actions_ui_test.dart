@@ -9,8 +9,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
@@ -121,6 +124,7 @@ class _Scene {
     Conversation conversation, {
     VoidCallback? onRemoved,
     VoiceRecorder Function()? newRecorder,
+    LinkPreviews? linkPreviews,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -133,6 +137,7 @@ class _Scene {
             conversation: conversation,
             onRemoved: onRemoved,
             newRecorder: newRecorder ?? VoiceRecorder.new,
+            linkPreviews: linkPreviews,
           ),
         ),
       ),
@@ -215,6 +220,58 @@ void main() {
     await scene.pick('Open example.com');
     expect(opened, hasLength(2));
     expect(find.text('This link could not be opened.'), findsOneWidget);
+    await scene.close();
+  });
+
+  testWidgets('a link shows what its page says of itself, once its sender is '
+      'accepted', (tester) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final opened = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'launch') opened.add((call.arguments as Map)['url']);
+      return true;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final asked = <Uri>[];
+    final previews = LinkPreviews(
+      MockClient((request) async {
+        asked.add(request.url);
+        return http.Response(
+          '<html><head><meta property="og:site_name" content="Gems">'
+          '<meta property="og:title" content="All about iolite">'
+          '<meta property="og:description" content="A blue stone"></head>',
+          200,
+          headers: {'content-type': 'text/html'},
+        );
+      }),
+    );
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => bob.send({me.me}, 'look at https://example.com/gem'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    await scene.show(me, me.conversations.single, linkPreviews: previews);
+    expect(find.text('All about iolite'), findsNothing);
+    expect(asked, isEmpty);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
+    await scene.until(
+      () => find.text('All about iolite').evaluate().isNotEmpty,
+    );
+    expect(find.text('Gems'), findsOneWidget);
+    expect(find.text('A blue stone'), findsOneWidget);
+    expect(asked, [Uri.parse('https://example.com/gem')]);
+
+    await tester.tap(find.text('All about iolite'));
+    await tester.pumpAndSettle();
+    expect(opened, ['https://example.com/gem']);
     await scene.close();
   });
 
