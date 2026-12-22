@@ -219,7 +219,9 @@ void main() {
   });
 
   testWidgets('a right click on a message opens its menu over the one of its '
-      'text, and the message stands out until it closes', (tester) async {
+      'text, and a band across the view marks the message until it closes', (
+    tester,
+  ) async {
     final copied = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -250,7 +252,16 @@ void main() {
           .color;
     }
 
+    final band = find
+        .ancestor(
+          of: find.text('words to keep'),
+          matching: find.byType(ColoredBox),
+        )
+        .first;
+    Color colorOfBand() => tester.widget<ColoredBox>(band).color;
+
     final color = colorOfBubble();
+    expect(colorOfBand(), Colors.transparent);
 
     await tester.tap(
       find.text('words to keep'),
@@ -259,7 +270,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Select all'), findsNothing);
-    expect(colorOfBubble(), isNot(color));
+    expect(colorOfBubble(), color);
+    expect(colorOfBand(), isNot(Colors.transparent));
+    expect(tester.getSize(band).width, 400);
     final delete = tester.element(find.text('Delete'));
     expect(
       DefaultTextStyle.of(delete).style.color,
@@ -268,7 +281,7 @@ void main() {
 
     await scene.pick('Copy the text');
     expect(copied, ['words to keep']);
-    expect(colorOfBubble(), color);
+    expect(colorOfBand(), Colors.transparent);
     await scene.close();
   });
 

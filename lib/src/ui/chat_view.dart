@@ -97,6 +97,9 @@ String _excerptOf(
 
 const _timers = [300, 3600, 86400, 604800, 2419200];
 
+/// Between the messages and the sides, inside the band of a message.
+const _margin = EdgeInsets.symmetric(horizontal: 16);
+
 /// Sets after how long what the user sends to a conversation disappears.
 Future<void> _pickDisappearAfter(
   BuildContext context,
@@ -932,13 +935,17 @@ class _ChatViewState extends State<ChatView> {
         key: ValueKey(message.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (isDayStart) _DayLine(message.createdAt),
+          if (isDayStart)
+            Padding(padding: _margin, child: _DayLine(message.createdAt)),
           if (renames.contains(message.id))
-            _Renamed(
-              message: message,
-              mine: mine,
-              announce: announce,
-              profiles: widget.profiles,
+            Padding(
+              padding: _margin,
+              child: _Renamed(
+                message: message,
+                mine: mine,
+                announce: announce,
+                profiles: widget.profiles,
+              ),
             ),
           if (hasBubble(message))
             _Bubble(
@@ -973,11 +980,14 @@ class _ChatViewState extends State<ChatView> {
               profiles: widget.profiles,
             ),
           if (mine)
-            _DeliveryNote(
-              message: message,
-              chat: _chat,
-              profiles: widget.profiles,
-              onTryAgain: () => _sendAgain(message),
+            Padding(
+              padding: _margin,
+              child: _DeliveryNote(
+                message: message,
+                chat: _chat,
+                profiles: widget.profiles,
+                onTryAgain: () => _sendAgain(message),
+              ),
             ),
         ],
       );
@@ -1082,12 +1092,7 @@ class _ChatViewState extends State<ChatView> {
                     center: _fromTarget,
                     slivers: [
                       SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          0,
-                          16,
-                          after > 0 ? 12 : 0,
-                        ),
+                        padding: EdgeInsets.only(bottom: after > 0 ? 12 : 0),
                         sliver: SliverList.builder(
                           itemCount: after,
                           findChildIndexCallback: (key) {
@@ -1099,11 +1104,9 @@ class _ChatViewState extends State<ChatView> {
                       ),
                       SliverPadding(
                         key: _fromTarget,
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          12,
-                          16,
-                          after > 0 ? 0 : 12,
+                        padding: EdgeInsets.only(
+                          top: 12,
+                          bottom: after > 0 ? 0 : 12,
                         ),
                         sliver: SliverList.builder(
                           itemCount: upTo,
@@ -2026,78 +2029,87 @@ class _Bubble extends StatelessWidget {
           ..onSecondaryTapUp = (details) => menu.openAt(details.globalPosition),
       ),
     },
-    child: _described(context, open: menu.isOpen),
+    child: _described(context),
   );
 
   Widget _row(BuildContext context, _Menu? menu) {
     final theme = Theme.of(context);
+    // the band of an open menu leaves the bubbles as far apart as before
     return Padding(
-      padding: EdgeInsets.only(top: startsGroup ? 10 : 2),
-      child: Column(
-        crossAxisAlignment: mine
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          if (showSender)
-            Padding(
-              padding: const EdgeInsets.only(left: 12, bottom: 2),
-              child: ExcludeSemantics(
-                child: ProfileName(
-                  profiles: profiles,
-                  pubkey: message.sender,
-                  style: theme.textTheme.labelMedium,
-                ),
-              ),
-            ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            // by the hour, not lost halfway up a tall bubble
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (mine) ?menu?.button,
-              Flexible(
-                child: menu == null
-                    ? _described(context)
-                    : _withMenu(context, menu),
-              ),
-              if (!mine) ?menu?.button,
-            ],
-          ),
-          if (reactions.isNotEmpty)
-            // over the edge of the bubble they are about
-            Transform.translate(
-              offset: const Offset(0, -6),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Wrap(
-                  spacing: 2,
-                  runSpacing: 2,
-                  alignment: mine ? WrapAlignment.end : WrapAlignment.start,
-                  children: [
-                    for (final MapEntry(key: emoji, value: senders)
-                        in reactions.entries)
-                      _ReactionChip(
-                        emoji: emoji,
-                        senders: senders,
-                        me: chat.me,
-                        profiles: isGroup ? profiles : null,
-                        onTap: onReact == null ? null : () => onReact!(emoji),
-                        onLongPress: isGroup
-                            ? () => _showReactions(context)
-                            : null,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-        ],
+      padding: EdgeInsets.only(top: startsGroup ? 8 : 0),
+      child: ColoredBox(
+        color: menu?.isOpen ?? false
+            ? theme.colorScheme.primary.withValues(alpha: 0.2)
+            : Colors.transparent,
+        child: Padding(
+          padding: _margin.copyWith(top: 1, bottom: 1),
+          child: _column(context, theme, menu),
+        ),
       ),
     );
   }
 
+  Widget _column(BuildContext context, ThemeData theme, _Menu? menu) => Column(
+    crossAxisAlignment: mine
+        ? CrossAxisAlignment.end
+        : CrossAxisAlignment.start,
+    children: [
+      if (showSender)
+        Padding(
+          padding: const EdgeInsets.only(left: 12, bottom: 2),
+          child: ExcludeSemantics(
+            child: ProfileName(
+              profiles: profiles,
+              pubkey: message.sender,
+              style: theme.textTheme.labelMedium,
+            ),
+          ),
+        ),
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        // by the hour, not lost halfway up a tall bubble
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (mine) ?menu?.button,
+          Flexible(
+            child: menu == null
+                ? _described(context)
+                : _withMenu(context, menu),
+          ),
+          if (!mine) ?menu?.button,
+        ],
+      ),
+      if (reactions.isNotEmpty)
+        // over the edge of the bubble they are about
+        Transform.translate(
+          offset: const Offset(0, -6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Wrap(
+              spacing: 2,
+              runSpacing: 2,
+              alignment: mine ? WrapAlignment.end : WrapAlignment.start,
+              children: [
+                for (final MapEntry(key: emoji, value: senders)
+                    in reactions.entries)
+                  _ReactionChip(
+                    emoji: emoji,
+                    senders: senders,
+                    me: chat.me,
+                    profiles: isGroup ? profiles : null,
+                    onTap: onReact == null ? null : () => onReact!(emoji),
+                    onLongPress: isGroup ? () => _showReactions(context) : null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+
   /// Alignment and color say who wrote a message: a screen reader needs it
   /// in words.
-  Widget _described(BuildContext context, {bool open = false}) => FutureBuilder(
+  Widget _described(BuildContext context) => FutureBuilder(
     future: profiles.of(message.sender),
     builder: (context, sender) => FutureBuilder(
       future: answered == null ? null : profiles.of(answered!.sender),
@@ -2133,28 +2145,19 @@ class _Bubble extends StatelessWidget {
             _hourOf(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
           ].join(', '),
-          child: _bubble(context, answeredWho, excerpt, open),
+          child: _bubble(context, answeredWho, excerpt),
         );
       },
     ),
   );
 
-  Widget _bubble(
-    BuildContext context,
-    String answeredWho,
-    String? excerpt,
-    bool menuIsOpen,
-  ) {
+  Widget _bubble(BuildContext context, String answeredWho, String? excerpt) {
     final scheme = Theme.of(context).colorScheme;
     final (color, foreground) = found
         ? (scheme.tertiaryContainer, scheme.onTertiaryContainer)
         : mine
         ? (scheme.primary, scheme.onPrimary)
         : (scheme.surfaceContainer, scheme.onSurface);
-    // the message the open menu is about
-    final background = menuIsOpen
-        ? Color.alphaBlend(foreground.withValues(alpha: 0.2), color)
-        : color;
     final content = _content(context, foreground);
     const round = Radius.circular(18);
     const tight = Radius.circular(4);
@@ -2165,7 +2168,7 @@ class _Bubble extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
         decoration: BoxDecoration(
-          color: background,
+          color: color,
           borderRadius: mine
               ? BorderRadius.only(
                   topLeft: round,
