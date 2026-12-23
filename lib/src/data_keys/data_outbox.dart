@@ -5,6 +5,7 @@ import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 
+import '../deletions.dart';
 import '../publish_refusals.dart';
 import '../storage/local_store.dart';
 import 'data_events.dart';
@@ -118,6 +119,13 @@ class DataOutbox {
     _kept.add(key);
     await store.write(Tables.dataEvents, {key: event.toJsonString()});
   }
+
+  /// All this device keeps that [dataPubkey] signed.
+  Future<List<DeletionTarget>> targetsBy(String dataPubkey) async => [
+    for (final value in (await store.readAll(Tables.dataEvents)).values)
+      if (_eventOf(value) case final event when event.pubkey == dataPubkey)
+        ...targetsOf(event),
+  ];
 
   /// Forgets events by their id, and states by their address.
   Future<void> forget(Iterable<String> eventIdsAndAddresses) async {

@@ -7,6 +7,7 @@ import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip11/dostr_nip11.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -19,6 +20,7 @@ import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/deletions.dart';
 import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/private_relays.dart';
 import 'package:iolite/src/profiles.dart';
@@ -79,6 +81,8 @@ class _Services implements Services {
   final Blossom blossom = Blossom(httpClient: FakeBlossom(const []).client);
   @override
   final Profiles profiles = Profiles(NoProfile());
+  @override
+  final FakeRelayInfo relayInfo = FakeRelayInfo({});
   @override
   final secureStorage = const FlutterSecureStorage();
   @override
@@ -497,6 +501,52 @@ void main() {
     );
   });
 
+  test('a data key that is replaced leaves nothing on a relay that ignores '
+      'its request to vanish', () async {
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ]),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.ready);
+    await session.chat!.send({alice.publicKey}, 'a note');
+    session.chat!.setDraft('any', 'a draft');
+    await _until(
+      () => {for (final event in dataOn(data)) event.kind}.length == 2,
+    );
+
+    final next = _factory.createWithNewKeyPair();
+    await session.rotate(aliceData.publicKey, next);
+    await _until(() => dataOn(data).isEmpty);
+    expect(
+      {
+        for (final event in data.matchingEvents(
+          Filter(authors: [next.publicKey]),
+        ))
+          event.kind,
+      },
+      {kDataRecordKind, kDataStateKind},
+    );
+  });
+
+  test('one deletion names no more than a relay takes', () async {
+    final deletions = await signDeletions(alice, [
+      for (var i = 0; i < kMaxDeleted + 1; i++)
+        targetOfId('$i'.padLeft(64, '0'), i.isEven ? 0 : 1),
+    ]);
+    expect(deletions.map((deletion) => deletion.getTags('e').length), [
+      kMaxDeleted,
+      1,
+    ]);
+    expect(deletions.map((deletion) => deletion.getTags('k').toSet()), [
+      {'0', '1'},
+      {'0'},
+    ]);
+  });
+
   group('an account that is deleted', () {
     Future<Session> ready({List<RelayUrl> fallbacks = const []}) async {
       relay.publish(
@@ -542,7 +592,12 @@ void main() {
       final requests = await session.signVanishRequests();
       expect(requestsOn(relay), isEmpty);
 
-      expect(await session.vanish(requests), 1);
+      expect(await session.vanish(requests), (
+        asked: 2,
+        erased: 0,
+        partial: 1,
+        silent: 1,
+      ));
       final own = requestsOn(relay).single;
       expect(own.pubkey, alice.publicKey);
       expect(own.tags, [
@@ -563,9 +618,100 @@ void main() {
 
       // the relays that did not answer are asked again without the account
       await services.queue.clearLocalAccountData(account: alice.publicKey);
+      final again = await services.queue.listAll();
+      expect(again.map((queued) => queued.event.kind), {kVanishKind, 5});
+      expect(again.map((queued) => queued.id), contains(own.id));
+      for (final queued in again) {
+        expect(queued.event.pubkey, alice.publicKey);
+        expect(queued.relays, [gone.url]);
+      }
+    });
+
+    List<Nip01Event> deletionsOn(MockRelay relay) =>
+        relay.matchingEvents(Filter(kinds: [5]));
+
+    test('has what iolite knows of deleted by the relays that ignore a '
+        'request to vanish', () async {
+      final bob = _factory.createWithNewKeyPair();
+      final session = await ready();
+      relay.publish(
+        await alice.sign(
+          Nip01Event(
+            pubkey: alice.publicKey,
+            kind: 0,
+            tags: const [],
+            content: '{"name":"Alice"}',
+          ),
+        ),
+      );
+      relay.publish(
+        await session.services.giftWrap.toGiftWrap(
+          rumor: Nip01Event(
+            pubkey: bob.publicKey,
+            kind: kChatMessageKind,
+            tags: [
+              ['p', alice.publicKey],
+            ],
+            content: 'hello',
+          ),
+          recipientPubkey: alice.publicKey,
+          customSigner: bob,
+        ),
+      );
+      await _until(() => session.chat!.conversations.isNotEmpty);
+      await session.chat!.send({bob.publicKey}, 'hello to you');
+      session.chat!.setDraft('any', 'a draft');
+      await _until(
+        () => {for (final event in dataOn(data)) event.kind}.length == 2,
+      );
+
+      final result = await session.vanish(await session.signVanishRequests());
+      expect(result, (asked: 1, erased: 0, partial: 1, silent: 0));
+      expect(
+        relay.events
+            .where(
+              (event) =>
+                  event.pubkey == alice.publicKey ||
+                  event.pTags.contains(alice.publicKey),
+            )
+            .map((event) => event.kind)
+            .toSet(),
+        {5, kVanishKind},
+      );
+      expect(dataOn(data), isEmpty);
+      expect(deletionsOn(data).single.pubkey, aliceData.publicKey);
+      expect(
+        deletionsOn(data).single.toJsonString(),
+        isNot(contains(alice.publicKey)),
+      );
+    });
+
+    test('names nothing to the relays that follow the request', () async {
+      final session = await ready();
+      final infos = (session.services.relayInfo as FakeRelayInfo).infos;
+      infos[relay.url] = infos[data.url] = RelayInfo(nips: [62]);
+      session.chat!.setDraft('any', 'a draft');
+      await _until(() => dataOn(data).isNotEmpty);
+
+      final result = await session.vanish(await session.signVanishRequests());
+      expect(result, (asked: 1, erased: 1, partial: 0, silent: 0));
+      expect(requestsOn(data), hasLength(1));
+      expect(deletionsOn(relay), isEmpty);
+      expect(deletionsOn(data), isEmpty);
+    });
+
+    test('has its data key asked again when the relays of its data do not '
+        'answer', () async {
+      final session = await ready();
+      final services = opened.last.$2;
+      final requests = await session.signVanishRequests();
+      await data.stop();
+      await session.vanish(requests);
+      await services.queue.clearLocalAccountData(account: alice.publicKey);
       final again = (await services.queue.listAll()).single;
-      expect(again.id, own.id);
-      expect(again.relays, [gone.url]);
+      expect(again.event.pubkey, aliceData.publicKey);
+      expect(again.event.kind, kVanishKind);
+      expect(again.relays, [data.url]);
     });
 
     test('cancels the messages a scheduler still holds', () async {
@@ -613,7 +759,7 @@ void main() {
       final services = opened.last.$2;
       final requests = await session.signVanishRequests();
       await relay.stop();
-      expect(await session.vanish(requests), 0);
+      expect(await session.vanish(requests), isNull);
       expect(requestsOn(data), isEmpty);
       expect(session.chat!.dataRelays, [data.url]);
       expect(

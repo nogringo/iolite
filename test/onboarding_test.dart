@@ -121,8 +121,8 @@ class _NewSession extends Session {
   @override
   var backupDue = true;
 
-  /// How many of three relays accept the request to vanish.
-  var accepting = 0;
+  /// What becomes of the request to vanish.
+  VanishResult? vanished;
 
   _NewSession(Services services, this._chat, {NostrSigner? account})
     : super(services, account ?? _chat.identity) {
@@ -142,7 +142,7 @@ class _NewSession extends Session {
   ];
 
   @override
-  Future<int> vanish(List<VanishRequest> requests) async => accepting;
+  Future<VanishResult?> vanish(List<VanishRequest> requests) async => vanished;
 
   @override
   Future<void> backupSaved() async {
@@ -550,13 +550,15 @@ void main() {
       expect(find.textContaining('No relay accepted'), findsOneWidget);
       expect(services.erased, isFalse);
 
-      session.accepting = 2;
+      session.vanished = (asked: 4, erased: 1, partial: 2, silent: 1);
       await tester.tap(delete);
       await pumpUntil(() => delete.evaluate().isEmpty);
       expect(services.erased, isTrue);
       expect(
         find.text(
-          '2 relays accepted the request, out of the 3 that were asked. '
+          '1 relay erases everything, out of the 4 that were asked. '
+          '2 relays only delete what iolite knows of: the profile, the lists '
+          'and the messages received. '
           'iolite asks again those that did not answer.',
         ),
         findsOneWidget,

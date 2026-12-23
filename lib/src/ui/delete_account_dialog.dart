@@ -43,8 +43,9 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   var _fromNostr = false;
   var _understood = false;
   String? _error;
-  var _accepted = 0;
-  var _asked = 0;
+
+  /// What became of the request to the relays, null when none was sent.
+  VanishResult? _result;
 
   Session get _session => widget.session;
 
@@ -71,9 +72,8 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       }
       if (!mounted) return;
       setState(() => _step = _Step.deleting);
-      _accepted = await _session.vanish(requests);
-      _asked = requests.first.relays.length;
-      if (_accepted == 0) return fail(l10n.noRelayDeleted);
+      _result = await _session.vanish(requests);
+      if (_result == null) return fail(l10n.noRelayDeleted);
     }
     Object? failure;
     try {
@@ -105,11 +105,12 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     onPopInvokedWithResult: (popped, _) {
       if (!popped && _step == _Step.deleted) _leave();
     },
-    child: _step == _Step.deleted ? _result(context) : _choice(context),
+    child: _step == _Step.deleted ? _outcome(context) : _choice(context),
   );
 
-  Widget _result(BuildContext context) {
+  Widget _outcome(BuildContext context) {
     final l10n = context.l10n;
+    final result = _result;
     return AlertDialog(
       title: Text(_error == null ? l10n.accountDeleted : l10n.deleteAccount),
       content: SizedBox(
@@ -118,15 +119,17 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_fromNostr)
+            if (result != null)
               Text(
                 [
-                  l10n.relaysAcceptedDeletion(_accepted, _asked),
-                  if (_accepted < _asked) l10n.silentRelaysAskedAgain,
+                  l10n.relaysErasedAll(result.erased, result.asked),
+                  if (result.partial > 0)
+                    l10n.relaysDeletedKnown(result.partial),
+                  if (result.silent > 0) l10n.silentRelaysAskedAgain,
                 ].join(' '),
               ),
             if (_error != null) ...[
-              if (_fromNostr) const SizedBox(height: 12),
+              if (result != null) const SizedBox(height: 12),
               ErrorText(_error!),
             ],
           ],

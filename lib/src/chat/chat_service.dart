@@ -22,6 +22,7 @@ import '../data_keys/data_key_list.dart';
 import '../data_keys/data_outbox.dart';
 import '../data_keys/data_signers.dart';
 import '../delays.dart';
+import '../deletions.dart';
 import '../server_list_editor.dart';
 import 'chat_store.dart';
 import 'deliveries.dart';
@@ -2121,14 +2122,10 @@ class ChatService extends ChangeNotifier {
     _changed();
   }
 
-  /// How many ids one deletion names: more would not fit the events a relay
-  /// takes.
-  static const _maxDeleted = 400;
-
   /// Takes the messages [ids] away for the user alone, from each of their
   /// devices and from the relays where their gift wraps are read. NIP-59: the
   /// gift wraps are deleted by the one they are for. One identity signature
-  /// for every [_maxDeleted] of them, and the data keys tell the other
+  /// for every [kMaxDeleted] of them, and the data keys tell the other
   /// devices.
   Future<void> removeMessages(List<String> ids) async {
     final keys = writableKeys;
@@ -2144,27 +2141,14 @@ class ChatService extends ChangeNotifier {
         ],
     };
     final wrapRelays = this.wrapRelays;
-    final wraps = [
+    // signed first: an identity that refuses leaves everything as it was
+    final deletions = await signDeletions(identity, [
       if (wrapRelays.isNotEmpty)
         for (final MapEntry(key: wrapId, value: rumorId) in _rumorIn.entries)
-          if (rumors.contains(rumorId)) wrapId,
-    ];
-    // signed first: an identity that refuses leaves everything as it was
-    final deletions = [
-      for (final some in wraps.slices(_maxDeleted))
-        await identity.sign(
-          Nip01Event(
-            pubkey: me,
-            kind: kDeletionKind,
-            tags: [
-              for (final wrapId in some) ['e', wrapId],
-              ['k', '${GiftWrap.kGiftWrapEventKind}'],
-            ],
-            content: '',
-          ),
-        ),
-    ];
-    final removals = ids.slices(_maxDeleted).map(_removalOf).toList();
+          if (rumors.contains(rumorId))
+            targetOfId(wrapId, GiftWrap.kGiftWrapEventKind),
+    ]);
+    final removals = ids.slices(kMaxDeleted).map(_removalOf).toList();
     for (final removal in removals) {
       for (final key in keys) {
         await _publishData(await _copy(removal, key, null));
@@ -2181,6 +2165,17 @@ class ChatService extends ChangeNotifier {
       await _applyDeletion(removal);
     }
   }
+
+  /// The gift wraps this device received, opened or not, those already deleted
+  /// included.
+  Future<List<DeletionTarget>> receivedWraps() async => [
+    for (final wrapId in {
+      ..._rumorIn.keys,
+      for (final event in await store.unopened())
+        if (event.kind == GiftWrap.kGiftWrapEventKind) event.id,
+    })
+      targetOfId(wrapId, GiftWrap.kGiftWrapEventKind),
+  ];
 
   Nip01Event _removalOf(List<String> ids) => Nip01Event(
     pubkey: me,
@@ -3806,24 +3801,21 @@ class ChatService extends ChangeNotifier {
     for (final MapEntry(key: dataPubkey, value: tags) in stale.entries) {
       final signer = dataSigners.signerOf(dataPubkey);
       if (signer == null || tags.isEmpty) continue;
-      final names = {for (final (name, _) in tags) name};
-      final deletion = await signer.sign(
-        Nip01Event(
-          pubkey: dataPubkey,
-          kind: 5,
-          tags: [
-            for (final (name, value) in tags) [name, value],
-            if (names.contains('e')) ['k', '$kDataRecordKind'],
-            if (names.contains('a')) ['k', '$kDataStateKind'],
-          ],
-          content: '',
-        ),
-      );
-      await queue.publish(
-        deletion,
-        relaySet: UrlSet.explicit(dataRelays),
-        account: me,
-      );
+      final deletions = await signDeletions(signer, [
+        for (final (name, value) in tags)
+          (
+            tag: name,
+            value: value,
+            kind: name == 'a' ? kDataStateKind : kDataRecordKind,
+          ),
+      ]);
+      for (final deletion in deletions) {
+        await queue.publish(
+          deletion,
+          relaySet: UrlSet.explicit(dataRelays),
+          account: me,
+        );
+      }
     }
   }
 

@@ -207,7 +207,8 @@
   "deleteDataKeyNotBackedUp": "Votre clé de données n'est pas sauvegardée. Sans elle, la copie de vos messages est perdue.",
   "noRelayDeleted": "Aucun relais n'a accepté la demande, le compte est donc toujours là. Vérifiez votre connexion et réessayez.",
   "accountDeleted": "Compte supprimé",
-  "relaysAcceptedDeletion": "{accepted, plural, one{{accepted} relais a accepté la demande} other{{accepted} relais ont accepté la demande}}, sur {asked} interrogés.",
+  "relaysErasedAll": "{erased, plural, =0{Aucun relais n'annonce qu'il efface tout} one{{erased} relais efface tout} other{{erased} relais effacent tout}}, sur {asked} interrogés.",
+  "relaysDeletedKnown": "{count, plural, one{{count} relais ne supprime} other{{count} relais ne suppriment}} que ce que iolite connaît : le profil, les listes et les messages reçus.",
   "silentRelaysAskedAgain": "iolite redemande à ceux qui n'ont pas répondu.",
   "notAllDeleted": "Quelque chose est resté sur cet appareil : {error}. Ouvrez à nouveau le compte ici, puis supprimez-le encore.",
 

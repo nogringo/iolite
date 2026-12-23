@@ -587,11 +587,19 @@
   "deleteDataKeyNotBackedUp": "Your data key is not backed up. Without it, the copy of your messages is lost.",
   "noRelayDeleted": "No relay accepted the request, so the account is still here. Check your connection and try again.",
   "accountDeleted": "Account deleted",
-  "relaysAcceptedDeletion": "{accepted, plural, =1{1 relay accepted the request} other{{accepted} relays accepted the request}}, out of the {asked} that were asked.",
-  "@relaysAcceptedDeletion": {
+  "relaysErasedAll": "{erased, plural, =0{No relay says that it erases everything} =1{1 relay erases everything} other{{erased} relays erase everything}}, out of the {asked} that were asked.",
+  "@relaysErasedAll": {
+    "description": "Relays that announce NIP-62 and accepted the request",
     "placeholders": {
-      "accepted": { "type": "int" },
+      "erased": { "type": "int" },
       "asked": { "type": "int" }
+    }
+  },
+  "relaysDeletedKnown": "{count, plural, =1{1 relay only deletes} other{{count} relays only delete}} what iolite knows of: the profile, the lists and the messages received.",
+  "@relaysDeletedKnown": {
+    "description": "Relays that do not announce NIP-62: they accepted deletions that name each event",
+    "placeholders": {
+      "count": { "type": "int" }
     }
   },
   "silentRelaysAskedAgain": "iolite asks again those that did not answer.",

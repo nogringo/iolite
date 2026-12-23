@@ -92,7 +92,7 @@ The data keys write and read on the private relays of the identity: the kind 100
 
 A relay that keeps this data has to take events from a key nobody follows, and to keep a kind 78 for good. Many public relays do not: `relay.primal.net` drops a kind 78 within three weeks, and others serve a long history only to the accounts they trust. iolite recommends three: its own, `inbox.iolite.uid.ovh`, then `relay.ditto.pub` and `relay.satlantis.io`. The last two still served kinds 78 and 30078 of more than 200 days on 2026-12-21. They also support NIP-40, which erases the copies that disappear, and take the deletions of a data key (NIP-09).
 
-Each is run by another team, so that the data of a user does not hang on the goodwill of one of them. That has a price: `relay.ditto.pub` supports NIP-62, which a [rotation](#rotation) and the [deletion of the account](#deleting-the-account) rely on, while `relay.satlantis.io` accepts the request and erases nothing. Among the 1147 relays whose NIP-11 document was read on 2026-12-21, none outside the team of Ditto has NIP-62 and is known to keep a kind 78 that long.
+Each is run by another team, so that the data of a user does not hang on the goodwill of one of them. That has a price: `relay.ditto.pub` supports NIP-62, which a [rotation](#rotation) and the [deletion of the account](#deleting-the-account) rely on, while `relay.satlantis.io` accepts the request and erases nothing: it gets [deletions that name each event](#relays-that-ignore-a-request-to-vanish) instead. Among the 1147 relays whose NIP-11 document was read on 2026-12-21, none outside the team of Ditto has NIP-62 and is known to keep a kind 78 that long.
 
 The relay of iolite is that of [iolite-server](services.md), or the one `INBOX_RELAY` names. It receives the messages of a new account too, so whoever runs it sees the identity and the data key together, and still reads none of the data. It serves an event only to the key that signed it, keeps it until that key deletes it, and supports NIP-40 and NIP-62. The version 0.2.0 of iolite-server refuses the kinds 78 and 30078: iolite then says that this relay refuses the data key, and the data is on the two others.
 
@@ -399,7 +399,7 @@ A subscription that ends because the relay is out of reach opens again, after 2 
 
 1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.
 2. Encrypt the data for the new key and publish it.
-3. Have the old key send a NIP-62 request to vanish to the data relays.
+3. Have the old key send a NIP-62 request to vanish to the data relays, and [deletions](#relays-that-ignore-a-request-to-vanish) to those that ignore it.
 4. Remove the old key from the list.
 
 Rotation protects what comes next. Someone who held the old key keeps what they already downloaded.
@@ -414,11 +414,23 @@ From Nostr too, with NIP-62, before the device forgets the keys:
 
 1. The identity signs one request for `ALL_RELAYS`. It goes to its relay list (kind 10002), its message relays (kind 10050), the indexers and the default relays. The relays delete all it ever published, in every app, and the gift wraps addressed to it.
 2. If no relay accepts it, nothing else happens and the account stays.
-3. Each data key this device holds signs its own, which names the private relays alone. No relay gets a request that names both the identity and a data key.
+3. The relays that ignore NIP-62 get [deletions](#relays-that-ignore-a-request-to-vanish) from the identity.
+4. Each data key this device holds signs its own request, which names the private relays alone, and its own deletions. No relay gets an event that names both the identity and a data key.
 
 The messages still held by schedulers are cancelled, with the key of each request.
 
 A relay that did not answer is asked again by the publish queue, after the account is gone from the device. One that only takes authenticated events may refuse it then. The other devices of the user keep the account until it is deleted there, and the recipients keep their messages.
+
+The user then reads how many relays erase everything, how many only delete what iolite knows of, and whether some are asked again.
+
+### Relays that ignore a request to vanish
+
+A relay that does not implement NIP-62 keeps the request like any other event, answers `OK true` and erases nothing. So an `OK` alone does not count as erased: the NIP-11 document of the relay has to list NIP-62. A relay that does not list it, or whose document cannot be read, also gets kind 5 deletions (NIP-09) that name what iolite knows of, up to 400 per event:
+
+- from a data key, every event this device keeps of it, by id, and the states by address too,
+- from the identity, its profile, its lists and its reports, by the ids its relays give and by address, and the gift wraps this device received, which NIP-59 lets their recipient delete.
+
+What iolite does not know of stays there: what the identity published in other apps, and what a data key wrote that this device never read. A relay that lists NIP-62 gets no deletion, which would only leave it a list of ids.
 
 ### Failed writes
 

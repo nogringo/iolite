@@ -30,11 +30,13 @@ import 'calls/webrtc_link.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'chat/file_servers.dart';
+import 'chat/models.dart' show kReportKind;
 import 'chat/wrap_keys.dart';
 import 'config.dart';
 import 'data_keys/data_key_list.dart';
 import 'data_keys/data_signers.dart';
 import 'delays.dart';
+import 'deletions.dart';
 import 'event_cache.dart';
 import 'identity_creation.dart';
 import 'language.dart';
@@ -1141,7 +1143,8 @@ class Session extends ChangeNotifier {
   }
 
   /// Moves the data of [oldPubkey] to [newSigner], then has the old key ask
-  /// the data relays to forget it (NIP-62).
+  /// the data relays to forget it (NIP-62), and to delete what this device
+  /// knows of it when they do not follow such a request.
   ///
   /// Whoever held the old key keeps what they already downloaded.
   Future<void> rotate(
@@ -1170,15 +1173,23 @@ class Session extends ChangeNotifier {
 
     final relays = service.dataRelays;
     if (relays.isNotEmpty) {
-      final (:event, signer: _, relays: _) = await signVanishRequest(
+      final request = await signVanishRequest(
         oldSigner,
         relays,
+        unaware: await relaysUnawareOfVanish(relays, services.relayInfo),
+        known: await service.outbox.targetsBy(oldPubkey),
       );
-      await services.queue.publish(
-        event,
-        relaySet: UrlSet.explicit(relays),
-        account: pubkey,
-      );
+      for (final (event, relays) in [
+        (request.event, relays),
+        for (final deletion in request.deletions)
+          (deletion, request.unaware.toList()),
+      ]) {
+        await services.queue.publish(
+          event,
+          relaySet: UrlSet.explicit(relays),
+          account: pubkey,
+        );
+      }
     }
     await _publish(_list.withoutKey(oldPubkey, kDmScope));
     await dataSigners!.remove(oldPubkey);
@@ -1192,29 +1203,74 @@ class Session extends ChangeNotifier {
       services.nip65.lookup(pubkey),
       services.dmRelays.lookup(pubkey),
     ).wait;
+    final relays = {
+      if (nip65 is EventFound) ...allRelaysOf(nip65.event),
+      if (dmRelays is EventFound) ...dmRelaysOf(dmRelays.event),
+      ...indexers,
+      ...fallbacks,
+    }.toList();
     final dataRelays = _privateRelays?.relays ?? const <RelayUrl>[];
+    final (unaware, unawareOfData) = await (
+      relaysUnawareOfVanish(relays, services.relayInfo),
+      relaysUnawareOfVanish(dataRelays, services.relayInfo),
+    ).wait;
     return [
       await signVanishRequest(
         account,
-        {
-          if (nip65 is EventFound) ...allRelaysOf(nip65.event),
-          if (dmRelays is EventFound) ...dmRelaysOf(dmRelays.event),
-          ...indexers,
-          ...fallbacks,
-        }.toList(),
+        relays,
         everywhere: true,
+        unaware: unaware,
+        known: unaware.isEmpty ? const [] : await _knownOnRelays(unaware),
       ),
       if (dataRelays.isNotEmpty)
         for (final signer in [...?dataSigners?.all])
-          await signVanishRequest(signer, dataRelays),
+          await signVanishRequest(
+            signer,
+            dataRelays,
+            unaware: unawareOfData,
+            known: await chat?.outbox.targetsBy(signer.publicKey) ?? const [],
+          ),
     ];
   }
 
-  /// Sends [requests]. How many relays accepted the one of the identity: when
-  /// none did, the data keys ask nothing and the account goes on.
-  Future<int> vanish(List<VanishRequest> requests) async {
-    Future<int> send(VanishRequest request) => sendVanishRequest(
-      request,
+  /// The profile and the lists of the identity.
+  static const _replaceableKinds = [
+    0,
+    kFollowListKind,
+    10002,
+    10050,
+    10063,
+    kPrivateRelaysKind,
+    kDataKeyListKind,
+    kInboxServersKind,
+  ];
+
+  /// What iolite knows of that the identity can delete: its profile, its
+  /// lists, its reports, and the gift wraps it received.
+  Future<Set<DeletionTarget>> _knownOnRelays(Set<RelayUrl> relays) async {
+    final filter = Filter(
+      kinds: [..._replaceableKinds, kReportKind],
+      authors: [pubkey],
+    );
+    final req = services.reqs.req(
+      relays: {
+        for (final relay in relays) relay: [filter],
+      },
+      timeout: delays.vanish,
+    );
+    return {
+      // by address too: a relay that does not answer now is asked later
+      for (final kind in _replaceableKinds) targetOfAddress(kind, pubkey),
+      await for (final received in req.events) ...targetsOf(received.event),
+      ...?await chat?.receivedWraps(),
+    };
+  }
+
+  /// Sends [requests]. What became of the one of the identity, null when no
+  /// relay accepted it: the data keys then ask nothing and the account goes
+  /// on.
+  Future<VanishResult?> vanish(List<VanishRequest> requests) async {
+    final sender = VanishSender(
       relayManager: services.relayManager,
       publishes: services.publishes,
       queue: services.queue,
@@ -1223,15 +1279,15 @@ class Session extends ChangeNotifier {
 
     // what a data key signs after its request would stay on the relays
     chat?.setDataRelays(const []);
-    final accepted = await send(requests.first);
-    if (accepted == 0) {
+    final result = await sender.send(requests.first, onlyIfAccepted: true);
+    if (result == null) {
       _useDataRelays();
-      return 0;
+      return null;
     }
     await chat?.scheduled.withdrawAll();
-    await Future.wait(requests.skip(1).map(send));
+    await Future.wait(requests.skip(1).map(sender.send));
     services.lists.forget(pubkey);
-    return accepted;
+    return result;
   }
 
   Future<void> _publish(DataKeyList list) async {
