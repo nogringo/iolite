@@ -1523,13 +1523,14 @@ void main() {
       expect(a.chat.isArchived(conversation), isFalse);
 
       a.chat.setArchived(conversation, true);
-      a.chat.mute(conversation.id, duration: const Duration(seconds: 1));
+      a.chat.mute(conversation.id, duration: const Duration(hours: 1));
       await b.chat.send({alice.publicKey}, 'three');
       await until(() => contentsOf(a).length == 3);
       expect(a.chat.isArchived(conversation), isTrue);
 
       // once the mute ends, what came meanwhile brings it back, and the list
       // hears of it
+      a.chat.mute(conversation.id, duration: const Duration(seconds: 1));
       var told = false;
       a.chat.addListener(() => told = true);
       await until(() => told && !a.chat.isMuted(conversation.id));
