@@ -290,7 +290,6 @@ class WebRtcLink implements CallLink {
       await transceiver?.setDirection(TransceiverDirection.RecvOnly);
       for (final track in film.getVideoTracks()) {
         await track.stop();
-        await film.removeTrack(track);
       }
       if (!identical(film, _sound)) await film.dispose();
       return;
