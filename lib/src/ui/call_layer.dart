@@ -527,7 +527,9 @@ String statusOf(AppLocalizations l10n, Call call) => switch (call.phase) {
     CallEnd.unreachable => l10n.callUnreachable,
     CallEnd.notDelivered => l10n.callNotDelivered,
     CallEnd.noMicrophone => l10n.microphoneRefused,
-    CallEnd.lost when call.connectedAt == null => l10n.callNotConnected,
+    CallEnd.exposed => l10n.callExposed,
+    CallEnd.lost when call.connectedAt == null =>
+      call.isOnVpn ? l10n.callNotThroughVpn : l10n.callNotConnected,
     CallEnd.lost => l10n.callLost,
   },
 };

@@ -42,11 +42,14 @@ enum CallEnd {
   notDelivered,
   noMicrophone,
 
+  /// It would have told the address that the VPN of the user hides.
+  exposed,
+
   /// The two devices did not find a way to each other, or lost it.
   lost;
 
   bool get isFailure => switch (this) {
-    unreachable || notDelivered || noMicrophone || lost => true,
+    unreachable || notDelivered || noMicrophone || exposed || lost => true,
     _ => false,
   };
 }
@@ -128,6 +131,10 @@ class Call {
   /// The camera was asked for, and the system or the user refused it.
   bool get cameraRefused => _cameraRefused;
   var _cameraRefused = false;
+
+  /// Whether it had to go through the VPN of the user.
+  bool get isOnVpn => _isOnVpn;
+  var _isOnVpn = false;
 
   /// Whether the other sends a picture.
   bool get peerSendsVideo => _peerSendsVideo;
@@ -578,6 +585,9 @@ class Calls extends ChangeNotifier {
     } on NoMicrophoneException {
       _finish(call, .noMicrophone);
       return false;
+    } on ExposedByCallException {
+      _finish(call, .exposed);
+      return false;
     }
     if (call.isOver || _disposed) {
       await link.close();
@@ -585,6 +595,7 @@ class Calls extends ChangeNotifier {
     }
     call
       .._link = link
+      .._isOnVpn = link.isOnVpn
       .._cameraRefused = withCamera && !link.hasCamera;
     link.setMicrophone(call._microphoneOn);
     unawaited(link.setSpeaker(call._speakerOn));

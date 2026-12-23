@@ -14,6 +14,9 @@ class FakeCallLink implements CallLink {
   final bool connects;
 
   @override
+  final bool isOnVpn;
+
+  @override
   bool hasCamera;
   bool? microphone;
   bool? speaker;
@@ -30,6 +33,7 @@ class FakeCallLink implements CallLink {
     required this.hasCamera,
     this.cameraWorks = true,
     this.connects = true,
+    this.isOnVpn = false,
   });
 
   String get _description {
@@ -97,8 +101,10 @@ class FakeCallLink implements CallLink {
 class FakeCallLinks {
   final opened = <FakeCallLink>[];
   bool microphoneWorks = true;
+  bool isExposed = false;
   bool cameraWorks = true;
   bool connects = true;
+  bool isOnVpn = false;
 
   FakeCallLink get last => opened.last;
 
@@ -109,6 +115,7 @@ class FakeCallLinks {
     required void Function(CallCandidate candidate) onCandidate,
   }) async {
     if (!microphoneWorks) throw const NoMicrophoneException();
+    if (isExposed) throw const ExposedByCallException();
     final link = FakeCallLink(
       onState: onState,
       onCandidate: onCandidate,
@@ -116,6 +123,7 @@ class FakeCallLinks {
       hasCamera: withCamera && cameraWorks,
       cameraWorks: cameraWorks,
       connects: connects,
+      isOnVpn: isOnVpn,
     );
     opened.add(link);
     return link;

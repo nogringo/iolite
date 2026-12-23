@@ -24,6 +24,7 @@
 		08932CB0C44B19E87393FC22 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FD5B82B27203E68781163DC0 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		104C533833A1F490582345B8 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F4FDA3BC2DAE0ABFC6FFF3 /* NotificationService.swift */; };
 		13576EE4C68E133291588477 /* ApplePush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63D12B8EB917EDF5BA27F735 /* ApplePush.swift */; };
+		6438CDA6474E901C17BE19B2 /* CallNetworks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18489313C6E91DC3558B60F4 /* CallNetworks.swift */; };
 		331C80D8294CF71000263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C80D7294CF71000263BE5 /* RunnerTests.swift */; };
 		335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335BBD1A22A9A15E00E9071D /* GeneratedPluginRegistrant.swift */; };
 		33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC10F02044A3C60003C045 /* AppDelegate.swift */; };
@@ -107,6 +108,7 @@
 		3748AF607434CDC580A90B81 /* fr */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		45C189240250670E2A61C230 /* en */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		63D12B8EB917EDF5BA27F735 /* ApplePush.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApplePush.swift; sourceTree = "<group>"; };
+		18489313C6E91DC3558B60F4 /* CallNetworks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CallNetworks.swift; sourceTree = "<group>"; };
 		76C694A2DC222BA0693AEB4B /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
@@ -148,6 +150,7 @@
 			isa = PBXGroup;
 			children = (
 				63D12B8EB917EDF5BA27F735 /* ApplePush.swift */,
+				18489313C6E91DC3558B60F4 /* CallNetworks.swift */,
 				7425BDFFDFB29D4FCA64104A /* Localizable.strings */,
 			);
 			name = Runner;
@@ -485,6 +488,7 @@
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 				13576EE4C68E133291588477 /* ApplePush.swift in Sources */,
+				6438CDA6474E901C17BE19B2 /* CallNetworks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

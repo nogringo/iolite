@@ -6,6 +6,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../config.dart';
 import 'call_link.dart';
+import 'call_network.dart';
 import 'call_signals.dart';
 
 class WebRtcLink implements CallLink {
@@ -22,6 +23,7 @@ class WebRtcLink implements CallLink {
   final RTCVideoRenderer _remote;
   final bool _wantsVideo;
   final void Function(CallCandidate candidate) _onCandidate;
+  final VpnAddresses? _vpn;
 
   var _isFront = true;
   var _sendsTracks = false;
@@ -57,6 +59,7 @@ class WebRtcLink implements CallLink {
     this._remote,
     this._wantsVideo,
     this._onCandidate,
+    this._vpn,
   );
 
   /// An [OpenCallLink].
@@ -71,6 +74,8 @@ class WebRtcLink implements CallLink {
     try {
       await local.initialize();
       await remote.initialize();
+      final vpn = await findVpn();
+      if (vpn != null && goesAroundVpn) throw const ExposedByCallException();
       final link = WebRtcLink._(
         await createPeerConnection({
           'iceServers': iceServers,
@@ -83,6 +88,7 @@ class WebRtcLink implements CallLink {
         remote,
         wantsVideo,
         onCandidate,
+        vpn,
       );
       link._listen(onState);
       local.srcObject = link._film;
@@ -147,13 +153,14 @@ class WebRtcLink implements CallLink {
       ..onTrack = (event) => unawaited(_play(event));
   }
 
-  void _tell(RTCIceCandidate candidate) => _onCandidate(
-    CallCandidate(
-      candidate.candidate!,
-      candidate.sdpMid,
-      candidate.sdpMLineIndex,
-    ),
-  );
+  void _tell(RTCIceCandidate candidate) {
+    final words = candidate.candidate!;
+    final told = _vpn == null ? words : _vpn.withoutOthers(words);
+    if (told == null) return;
+    _onCandidate(
+      CallCandidate(told, candidate.sdpMid, candidate.sdpMLineIndex),
+    );
+  }
 
   Future<void> _play(RTCTrackEvent event) async {
     var stream = event.streams.firstOrNull;
@@ -164,6 +171,9 @@ class WebRtcLink implements CallLink {
     // again for each track: on the web, it only plays those it had
     if (!_isClosed) _remote.srcObject = stream;
   }
+
+  @override
+  bool get isOnVpn => _vpn != null;
 
   @override
   bool get hasCamera => _film != null;
@@ -229,7 +239,7 @@ class WebRtcLink implements CallLink {
       // after the description
       Timer.run(() => late.forEach(_tell));
     }
-    return sdp;
+    return _vpn?.clean(sdp) ?? sdp;
   }
 
   static bool _isIn(String sdp, RTCIceCandidate candidate) => sdp.contains(

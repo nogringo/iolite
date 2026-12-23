@@ -62,5 +62,7 @@ configurations.all {
 
 dependencies {
     implementation("androidx.core:core:1.18.0")
+    // the version flutter_webrtc brings
+    compileOnly("io.github.webrtc-sdk:android:150.7871.10")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

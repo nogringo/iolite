@@ -20,6 +20,7 @@ object IoliteEngine {
         // an activity does it, but a push starts the app without one
         localizationPlugin.sendLocalesToFlutter(context.resources.configuration)
         SystemCalls.attach(dartExecutor.binaryMessenger, context)
+        CallNetworks.attach(dartExecutor.binaryMessenger, context)
         dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
     }
 }

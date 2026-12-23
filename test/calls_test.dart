@@ -425,6 +425,14 @@ Future<void> main() async {
     expect(a.end, CallEnd.declined);
   });
 
+  test('a call that would go around the VPN is not made', () async {
+    final (a, _) = await friends();
+    a.links.isExposed = true;
+    await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+    expect(a.end, CallEnd.exposed);
+    expect(await signalsTo(bob), isEmpty);
+  });
+
   test('what is old starts no call, and still ends one', () async {
     final b = await phoneOf(bob, follows: {alice.publicKey});
     const late = Duration(seconds: 25);

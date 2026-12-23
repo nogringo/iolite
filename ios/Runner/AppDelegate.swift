@@ -14,6 +14,7 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     ApplePush.shared.attach(to: engineBridge.applicationRegistrar.messenger())
+    CallNetworks.attach(to: engineBridge.applicationRegistrar.messenger())
   }
 
   override func application(

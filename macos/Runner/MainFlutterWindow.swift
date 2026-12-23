@@ -10,6 +10,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     ApplePush.shared.attach(to: flutterViewController.engine.binaryMessenger)
+    CallNetworks.attach(to: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/calls/call_link.dart';
 import 'package:iolite/src/calls/call_signals.dart';
 import 'package:iolite/src/calls/calls.dart';
 import 'package:iolite/src/ui/call_layer.dart';
@@ -56,13 +57,17 @@ void main() {
     );
   }
 
-  Future<void> offer(WidgetTester tester, {bool isVideo = false}) async {
+  Future<void> offer(
+    WidgetTester tester, {
+    String callId = 'one',
+    bool isVideo = false,
+  }) async {
     await tester.runAsync(
       () => tellFrom(
         chat,
         calls,
         CallSignalKind.offer,
-        callId: 'one',
+        callId: callId,
         isVideo: isVideo,
       ),
     );
@@ -162,6 +167,27 @@ void main() {
     expect(find.textContaining('no access to the microphone'), findsOneWidget);
     await press(tester, find.text('Close'));
     expect(find.text('messages').hitTestable(), findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets('it says when a VPN is in the way', (tester) async {
+    await show(tester);
+    links
+      ..isOnVpn = true
+      ..connects = false;
+    await offer(tester);
+    await press(tester, find.text('Answer'));
+    links.last.onState(CallLinkState.lost);
+    await settle(tester);
+    expect(find.textContaining('did not get through your VPN'), findsOneWidget);
+    await press(tester, find.text('Close'));
+    await end(tester);
+
+    links.isExposed = true;
+    await offer(tester, callId: 'two');
+    await press(tester, find.text('Answer'));
+    expect(find.textContaining('goes around your VPN'), findsOneWidget);
+    await press(tester, find.text('Close'));
     await end(tester);
   });
 }
