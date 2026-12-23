@@ -22,6 +22,8 @@ enum CallNetworks {
         let addresses = vpnAddresses()
         #if os(iOS)
           let options = RTCPeerConnectionFactoryOptions()
+          // these replace the options of webrtc_link.dart
+          options.ignoreLoopbackNetworkAdapter = true
           options.ignoreWiFiNetworkAdapter = addresses != nil
           options.ignoreCellularNetworkAdapter = addresses != nil
           options.ignoreEthernetNetworkAdapter = addresses != nil

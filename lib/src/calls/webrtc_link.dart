@@ -78,6 +78,7 @@ class WebRtcLink implements CallLink {
     required void Function(CallLinkState state) onState,
     required void Function(CallCandidate candidate) onCandidate,
   }) async {
+    await _ignoreLoopback();
     final stream = await _capture(withCamera: withCamera);
     final (local, remote) = (RTCVideoRenderer(), RTCVideoRenderer());
     try {
@@ -115,6 +116,17 @@ class WebRtcLink implements CallLink {
       await remote.dispose();
       rethrow;
     }
+  }
+
+  /// The plugin has WebRTC tell 127.0.0.1 and ::1 unless its first call says
+  /// otherwise.
+  static Future<void> _ignoreLoopback() async {
+    if (kIsWeb) return;
+    await WebRTC.initialize(
+      options: {
+        'networkIgnoreMask': [AdapterType.adapterTypeLoopback.name],
+      },
+    );
   }
 
   static Future<MediaStream> _capture({required bool withCamera}) async {
