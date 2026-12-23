@@ -189,5 +189,14 @@ void main() {
     expect(find.textContaining('goes around your VPN'), findsOneWidget);
     await press(tester, find.text('Close'));
     await end(tester);
+
+    links
+      ..isExposed = false
+      ..hidesAddress = true;
+    await offer(tester, callId: 'three');
+    await press(tester, find.text('Answer'));
+    expect(find.textContaining('stays hidden in calls'), findsOneWidget);
+    await press(tester, find.text('Close'));
+    await end(tester);
   });
 }

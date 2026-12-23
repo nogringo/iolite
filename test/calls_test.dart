@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/calls/call_relays.dart';
 import 'package:iolite/src/calls/call_signals.dart';
 import 'package:iolite/src/calls/calls.dart';
 import 'package:iolite/src/chat/chat_service.dart';
@@ -62,6 +64,8 @@ Future<Phone> phoneOf(
       return true;
     },
     openLink: links.open,
+    findRelays: (_) => links.findRelays(),
+    hidesAddress: () => links.hidesAddress,
     signerFactory: _signers,
     verifier: _verifier,
     onRing: (_, call) async => rang.add(call.id),
@@ -430,6 +434,44 @@ Future<void> main() async {
     a.links.isExposed = true;
     await a.calls.start(a.chat, bob.publicKey, isVideo: false);
     expect(a.end, CallEnd.exposed);
+    expect(await signalsTo(bob), isEmpty);
+  });
+
+  test('a call goes through the servers found for it', () async {
+    final (a, _) = await friends();
+    const relays = [
+      {
+        'urls': ['turn:a.example'],
+      },
+    ];
+    a.links.findRelays = () async => relays;
+    await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+    expect(a.phase, CallPhase.offering);
+    expect(a.links.relays, relays);
+  });
+
+  test('a call does not wait for them for long', () async {
+    final (a, b) = await friends(
+      delays: const CallDelays(
+        ended: Duration(minutes: 1),
+        relays: Duration(milliseconds: 50),
+      ),
+    );
+    a.links.findRelays = () => Completer<List<CallRelay>>().future;
+    b.links.findRelays = () async => throw const FormatException();
+    await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+    await until(() => b.phase == CallPhase.ringing);
+    await b.calls.accept(b.call!);
+    await until(() => a.phase == CallPhase.connected);
+    expect(a.links.relays, isEmpty);
+    expect(b.links.relays, isEmpty);
+  });
+
+  test('without a server, a hidden address makes no call', () async {
+    final (a, _) = await friends();
+    a.links.hidesAddress = true;
+    await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+    expect(a.end, CallEnd.noRelay);
     expect(await signalsTo(bob), isEmpty);
   });
 

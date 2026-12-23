@@ -47,6 +47,17 @@ void main() {
     expect(vpn.withoutOthers('candidate:nothing known'), isNull);
   });
 
+  test('a hidden address leaves only that of the server', () {
+    final hidden = VpnAddresses(const []);
+    final offer = hidden.clean(_offer.join('\r\n'));
+    expect(offer.split('\r\n').where((line) => line.contains('candidate')), [
+      _offer[12].replaceFirst('raddr 203.0.113.7', 'raddr 0.0.0.0'),
+    ]);
+    for (final address in ['203.0.113.7', '192.0.2.16', '10.111.0.2', '2001']) {
+      expect(offer, isNot(contains(address)));
+    }
+  });
+
   testWidgets('asks the platform, where it can tell', (tester) async {
     List<String>? answer;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

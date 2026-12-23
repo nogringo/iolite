@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../config.dart';
 import 'call_link.dart';
 import 'call_network.dart';
+import 'call_relays.dart';
 import 'call_signals.dart';
 
 class WebRtcLink implements CallLink {
@@ -23,7 +24,12 @@ class WebRtcLink implements CallLink {
   final RTCVideoRenderer _remote;
   final bool _wantsVideo;
   final void Function(CallCandidate candidate) _onCandidate;
-  final VpnAddresses? _vpn;
+
+  @override
+  final bool isOnVpn;
+
+  /// What the other may know of this device, null for all of it.
+  final VpnAddresses? _told;
 
   var _isFront = true;
   var _sendsTracks = false;
@@ -59,13 +65,16 @@ class WebRtcLink implements CallLink {
     this._remote,
     this._wantsVideo,
     this._onCandidate,
-    this._vpn,
+    this.isOnVpn,
+    this._told,
   );
 
   /// An [OpenCallLink].
   static Future<CallLink> open({
     required bool withCamera,
     required bool wantsVideo,
+    required Future<List<CallRelay>> relays,
+    required bool hidesAddress,
     required void Function(CallLinkState state) onState,
     required void Function(CallCandidate candidate) onCandidate,
   }) async {
@@ -76,9 +85,15 @@ class WebRtcLink implements CallLink {
       await remote.initialize();
       final vpn = await findVpn();
       if (vpn != null && goesAroundVpn) throw const ExposedByCallException();
+      final ice = iceSettings(
+        known: iceServers,
+        found: await relays,
+        hidesAddress: hidesAddress,
+      );
+      if (ice == null) throw const NoCallRelayException();
       final link = WebRtcLink._(
         await createPeerConnection({
-          'iceServers': iceServers,
+          ...ice,
           'sdpSemantics': 'unified-plan',
           'bundlePolicy': 'max-bundle',
         }),
@@ -88,7 +103,8 @@ class WebRtcLink implements CallLink {
         remote,
         wantsVideo,
         onCandidate,
-        vpn,
+        vpn != null,
+        hidesAddress ? VpnAddresses(const []) : vpn,
       );
       link._listen(onState);
       local.srcObject = link._film;
@@ -155,7 +171,7 @@ class WebRtcLink implements CallLink {
 
   void _tell(RTCIceCandidate candidate) {
     final words = candidate.candidate!;
-    final told = _vpn == null ? words : _vpn.withoutOthers(words);
+    final told = _told == null ? words : _told.withoutOthers(words);
     if (told == null) return;
     _onCandidate(
       CallCandidate(told, candidate.sdpMid, candidate.sdpMLineIndex),
@@ -171,9 +187,6 @@ class WebRtcLink implements CallLink {
     // again for each track: on the web, it only plays those it had
     if (!_isClosed) _remote.srcObject = stream;
   }
-
-  @override
-  bool get isOnVpn => _vpn != null;
 
   @override
   bool get hasCamera => _film != null;
@@ -239,7 +252,7 @@ class WebRtcLink implements CallLink {
       // after the description
       Timer.run(() => late.forEach(_tell));
     }
-    return _vpn?.clean(sdp) ?? sdp;
+    return _told?.clean(sdp) ?? sdp;
   }
 
   static bool _isIn(String sdp, RTCIceCandidate candidate) => sdp.contains(

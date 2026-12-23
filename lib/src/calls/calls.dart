@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show Widget;
 import '../chat/chat_service.dart';
 import '../chat/relay_watch.dart';
 import 'call_link.dart';
+import 'call_relays.dart';
 import 'call_signals.dart';
 
 enum CallPhase {
@@ -45,11 +46,19 @@ enum CallEnd {
   /// It would have told the address that the VPN of the user hides.
   exposed,
 
+  /// It would have told the address that the user hides.
+  noRelay,
+
   /// The two devices did not find a way to each other, or lost it.
   lost;
 
   bool get isFailure => switch (this) {
-    unreachable || notDelivered || noMicrophone || exposed || lost => true,
+    unreachable ||
+    notDelivered ||
+    noMicrophone ||
+    exposed ||
+    noRelay ||
+    lost => true,
     _ => false,
   };
 }
@@ -68,12 +77,20 @@ class CallDelays {
   /// For a relay to take a signal.
   final Duration delivery;
 
+  /// To find who may carry the call. It begins without them after that.
+  final Duration relays;
+
+  /// The same, when the call cannot do without them.
+  final Duration neededRelays;
+
   const CallDelays({
     this.ringing = const Duration(seconds: 60),
     this.connecting = const Duration(seconds: 30),
     this.ended = const Duration(seconds: 3),
     this.failed = const Duration(seconds: 12),
     this.delivery = const Duration(seconds: 8),
+    this.relays = const Duration(seconds: 6),
+    this.neededRelays = const Duration(seconds: 25),
   });
 }
 
@@ -183,6 +200,12 @@ class Calls extends ChangeNotifier {
   )
   withChat;
   final OpenCallLink openLink;
+
+  /// Finds the servers that may carry a call of a chat.
+  final Future<List<CallRelay>> Function(ChatService chat) findRelays;
+
+  /// Whether the other must not learn the address of this device.
+  final bool Function() hidesAddress;
   final LocalSignerFactory signerFactory;
   final EventVerifier verifier;
 
@@ -212,6 +235,8 @@ class Calls extends ChangeNotifier {
   Calls({
     required this.withChat,
     required this.openLink,
+    required this.findRelays,
+    required this.hidesAddress,
     required this.signerFactory,
     required this.verifier,
     this.onRing,
@@ -568,11 +593,17 @@ class Calls extends ChangeNotifier {
   /// Takes the microphone and the camera. False when the call ended, maybe
   /// for want of a microphone.
   Future<bool> _open(Call call, {required bool withCamera}) async {
+    final hidesAddress = this.hidesAddress();
     final CallLink link;
     try {
       link = await openLink(
         withCamera: withCamera,
         wantsVideo: call.isVideo,
+        relays: _relaysOf(
+          call,
+          within: hidesAddress ? delays.neededRelays : delays.relays,
+        ),
+        hidesAddress: hidesAddress,
         onState: (state) => _onLinkState(call, state),
         onCandidate: (candidate) => unawaited(
           _signal(
@@ -588,6 +619,9 @@ class Calls extends ChangeNotifier {
     } on ExposedByCallException {
       _finish(call, .exposed);
       return false;
+    } on NoCallRelayException {
+      _finish(call, .noRelay);
+      return false;
     }
     if (call.isOver || _disposed) {
       await link.close();
@@ -601,6 +635,22 @@ class Calls extends ChangeNotifier {
     unawaited(link.setSpeaker(call._speakerOn));
     notifyListeners();
     return true;
+  }
+
+  Future<List<CallRelay>> _relaysOf(
+    Call call, {
+    required Duration within,
+  }) async {
+    var found = const <CallRelay>[];
+    try {
+      await withChat(
+        call.me,
+        (chat) async => found = await findRelays(chat),
+      ).timeout(within);
+    } on Exception catch (e) {
+      debugPrint('No server carries the call: $e');
+    }
+    return found;
   }
 
   Future<void> _takeAnswer(Call call, String answer) async {

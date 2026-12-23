@@ -1,5 +1,8 @@
 import 'package:dostr_core/dostr_core.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:iolite/src/calls/call_relays.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/profile_editor.dart';
 import 'package:iolite/src/profiles.dart';
@@ -9,6 +12,7 @@ import 'package:iolite/src/ui/settings_screen.dart';
 import 'package:iolite/src/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_hidden_address.dart';
 import 'fake_language.dart';
 import 'local_chat.dart';
 
@@ -17,12 +21,21 @@ class _Services implements Services {
   final profiles = Profiles(NoProfile());
   @override
   final language = FakeLanguage();
+  @override
+  final hiddenAddress = FakeHiddenAddress();
+  @override
+  final callRelays = CallRelays(
+    MockClient((_) async => http.Response('{"name":"a relay"}', 200)),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Chat extends ChangeNotifier implements ChatService {
+  @override
+  final identityRelays = [RelayUrl.parse('wss://relay.example')];
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -115,6 +128,22 @@ void main() {
     await services.language.pick(const Locale('fr'));
     await tester.pumpAndSettle();
     expect(find.text('Français'), findsOneWidget);
+  });
+
+  testWidgets('the address is hidden in calls when asked', (tester) async {
+    await show(tester, width: 1200);
+    expect(services.hiddenAddress.value, isFalse);
+    expect(find.textContaining('which cannot hear you'), findsOneWidget);
+
+    await tester.tap(find.text('Hide your IP address in calls'));
+    await tester.pumpAndSettle();
+    expect(services.hiddenAddress.value, isTrue);
+    expect(find.textContaining('you cannot call'), findsOneWidget);
+
+    await tester.tap(find.text('Hide your IP address in calls'));
+    await tester.pumpAndSettle();
+    expect(services.hiddenAddress.value, isFalse);
+    expect(find.textContaining('you cannot call'), findsNothing);
   });
 
   testWidgets('the rows have round corners unless they reach the edges', (

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:iolite/src/calls/call_link.dart';
+import 'package:iolite/src/calls/call_relays.dart';
 import 'package:iolite/src/calls/call_signals.dart';
 
 /// Stands for WebRTC: it connects as soon as both sides have a description,
@@ -106,16 +107,26 @@ class FakeCallLinks {
   bool connects = true;
   bool isOnVpn = false;
 
+  bool hidesAddress = false;
+  Future<List<CallRelay>> Function() findRelays = () async => const [];
+
+  /// What the last one was given to go through.
+  List<CallRelay>? relays;
+
   FakeCallLink get last => opened.last;
 
   Future<CallLink> open({
     required bool withCamera,
     required bool wantsVideo,
+    required Future<List<CallRelay>> relays,
+    required bool hidesAddress,
     required void Function(CallLinkState state) onState,
     required void Function(CallCandidate candidate) onCandidate,
   }) async {
     if (!microphoneWorks) throw const NoMicrophoneException();
     if (isExposed) throw const ExposedByCallException();
+    final found = this.relays = await relays;
+    if (hidesAddress && found.isEmpty) throw const NoCallRelayException();
     final link = FakeCallLink(
       onState: onState,
       onCandidate: onCandidate,

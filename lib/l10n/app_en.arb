@@ -1209,6 +1209,10 @@
   "callNotDelivered": "The call did not go out. Check the connection of this device, then try again.",
   "callNotConnected": "The two devices did not find a way to each other. Another network may let them.",
   "callExposed": "On a Mac, a call goes around your VPN, and the other would learn your IP address. Call from a phone, or turn the VPN off for the time of the call.",
-  "callNotThroughVpn": "The call did not get through your VPN. iolite does not go around it, or the other would learn your IP address. Tor, for one, carries no calls.",
+  "callNotThroughVpn": "The call did not get through your VPN. iolite does not go around it, or the other would learn your IP address.",
+  "callWithoutRelay": "Your IP address stays hidden in calls, and no server was there to carry this one. Try again, or stop hiding it in the settings.",
+  "hideAddress": "Hide your IP address in calls",
+  "hideAddressHint": "Your calls then go through the server of one of your message relays. The other sees the address of that server, which cannot hear you.",
+  "hideAddressUnavailable": "None of your message relays carries calls: with this on, you cannot call.",
   "callLost": "The connection was lost."
 }

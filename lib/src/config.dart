@@ -186,8 +186,8 @@ const _iceServers = String.fromEnvironment(
 );
 
 /// By default, those that tell a device how the outside sees it (STUN) and
-/// carry nothing of the call. Two devices whose networks both refuse what comes
-/// from outside then need one that carries it (TURN), which has to be run.
+/// carry nothing of the call. Those that carry it (TURN) come from the message
+/// relays of the user: see `CallRelays`.
 ///
 /// Checked on 2026-12-23: both answer. No TURN server open to everyone was found.
 final iceServers = [

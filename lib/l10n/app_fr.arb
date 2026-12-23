@@ -514,6 +514,10 @@
   "callNotDelivered": "L'appel n'est pas parti. Vérifiez la connexion de cet appareil, puis réessayez.",
   "callNotConnected": "Les deux appareils n'ont pas trouvé de chemin l'un vers l'autre. Un autre réseau peut le permettre.",
   "callExposed": "Sur un Mac, un appel contourne votre VPN, et l'autre apprendrait votre adresse IP. Appelez depuis un téléphone, ou coupez le VPN le temps de l'appel.",
-  "callNotThroughVpn": "L'appel n'a pas pu passer par votre VPN. iolite ne le contourne pas, sinon l'autre apprendrait votre adresse IP. Tor, par exemple, ne transporte pas les appels.",
+  "callNotThroughVpn": "L'appel n'a pas pu passer par votre VPN. iolite ne le contourne pas, sinon l'autre apprendrait votre adresse IP.",
+  "callWithoutRelay": "Votre adresse IP reste masquée dans les appels, et aucun serveur n'a pu transporter celui-ci. Réessayez, ou cessez de la masquer dans les réglages.",
+  "hideAddress": "Masquer votre adresse IP dans les appels",
+  "hideAddressHint": "Vos appels passent alors par le serveur d'un de vos relais de messages. L'autre voit l'adresse de ce serveur, qui ne peut pas vous entendre.",
+  "hideAddressUnavailable": "Aucun de vos relais de messages ne transporte les appels : avec ce réglage, vous ne pouvez pas appeler.",
   "callLost": "La connexion a été perdue."
 }

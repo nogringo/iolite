@@ -528,6 +528,7 @@ String statusOf(AppLocalizations l10n, Call call) => switch (call.phase) {
     CallEnd.notDelivered => l10n.callNotDelivered,
     CallEnd.noMicrophone => l10n.microphoneRefused,
     CallEnd.exposed => l10n.callExposed,
+    CallEnd.noRelay => l10n.callWithoutRelay,
     CallEnd.lost when call.connectedAt == null =>
       call.isOnVpn ? l10n.callNotThroughVpn : l10n.callNotConnected,
     CallEnd.lost => l10n.callLost,

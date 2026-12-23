@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_service.dart';
 import '../push/push_subscriptions.dart';
 import '../services.dart';
 import 'centered_scroll.dart';
@@ -105,6 +106,7 @@ class SettingsScreen extends StatelessWidget {
               () =>
                   open(BlockedScreen(chat: chat, profiles: services.profiles)),
             ),
+            _HiddenAddressTile(services: services, chat: chat, shape: shape),
             entry(
               const Icon(Icons.language),
               l10n.language,
@@ -128,6 +130,65 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _HiddenAddressTile extends StatefulWidget {
+  final Services services;
+  final ChatService chat;
+  final ShapeBorder? shape;
+
+  const _HiddenAddressTile({
+    required this.services,
+    required this.chat,
+    required this.shape,
+  });
+
+  @override
+  State<_HiddenAddressTile> createState() => _HiddenAddressTileState();
+}
+
+class _HiddenAddressTileState extends State<_HiddenAddressTile> {
+  /// Null until it is known.
+  bool? _isOffered;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.services.hiddenAddress.value) _look();
+  }
+
+  Future<void> _look() async {
+    final isOffered = await widget.services.callRelays.isOffered(widget.chat);
+    if (mounted) setState(() => _isOffered = isOffered);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    return ValueListenableBuilder(
+      valueListenable: widget.services.hiddenAddress,
+      builder: (_, isHidden, _) => SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: SettingsScreen._gutter,
+        ),
+        shape: widget.shape,
+        secondary: const Icon(Icons.phone_locked_outlined),
+        title: Text(l10n.hideAddress),
+        subtitle: isHidden && _isOffered == false
+            ? Text(
+                l10n.hideAddressUnavailable,
+                style: TextStyle(color: scheme.error),
+              )
+            : Text(l10n.hideAddressHint),
+        value: isHidden,
+        onChanged: (isHidden) {
+          widget.services.hiddenAddress.set(isHidden);
+          if (isHidden) _look();
+        },
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'call_relays.dart';
 import 'call_signals.dart';
 
 enum CallLinkState {
@@ -25,6 +26,12 @@ class NoCameraException implements Exception {
 /// A call would tell the address that the VPN of the user hides.
 class ExposedByCallException implements Exception {
   const ExposedByCallException();
+}
+
+/// The address of the device is to stay hidden, and no server was found to carry
+/// the call.
+class NoCallRelayException implements Exception {
+  const NoCallRelayException();
 }
 
 /// The sound and the picture between this device and another, with the
@@ -70,12 +77,20 @@ abstract interface class CallLink {
 }
 
 /// Takes the microphone, and the camera [withCamera] when it can. Throws a
-/// [NoMicrophoneException], or an [ExposedByCallException].
+/// [NoMicrophoneException], an [ExposedByCallException] or a
+/// [NoCallRelayException].
 typedef OpenCallLink = Future<CallLink> Function({
   required bool withCamera,
 
   /// Whether to propose to receive a picture.
   required bool wantsVideo,
+
+  /// Those that may carry the call. It never fails.
+  required Future<List<CallRelay>> relays,
+
+  /// Whether the call only goes through them, for the other not to learn the
+  /// address of this device.
+  required bool hidesAddress,
   required void Function(CallLinkState state) onState,
   required void Function(CallCandidate candidate) onCandidate,
 });

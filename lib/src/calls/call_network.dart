@@ -23,7 +23,8 @@ Future<VpnAddresses?> findVpn() async {
 /// WebRTC on macOS sends from every network, whatever iolite asks of it.
 bool get goesAroundVpn => defaultTargetPlatform == TargetPlatform.macOS;
 
-/// Keeps out of a call the addresses that the VPN of the user hides.
+/// Keeps out of a call the addresses that the VPN of the user hides. With none,
+/// the other only learns that of a server which carries the call.
 class VpnAddresses {
   final Set<String> _addresses;
 

@@ -1,10 +1,10 @@
 # iolite-server
 
-iolite-server is the one server iolite needs. A single program holds an inbox relay, a push server, a scheduler and a file server, behind one domain, with one configuration and one data folder. It carries messages and files from one device to another and forgets them after four weeks. The devices and the data keys keep the history, and the relay is one of those that hold the data of the data keys.
+iolite-server is the one server iolite needs. A single program holds an inbox relay, a push server, a scheduler, a file server and a TURN server for calls, behind one domain, with one configuration and one data folder. It carries messages and files from one device to another and forgets them after four weeks. The devices and the data keys keep the history, and the relay is one of those that hold the data of the data keys.
 
 This document fixes what each service accepts, keeps, refuses and learns, and what iolite changes to use them. What a notification looks like is out of its scope.
 
-Status: the server is written, with its four services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. iolite uses its four services by default: a new identity receives its messages on its relay and its files on its file server, the messages to send later wait on its scheduler, and the notifications of Android and of browsers come from its push server. A build may name others: see the [README](../README.md#run) and the [open points](#open-points).
+Status: the server is written, with its five services and its web admin. So is all that iolite changes to use them, below. The server of iolite runs at `inbox.iolite.uid.ovh`. iolite uses them by default: a new identity receives its messages on its relay and its files on its file server, the messages to send later wait on its scheduler, and the notifications of Android and of browsers come from its push server. The TURN server comes after the version 0.5.0. A build may name others: see the [README](../README.md#run) and the [open points](#open-points).
 
 ## Principles
 
@@ -42,6 +42,7 @@ Status: the server is written, with its four services and its web admin. So is a
 | Scheduler | [scheduler-dvm](https://github.com/nogringo/scheduler-dvm), as a library | the same, its settings from the configuration, its admin replaced by the one of the server |
 | Inbox relay | the relay that scheduler-dvm embeds: `LocalRelay` of nostr-sdk, with LMDB | the rules of an inbox, the retention, NIP-9a |
 | File server | new | all of it, for the small part of Blossom iolite needs |
+| TURN server | the `turn` crate of [webrtc-rs](https://github.com/webrtc-rs/webrtc), as a library | who may use it, its limits, its listener in TCP |
 
 ### One domain
 
@@ -51,6 +52,8 @@ Status: the server is written, with its four services and its web admin. So is a
 | `wss://<host>/scheduler` and its NIP-11 document | scheduler |
 | `https://<host>/push` | push server: `/push/v1/info`, `/push/v1/subscriptions`, `/push/n/<token>` |
 | `https://<host>/upload`, `https://<host>/<sha256>` | file server. BUD-01 wants it at the root of the domain |
+| `https://<host>/turn` | credentials for the TURN server |
+| `<host>:3478`, in UDP and in TCP | TURN server. It does not go through the reverse proxy |
 | `https://<host>/healthz`, `/metrics`, `/admin` | the operator |
 
 The scheduler keeps a relay of its own, on its own path. iolite authenticates as the identity on the inbox relay, and signs each request to the scheduler with a key made for it. On one address, a client would send both over one connection and tie the two together.
@@ -70,7 +73,8 @@ The server is written in Rust, since the two services that exist are. A Docker i
 When one service calls another at the address of this server, the call does not leave the program:
 
 - the inbox relay gives an event to the push server directly, when the callback of the subscription starts with `https://<host>/push/`,
-- the scheduler gives a message to the inbox relay directly, when the relay to publish on is `wss://<host>`.
+- the scheduler gives a message to the inbox relay directly, when the relay to publish on is `wss://<host>`,
+- the TURN server hands what one of its relays sends to another one directly, when both devices of a call go through it.
 
 The rules and the answers are the same as from outside, except the limit per address, which would count every scheduled message as one sender. Many home networks cannot reach their own public address, and the server has to work there too.
 
@@ -266,6 +270,40 @@ Files share their domain with the other services, so a file must never run as a 
 - A PNG sent as `application/octet-stream` is refused.
 - A file downloaded every day is gone after 28 days.
 
+## 5. TURN server
+
+It carries the sound and the picture of a call when the two devices do not reach each other: behind two networks that refuse what comes from outside, or through a VPN that carries no UDP, such as Tor. It also lets a user hide their IP address from the person they call. WebRTC encrypts a call from one device to the other, so the server cannot hear it.
+
+### Who may use it
+
+Whoever has an inbox on the relay. One side of a call is enough, the other needs no account here.
+
+1. The NIP-11 document of the relay has a `turn` field, `https://<host>/turn`. It is not part of NIP-11, and another app may read it too.
+2. `GET /turn` with a kind 27235 (NIP-98) signed by the identity gives a name and a password, both random, that open relays for 10 minutes. The same ones come back while they have five minutes left. They stay in memory.
+3. A call that began goes on after that. Whoever loses their inbox, or gets blocked, opens nothing new.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Relays per person | 24 |
+| Carried per person | 10 GB a day, both ways |
+| Ports of the relays | 50, from 61000 to 61049, above those Linux takes for itself |
+| Connections in TCP | 512, and 32 for one network |
+| Where a relay sends | public IPv4 addresses. Not those of the network of the server, nor its own, save for its other relays |
+
+### Choices
+
+- **In the program, not coturn next to it.** One container stays one container, and who may use it follows the inbox at once, without a secret that two programs share.
+- **No TLS on its port.** The call is already encrypted, and the name says nothing of the person. TLS would hide from the network that this is a call, which its shape gives away, and would need the certificate that the proxy holds.
+- **Off by default**, since it needs ports that the proxy does not open. The Docker Compose file turns it on and publishes them.
+
+### Done when
+
+- Two devices behind networks that both refuse what comes from outside complete a call.
+- A phone behind a Tor VPN completes a call.
+- With the address hidden, neither the offer nor the candidates hold an address of the device.
+
 ## What iolite changes
 
 ### For the relay
@@ -342,6 +380,11 @@ The default scheduler is the one of this server: iolite holds its address and it
 7. **Scheduled files go to the public servers of today.** They may leave up to a year later, and this one would have deleted them.
 8. **The profile picture stays where it is**, on servers that keep it.
 
+### For calls
+
+1. **It finds the server by the message relays of the user**, in their NIP-11 documents, when a call starts and while the microphone opens. A call waits for it six seconds at most, then goes without.
+2. **A setting hides the IP address**, off by default since the call then takes a longer way. WebRTC then only uses the TURN server (`iceTransportPolicy: 'relay'`), and iolite takes any other address out of what it tells. Without a server, there is no call.
+
 ### For the history
 
 A new device used to read the messages others sent from the message relays. With four weeks of retention, it would miss the older ones. So iolite copies each message, reaction and deletion it opens under the data keys, as [data-keys.md](data-keys.md#copy-of-a-received-message) describes. It costs the identity nothing: the copy is signed by the data key, and the inbox empties by itself. A new identity then needs no relay that keeps messages for long in its kind 10050. It names this one and `wss://relay.nostrcheck.me`, which also shows each message to its recipient alone, for the days when this one is down. An existing identity keeps the relays it has.
@@ -358,6 +401,7 @@ Files older than four weeks are not on a new device. That is the price of the re
 | Push server | the endpoint of a device, the wraps it carries and so the identity they are for, the address of the app when it subscribes | who writes, what is said |
 | Scheduler | who a scheduled message is for and when it goes out, the address it was sent from | who writes it, what is said |
 | File server | the size of a file, the addresses that upload and download it, and its recipient when it was sent to their inbox | what it is, who sent it |
+| TURN server | who asks for credentials, the addresses of both ends of a call it carries, when, and how much goes through | what is said or shown |
 | Push service and distributor | when the device gets a push, and its size | the identity, any event |
 | Apple, on iOS and macOS | when the device gets a push, the wrap it carries and so the identity it is for, and the Apple account of the device | who writes, what is said |
 
@@ -411,6 +455,14 @@ announce = false
 [files]
 enabled = true
 max_storage = "50 GB"
+
+[turn]
+enabled = false
+listen = "0.0.0.0:3478"
+ports = "61000-61049"
+# The public IPv4 address of the machine. Without it, the one of the domain.
+# address = "203.0.113.7"
+bytes_per_person = "10 GB"
 ```
 
 The limits of this document have their keys too, with these values as defaults. The image puts its data in `/data` and listens on every address.
@@ -448,6 +500,7 @@ The web admin, at `/admin`, shows what the server stores, the push services that
 6. Copies of the received messages under the data keys, then the end of the second relay.
 7. The web admin.
 8. Push on iOS and macOS, through APNs.
+9. The TURN server.
 
 Each step is useful without the next.
 

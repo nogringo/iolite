@@ -25,6 +25,7 @@ import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_hidden_address.dart';
 import 'fake_language.dart';
 import 'fake_push.dart';
 import 'local_chat.dart';
@@ -38,6 +39,8 @@ class _Services implements Services {
   final profiles = Profiles(NoProfile());
   @override
   final language = FakeLanguage();
+  @override
+  final hiddenAddress = FakeHiddenAddress();
 
   @override
   List<String> get identities => const [];

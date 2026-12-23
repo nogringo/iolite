@@ -21,8 +21,10 @@ import 'package:http/http.dart' as http;
 
 import '../l10n/app_localizations.dart';
 import 'calls/call_alerts.dart';
+import 'calls/call_relays.dart';
 import 'calls/call_sounds.dart';
 import 'calls/calls.dart';
+import 'calls/hidden_address.dart';
 import 'calls/system_calls.dart';
 import 'calls/webrtc_link.dart';
 import 'chat/chat_service.dart';
@@ -89,6 +91,7 @@ class Services {
   final WrapKeys wrapKeys;
   final GiftWrap giftWrap;
   final Language language;
+  final HiddenAddress hiddenAddress;
 
   /// The relay lists found since the app started.
   final MemoryEventCache lists;
@@ -122,12 +125,16 @@ class Services {
   late final Calls calls = Calls(
     withChat: withChat,
     openLink: WebRtcLink.open,
+    findRelays: callRelays.of,
+    hidesAddress: () => hiddenAddress.value,
     signerFactory: signerFactory,
     verifier: _verifier,
     onRing: (chat, call) => _callAlerts.ring(chat, call),
     onGone: (chat, id, {missedFrom}) =>
         _callAlerts.withdraw(chat, id, missedFrom: missedFrom),
   );
+
+  late final callRelays = CallRelays(http.Client());
 
   /// The calls out of iolite, null where only its window shows them.
   final systemCalls = SystemCalls.isSupported ? SystemCalls() : null;
@@ -169,6 +176,7 @@ class Services {
     required this.wrapKeys,
     required this.giftWrap,
     required this.language,
+    required this.hiddenAddress,
     required this.lists,
     required this._verifier,
   });
@@ -222,9 +230,9 @@ class Services {
       webOptions: WebOptions(dbName: 'iolite', publicKey: 'iolite'),
     );
 
-    final language = await Language.load(
-      await openLocalStore('iolite_settings'),
-    );
+    final settings = await openLocalStore('iolite_settings');
+    final language = await Language.load(settings);
+    final hiddenAddress = await HiddenAddress.load(settings);
 
     late final Services services;
     final queueStore = await openLocalStore('iolite_queue');
@@ -288,6 +296,7 @@ class Services {
         signerFactory: signerFactory,
       ),
       language: language,
+      hiddenAddress: hiddenAddress,
       lists: cache,
       verifier: verifier,
     );
