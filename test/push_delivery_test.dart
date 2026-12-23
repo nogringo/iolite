@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/calls/call_signals.dart';
 import 'package:iolite/l10n/app_localizations.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
@@ -92,6 +93,7 @@ void main() {
   late _Tray tray;
   late bool isInFront;
   late List<NotificationTarget> opened;
+  late List<String> calls;
   late MessageNotifications notifications;
   late PushDelivery delivery;
 
@@ -176,6 +178,7 @@ void main() {
         relayManager: relayManager,
         eventVerifier: Bip340EventVerifier(),
       ),
+      onCall: (_, wrap) async => calls.add(wrap.id),
       isShown: (_) => isInFront,
       patience: const Duration(seconds: 2),
     );
@@ -193,6 +196,7 @@ void main() {
     tray = _Tray();
     isInFront = false;
     opened = [];
+    calls = [];
     await store.write(Tables.names, {
       for (final (signer, name) in [(alice, 'Alice'), (bob, 'Bob')])
         signer.publicKey: jsonEncode({
@@ -248,6 +252,60 @@ void main() {
     );
     expect(withAlice['body'], 'Two');
     expect(tray.rang, hasLength(3));
+  });
+
+  test('what sets up a call goes to the calls', () async {
+    Future<Nip01Event> callWrap() async => (await wrapCallEvent(
+      await alice.sign(
+        callEvent(
+          CallSignalKind.offer,
+          sender: alice.publicKey,
+          recipient: me.publicKey,
+          callId: 'call',
+        ),
+      ),
+      recipient: me.publicKey,
+      signerFactory: _factory,
+    )).event;
+    final small = await callWrap();
+    await push(small);
+    expect(calls, [small.id]);
+
+    // most are too large for a push
+    final large = await callWrap();
+    // as an iolite-server keeps it, for a minute
+    relay.onMessage = (client, message) {
+      if (message case ['REQ', final String id, {'ids': [final asked]}]) {
+        if (asked == large.id) client.send(['EVENT', id, large.toJson()]);
+        client.send(['EOSE', id]);
+        return true;
+      }
+      return false;
+    };
+    Future<void> named(String id) => delivery.receive(
+      me.publicKey,
+      PushedId(id, RelayUrl.parse(relay.url), kind: kCallWrapKind),
+    );
+    await named(large.id);
+    expect(calls, [small.id, large.id]);
+
+    await named((await callWrap()).id);
+    expect(calls, hasLength(2));
+    expect(tray.shown, isEmpty, reason: 'the call is over');
+  });
+
+  test('a missed call stays until the user looks at it', () async {
+    await notifications.showMissedCall(
+      me.publicKey,
+      peer: alice.publicKey,
+      name: 'Alice',
+      isVideo: true,
+    );
+    await notifications.showCall(me.publicKey, name: 'Bob', isVideo: false);
+    await withChat(me.publicKey, notifications.clearRead);
+    expect(tray.bodies, ['Missed video call', 'Voice call']);
+    await notifications.clearCall(me.publicKey);
+    expect(tray.titles, ['Alice']);
   });
 
   test('a burst rings once for each conversation', () async {

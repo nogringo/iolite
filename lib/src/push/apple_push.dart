@@ -74,6 +74,10 @@ class ApplePush implements PushDevice, NotificationShelf {
   @override
   bool get isBrowser => false;
 
+  // Apple has to grant iolite the right to show nothing for a push first
+  @override
+  bool get ringsForCalls => false;
+
   @override
   Future<void> listen(void Function(PushDeviceEvent event) onEvent) async =>
       _onEvent = onEvent;

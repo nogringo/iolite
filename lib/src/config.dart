@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 
@@ -173,4 +175,22 @@ const nostrConnectRelays = [
   'wss://promenade.fiatjaf.com',
   'wss://relay.ditto.pub',
   'wss://relay.primal.net',
+];
+
+/// How the devices of a call find each other: a list of `RTCIceServer` of
+/// WebRTC, in JSON.
+const _iceServers = String.fromEnvironment(
+  'ICE_SERVERS',
+  defaultValue:
+      '[{"urls":["stun:stun.cloudflare.com:3478","stun:turn.data.haus:3478"]}]',
+);
+
+/// By default, those that tell a device how the outside sees it (STUN) and
+/// carry nothing of the call. Two devices whose networks both refuse what comes
+/// from outside then need one that carries it (TURN), which has to be run.
+///
+/// Checked on 2026-12-23: both answer. No TURN server open to everyone was found.
+final iceServers = [
+  for (final server in jsonDecode(_iceServers) as List)
+    (server as Map).cast<String, dynamic>(),
 ];

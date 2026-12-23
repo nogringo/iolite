@@ -4,11 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'src/calls/webrtc_link.dart';
 import 'src/config.dart';
 import 'src/data_keys/data_key_list.dart';
 import 'src/desktop_tray.dart';
 import 'src/self_list.dart';
 import 'src/services.dart';
+import 'src/ui/call_layer.dart';
 import 'src/ui/data_relays_screen.dart';
 import 'src/ui/home_screen.dart';
 import 'src/ui/identity_menu.dart';
@@ -93,7 +95,16 @@ class IoliteApp extends StatelessWidget {
       darkTheme: IoliteTheme.dark,
       builder: (context, child) => Stack(
         children: [
-          child ?? const SizedBox.shrink(),
+          CallLayer(
+            calls: services.calls,
+            profiles: services.profiles,
+            hasSeveralIdentities: () => services.identities.length > 1,
+            onAnswer: (call, {required withCamera}) =>
+                unawaited(services.answer(call, withCamera: withCamera)),
+            mayLeave: () async => await services.systemCalls?.unlock() ?? true,
+            isPhone: WebRtcLink.hasEarpiece,
+            child: child ?? const SizedBox.shrink(),
+          ),
           PendingRequests(services: services),
         ],
       ),
@@ -138,6 +149,7 @@ class _Root extends StatelessWidget {
             links: services.links,
             push: services.push,
             toOpen: services.toOpen,
+            calls: services.calls,
           ),
         },
       );

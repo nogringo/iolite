@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import '../calls/calls.dart';
 import '../chat/chat_service.dart';
 import '../chat/deliveries.dart';
 import '../chat/models.dart';
@@ -467,6 +468,9 @@ class ChatView extends StatefulWidget {
   /// Opens another conversation: the one a message was forwarded to.
   final void Function(Conversation conversation)? onOpen;
 
+  /// Null where the user cannot call.
+  final Calls? calls;
+
   const ChatView({
     super.key,
     required this.chat,
@@ -478,6 +482,7 @@ class ChatView extends StatefulWidget {
     this.newRecorder = VoiceRecorder.new,
     this.linkPreviews,
     this.onOpen,
+    this.calls,
   });
 
   @override
@@ -1110,6 +1115,16 @@ class _ChatViewState extends State<ChatView> {
                   ),
                   icon: const Icon(Icons.timer_outlined),
                   onPressed: _chat.canWrite ? pickTimer : null,
+                ),
+              if (widget.calls case final calls?
+                  when !isGroup &&
+                      others.first != _chat.me &&
+                      Calls.mayRing(_chat, others.first))
+                _CallButton(
+                  calls: calls,
+                  onCall: (isVideo) => unawaited(
+                    calls.start(_chat, others.first, isVideo: isVideo),
+                  ),
                 ),
               PopupMenuButton<VoidCallback>(
                 tooltip: l10n.conversationActions,
@@ -2808,5 +2823,27 @@ class _ReactionsDialog extends StatelessWidget {
         child: Text(context.l10n.close),
       ),
     ],
+  );
+}
+
+class _CallButton extends StatelessWidget {
+  final Calls calls;
+  final void Function(bool isVideo) onCall;
+
+  const _CallButton({required this.calls, required this.onCall});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: calls,
+    builder: (context, _) => PopupMenuButton<bool>(
+      tooltip: context.l10n.call,
+      enabled: !calls.isBusy,
+      icon: const Icon(Icons.call_outlined),
+      onSelected: onCall,
+      itemBuilder: (context) => [
+        MenuItem(value: false, child: Text(context.l10n.voiceCall)),
+        MenuItem(value: true, child: Text(context.l10n.videoCall)),
+      ],
+    ),
   );
 }

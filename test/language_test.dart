@@ -10,6 +10,8 @@ import 'package:iolite/src/ui/identity_menu.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_call_link.dart';
+import 'fake_calls.dart';
 import 'local_chat.dart';
 
 class _Services implements Services {
@@ -21,6 +23,8 @@ class _Services implements Services {
   final profiles = Profiles(NoProfile());
   @override
   final identities = const [];
+  @override
+  final calls = fakeCallsOf(FakeCallChat(), FakeCallLinks());
 
   _Services(this.language);
 

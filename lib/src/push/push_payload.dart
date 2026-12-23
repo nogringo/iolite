@@ -22,7 +22,10 @@ sealed class PushPayload {
         return parsed == null ? null : PushedEvent(parsed);
       case {'id': final String id, 'relay': final String url}:
         final relay = RelayUrl.tryParse(url);
-        return relay == null ? null : PushedId(id, relay);
+        final kind = json['kind'];
+        return relay == null
+            ? null
+            : PushedId(id, relay, kind: kind is int ? kind : null);
       case {'sync': true}:
         return const PushedSync();
       default:
@@ -46,7 +49,10 @@ final class PushedEvent extends PushPayload {
 final class PushedId extends PushPayload {
   final String id;
   final RelayUrl relay;
-  const PushedId(this.id, this.relay);
+
+  /// Null when the relay did not give the event to the push server.
+  final int? kind;
+  const PushedId(this.id, this.relay, {this.kind});
 }
 
 /// Events were held back: the relays have them.

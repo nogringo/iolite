@@ -4,8 +4,7 @@ import 'dart:math';
 import 'package:dostr_core/dostr_core.dart';
 
 import 'chat_store.dart';
-
-typedef RelayOutcomes = Map<RelayUrl, RelayRequestOutcome>;
+import 'relay_watch.dart';
 
 /// The events of one filter on a few relays: those that come while it is
 /// open, and those already there, read page after page since a relay serves
@@ -57,11 +56,17 @@ class RelayHistory {
   /// For what was offline for longer than that.
   static const _readWholeEvery = 30 * 24 * 60 * 60;
 
-  final _live = <RelayUrl, RelayReq>{};
-
-  /// The relays that are not listened to, until they can be reached.
-  final _lost = <RelayUrl, Timer>{};
-  final _attempts = <RelayUrl, int>{};
+  late final _live = RelayWatch(
+    relayManager: relayManager,
+    reqs: reqs,
+    relays: relays,
+    // the pages give the rest. No `since`: what is new to the relay may have
+    // any date
+    filter: filter.clone()..limit = 1,
+    auth: auth,
+    onEvent: onEvent,
+    onOutcomes: _onOutcomes,
+  );
   final _pages = <RelayReq>{};
   final _caughtUp = <RelayUrl>{};
   final _reading = <RelayUrl>{};
@@ -72,64 +77,20 @@ class RelayHistory {
   final _retries = <RelayUrl, Timer>{};
   var _closed = false;
 
-  void open() => relays.forEach(_listenTo);
+  void open() => _live.open();
 
-  void _listenTo(RelayUrl relay) {
-    final req = _live[relay] = reqs.req(
-      // the pages give the rest. No `since`: what is new to the relay may
-      // have any date
-      relays: {
-        relay: [filter.clone()..limit = 1],
-      },
-      closeOnEose: false,
-      auth: auth,
-    );
-    req.events.listen((received) => onEvent(received.event));
-    req.outcomesStream.listen((outcomes) {
-      if (_closed) return;
-      if (outcomes[relay]?.status != RelayRequestStatus.eose) {
-        _caughtUp.remove(relay);
-      } else if (_caughtUp.add(relay)) {
-        _attempts.remove(relay);
-        // the first time, and each time its connection comes back
-        _read(relay);
-      }
-      onOutcomes(outcomes);
-    });
-    unawaited(
-      req.done.then((outcomes) {
-        if (_closed) return;
-        switch (outcomes[relay]?.status) {
-          case RelayRequestStatus.notSent || RelayRequestStatus.disconnected:
-            _listenLater(relay);
-          default:
-          // it refused, and would again
-        }
-      }),
-    );
-  }
-
-  void _listenLater(RelayUrl relay) {
-    final attempts = _attempts.update(relay, (n) => n + 1, ifAbsent: () => 0);
-    _lost[relay] = Timer(
-      Duration(seconds: 2 << min(attempts, 5)),
-      () => _reach(relay),
-    );
-  }
-
-  Future<void> _reach(RelayUrl relay) async {
-    _lost.remove(relay)?.cancel();
-    // a REQ alone leaves a relay that just failed alone for a minute
-    final (:connected, failure: _) = await relayManager.connectRelay(relay);
-    if (_closed) return;
-    connected ? _listenTo(relay) : _listenLater(relay);
+  void _onOutcomes(RelayUrl relay, RelayOutcomes outcomes) {
+    if (outcomes[relay]?.status != RelayRequestStatus.eose) {
+      _caughtUp.remove(relay);
+    } else if (_caughtUp.add(relay)) {
+      // the first time, and each time its connection comes back
+      _read(relay);
+    }
+    onOutcomes(outcomes);
   }
 
   /// Tries now the relays that were out of reach.
-  void retryNow() {
-    _attempts.clear();
-    _lost.keys.toList().forEach(_reach);
-  }
+  void retryNow() => _live.retryNow();
 
   Future<void> _read(RelayUrl relay) async {
     _retries.remove(relay)?.cancel();
@@ -217,9 +178,9 @@ class RelayHistory {
 
   Future<void> close() async {
     _closed = true;
-    for (final retry in [..._retries.values, ..._lost.values]) {
+    for (final retry in _retries.values) {
       retry.cancel();
     }
-    await Future.wait([..._live.values, ..._pages].map((req) => req.close()));
+    await Future.wait([_live.close(), for (final page in _pages) page.close()]);
   }
 }

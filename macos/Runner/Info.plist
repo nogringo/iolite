@@ -45,9 +45,9 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>iolite reads the QR codes of the people you want to write to.</string>
+	<string>iolite sends your picture in video calls, and reads the QR codes of the people you want to write to.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>iolite records the voice messages you send.</string>
+	<string>iolite sends your voice in calls, and records the voice messages you send.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

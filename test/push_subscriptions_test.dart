@@ -158,6 +158,23 @@ void main() {
     expect(device.instances.keys.single, isNot(contains(signer.publicKey)));
   });
 
+  test('a device that rings for calls asks for them, also later', () async {
+    List<Object?> kinds() =>
+        (jsonDecode(subscriptionsOn(relay).last.getFirstTag('filter')!)
+                as Map)['kinds']
+            as List;
+    await push.turnOn(signer);
+    expect(kinds(), [1059]);
+
+    // a new version of iolite
+    device.ringsForCalls = true;
+    signer.signed.clear();
+    await push.keepUp(signer, now: true);
+    expect(kinds(), [1059, 21059]);
+    await push.keepUp(signer, now: true);
+    expect(signer.signed.where((event) => event.kind == 30390), hasLength(1));
+  });
+
   test('an Apple device takes its callback from the answer', () async {
     device.isApple = true;
     server.isMute = true;

@@ -5,9 +5,11 @@ import 'dart:math';
 import 'package:collection/collection.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../calls/call_signals.dart' show kCallWrapKind;
 import '../chat/models.dart' show expirationOf, hexOf;
 import '../storage/local_store.dart';
 import 'push_device.dart';
@@ -392,6 +394,7 @@ class PushSubscriptions extends ChangeNotifier {
         before != null &&
         registration.holds(before) &&
         setEquals(_relaysIn(before), wanted) &&
+        _filterIn(before) == _filterFor(registration.pubkey) &&
         (expirationOf(before) ?? 0) > _now() + _renewedBefore.inSeconds;
     if (stands && registration.relays.containsAll(wanted)) return;
 
@@ -418,6 +421,21 @@ class PushSubscriptions extends ChangeNotifier {
     }
   }
 
+  String _filterFor(String pubkey) => jsonEncode(
+    Filter(
+      kinds: [
+        GiftWrap.kGiftWrapEventKind,
+        if (device.ringsForCalls) kCallWrapKind,
+      ],
+      pTags: [pubkey],
+    ).toJson(),
+  );
+
+  static String? _filterIn(Nip01Event subscription) => [
+    for (final tag in subscription.tags)
+      if (tag case ['filter', final filter, ...]) filter,
+  ].firstOrNull;
+
   Future<Nip01Event> _sign(
     PushRegistration registration,
     Set<RelayUrl> relays,
@@ -425,7 +443,6 @@ class PushSubscriptions extends ChangeNotifier {
   ) async {
     final now = _now();
     final pubkey = registration.pubkey;
-    final filter = Filter(kinds: [1059], pTags: [pubkey]);
     try {
       return await signer.sign(
         Nip01Event(
@@ -434,7 +451,7 @@ class PushSubscriptions extends ChangeNotifier {
           tags: [
             ['d', registration.d],
             for (final relay in relays) ['relay', relay],
-            ['filter', jsonEncode(filter.toJson())],
+            ['filter', _filterFor(pubkey)],
             ['include_event'],
             ['ignore_self'],
             ['callback', registration.callback!],

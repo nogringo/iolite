@@ -19,6 +19,7 @@ object IoliteEngine {
     private fun create(context: Context) = FlutterEngine(context).apply {
         // an activity does it, but a push starts the app without one
         localizationPlugin.sendLocalesToFlutter(context.resources.configuration)
+        SystemCalls.attach(dartExecutor.binaryMessenger, context)
         dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
     }
 }

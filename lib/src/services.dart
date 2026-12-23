@@ -20,6 +20,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../l10n/app_localizations.dart';
+import 'calls/call_alerts.dart';
+import 'calls/call_sounds.dart';
+import 'calls/calls.dart';
+import 'calls/system_calls.dart';
+import 'calls/webrtc_link.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'chat/file_servers.dart';
@@ -112,6 +117,32 @@ class Services {
   /// opens it.
   final toOpen = ValueNotifier<NotificationTarget?>(null);
 
+  final EventVerifier _verifier;
+
+  late final Calls calls = Calls(
+    withChat: withChat,
+    openLink: WebRtcLink.open,
+    signerFactory: signerFactory,
+    verifier: _verifier,
+    onRing: (chat, call) => _callAlerts.ring(chat, call),
+    onGone: (chat, id, {missedFrom}) =>
+        _callAlerts.withdraw(chat, id, missedFrom: missedFrom),
+  );
+
+  /// The calls out of iolite, null where only its window shows them.
+  final systemCalls = SystemCalls.isSupported ? SystemCalls() : null;
+
+  late final _callAlerts = CallAlerts(
+    calls: calls,
+    profiles: profiles,
+    l10n: _l10n,
+    sounds: CallSounds(),
+    system: systemCalls,
+    notifications: () => _notifications,
+    isInFront: () => systemCalls != null ? _isInFront : _hasFocus,
+    onAnswer: answer,
+  );
+
   late final _saved = SavedIdentities(storage: secureStorage, codec: codec);
   NostrSigner? _restored;
   Future<void> _sessionChange = Future.value();
@@ -139,6 +170,7 @@ class Services {
     required this.giftWrap,
     required this.language,
     required this.lists,
+    required this._verifier,
   });
 
   /// The https urls where a bunker asks the user to approve a request.
@@ -257,8 +289,11 @@ class Services {
       ),
       language: language,
       lists: cache,
+      verifier: verifier,
     );
     services._restored = await services._saved.restore();
+    // hears at once what the user did with a call, and signs for it
+    services._callAlerts.update();
     if (pushServer != '' && UnifiedPushDevice.isSupported) {
       await services._openPush(verifier, UnifiedPushDevice());
     } else if (pushServer != '' && ApplePush.isSupported) {
@@ -319,6 +354,7 @@ class Services {
       notifications: notifications,
       verifier: verifier,
       reqs: reqs,
+      onCall: calls.receive,
       isShown: (pubkey) => _isInFront && session.value?.pubkey == pubkey,
     );
     push = PushSubscriptions(
@@ -390,9 +426,16 @@ class Services {
     final signer = _restored;
     _restored = null;
     if (signer != null && session.value == null) unawaited(_show(signer));
-    AppLifecycleListener(onResume: wake, onStateChange: (_) => _tellShown());
+    AppLifecycleListener(
+      onResume: wake,
+      onStateChange: (_) {
+        _tellShown();
+        _callAlerts.update();
+      },
+    );
     links.listen();
     unawaited(_notifications?.openLaunching());
+    if (_callAlerts.answered case final call?) unawaited(switchTo(call.me));
     unawaited(_keepPushUp());
   }
 
@@ -453,14 +496,30 @@ class Services {
     }
   }
 
-  /// Follows the chat of the session: what was read needs no notification, and
+  /// Answers [call], as the identity it is for.
+  Future<void> answer(Call call, {bool withCamera = true}) async {
+    await switchTo(call.me);
+    await calls.accept(call, withCamera: withCamera);
+  }
+
+  /// Ends the call of the identity that leaves.
+  Future<void> _endCall() async {
+    final call = calls.current;
+    if (call != null && call.me == session.value?.pubkey) {
+      await calls.hangUp(call);
+    }
+  }
+
+  /// Follows the chat of the session: the calls to it ring, what was read needs no notification, and
   /// other message relays have to be asked to wake this device. Without push for
   /// the identity, what comes while the window does not have the focus is
   /// notified here.
   Future<void> _followChat(Session current, ChatService chat) async {
+    await chat.opened;
+    if (!identical(current, session.value)) return;
+    calls.follow(chat);
     final (push, notifications) = (this.push, _notifications);
     if (notifications == null) return;
-    await chat.opened;
     final arrivals = Arrivals(chat);
     switch (notifications.shelf) {
       case final DesktopShelf shelf:
@@ -498,6 +557,7 @@ class Services {
     unawaited(relayManager.reconnectClosedConnections());
     unawaited(queue.retryNow());
     session.value?.wake();
+    calls.wake();
     unawaited(_notifications?.openLaunching());
     unawaited(_keepPushUp());
     unawaited(_clearSeen());
@@ -523,6 +583,7 @@ class Services {
     NostrSigner signer, {
     List<NostrSigner> dataKeys = const [],
   }) async {
+    await _endCall();
     await _saved.add(signer);
     await _show(signer, dataKeys: dataKeys);
   }
@@ -531,6 +592,7 @@ class Services {
   /// logged in.
   Future<void> switchTo(String pubkey) async {
     if (pubkey == session.value?.pubkey) return;
+    await _endCall();
     final signer = await _saved.select(pubkey);
     if (signer != null) await _show(signer);
   }
@@ -588,6 +650,7 @@ class Services {
   }
 
   Future<void> _forgetPush(String pubkey) async {
+    await _endCall();
     await push?.forget(pubkey);
     await _notifications?.clear(pubkey);
   }
@@ -603,6 +666,7 @@ class Services {
     bool erases = false,
   }) {
     final previous = session.value;
+    calls.unfollow();
     final next = session.value = signer == null
         ? null
         : Session(this, signer, onChat: _followChat);

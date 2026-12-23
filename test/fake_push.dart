@@ -25,6 +25,9 @@ class FakeDevice implements PushDevice {
   @override
   var isBrowser = false;
 
+  @override
+  var ringsForCalls = false;
+
   /// Gives Apple device tokens, whose callback comes in the answer of the server.
   var isApple = false;
 

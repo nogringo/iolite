@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 
+import '../calls/call_signals.dart';
 import '../chat/chat_service.dart';
 import 'message_notifications.dart';
 import 'push_payload.dart';
@@ -18,6 +19,9 @@ class PushDelivery {
   final MessageNotifications notifications;
   final EventVerifier verifier;
   final RelayReqs reqs;
+
+  /// Takes what sets up a call.
+  final Future<void> Function(ChatService chat, Nip01Event wrap) onCall;
 
   /// Whether the user has the messages of an identity before their eyes.
   final bool Function(String pubkey) isShown;
@@ -36,6 +40,7 @@ class PushDelivery {
     required this.notifications,
     required this.verifier,
     required this.reqs,
+    required this.onCall,
     required this.isShown,
     this.patience = const Duration(seconds: 10),
   });
@@ -64,6 +69,10 @@ class PushDelivery {
         final events = await _eventsOf(payload, chat);
         if (events == null) isUnopened = true;
         for (final event in events ?? const <Nip01Event>[]) {
+          if (event.kind == kCallWrapKind) {
+            await onCall(chat, event).timeout(patience, onTimeout: () {});
+            continue;
+          }
           final ReceivedMessage? received;
           try {
             received = await chat.receive(event).timeout(patience);
@@ -107,7 +116,7 @@ class PushDelivery {
     ChatService chat,
   ) async {
     final wraps = Filter(
-      kinds: [GiftWrap.kGiftWrapEventKind],
+      kinds: [GiftWrap.kGiftWrapEventKind, kCallWrapKind],
       pTags: [chat.me],
     );
     switch (payload) {
@@ -117,11 +126,13 @@ class PushDelivery {
         return wraps.matches(event) && await verifier.verify(event)
             ? [event]
             : const [];
-      case PushedId(:final id, :final relay):
+      case PushedId(:final id, :final relay, :final kind):
         // the push server does not choose where the identity logs in
         if (!chat.identityRelays.contains(relay)) return const [];
         final events = await _ask(chat, [relay], wraps..ids = [id]);
-        return events == null || events.isEmpty ? null : events;
+        if (events != null && events.isNotEmpty) return events;
+        // the relay forgets a call after a while, and it is over
+        return kind == kCallWrapKind ? const [] : null;
       case PushedSync():
         final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
         // NIP-59 dates a wrap up to two days before it is sent

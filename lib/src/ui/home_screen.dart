@@ -5,6 +5,7 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calls/calls.dart';
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../chat/search.dart';
@@ -48,12 +49,16 @@ class HomeScreen extends StatefulWidget {
   /// What the user tapped in a notification.
   final ValueNotifier<NotificationTarget?>? toOpen;
 
+  /// Null where the user cannot call.
+  final Calls? calls;
+
   const HomeScreen({
     super.key,
     required this.session,
     required this.links,
     this.push,
     this.toOpen,
+    this.calls,
   });
 
   @override
@@ -165,6 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onRemoved: () => Navigator.of(context).pop(),
               linkPreviews: _linkPreviews,
               onOpen: _openAbove,
+              calls: widget.calls,
             ),
           ),
         ),
@@ -273,6 +279,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             onRemoved: () => setState(() => _openId = null),
                             linkPreviews: _linkPreviews,
                             onOpen: _openAbove,
+                            calls: widget.calls,
                           )
                         : _chat.conversations.isEmpty
                         ? _Welcome(

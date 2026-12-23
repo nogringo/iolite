@@ -56,6 +56,8 @@ class MessageNotifications {
 
   static const _requests = 'requests';
   static const _unopened = 'unopened';
+  static const _call = 'call';
+  static const _missedCall = 'missed-call:';
   static const _maxShown = 8;
   static const _namesStay = Duration(days: 7);
 
@@ -174,6 +176,38 @@ class MessageNotifications {
     alerts: true,
   );
 
+  /// [name] calls [pubkey]. A tap opens iolite, which shows the call.
+  Future<void> showCall(
+    String pubkey, {
+    required String name,
+    required bool isVideo,
+    String? conversationId,
+  }) => _post(
+    _tagOf(pubkey, _call),
+    title: name,
+    body: isVideo ? l10n().videoCall : l10n().voiceCall,
+    pubkey: pubkey,
+    conversationId: conversationId,
+    alerts: true,
+  );
+
+  Future<void> clearCall(String pubkey) => _cancel(_tagOf(pubkey, _call));
+
+  Future<void> showMissedCall(
+    String pubkey, {
+    required String peer,
+    required String name,
+    required bool isVideo,
+    String? conversationId,
+  }) => _post(
+    _tagOf(pubkey, '$_missedCall$peer'),
+    title: name,
+    body: isVideo ? l10n().missedVideoCall : l10n().missedCall,
+    pubkey: pubkey,
+    conversationId: conversationId,
+    alerts: false,
+  );
+
   /// Brings the notifications of [chat] to what it holds now: messages may
   /// have been taken back.
   Future<void> refresh(ChatService chat) async {
@@ -195,11 +229,16 @@ class MessageNotifications {
                 chat.isRequest(conversation) ||
                     chat.isMuted(conversation.id) ||
                     _unreadIn(chat, conversation).isEmpty,
-              null => tag != _tagOf(chat.me, _unopened),
+              null => !_isOfNoConversation(tag, chat.me),
             };
       if (isRead) await _cancel(tag);
     }
   }
+
+  static bool _isOfNoConversation(String tag, String pubkey) =>
+      tag == _tagOf(pubkey, _unopened) ||
+      tag == _tagOf(pubkey, _call) ||
+      tag.startsWith(_tagOf(pubkey, _missedCall));
 
   /// iolite opened all that a push brought.
   Future<void> settle() => shelf.settle();
@@ -249,6 +288,9 @@ class MessageNotifications {
     final more = others.length - names.length;
     return '${names.join(', ')}${more > 0 ? ' +$more' : ''}';
   }
+
+  Future<String> nameOf(String pubkey, ChatService chat) =>
+      _nameOf(pubkey, chat.store.store);
 
   /// The name of [pubkey], kept in [store] so that most pushes ask no relay
   /// about who wrote.

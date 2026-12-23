@@ -1167,5 +1167,46 @@
     "placeholders": {
       "count": { "type": "int" }
     }
-  }
+  },
+
+  "call": "Call",
+  "@call": {
+    "description": "Button that opens the choice between a voice call and a video call"
+  },
+  "calls": "Calls",
+  "voiceCall": "Voice call",
+  "videoCall": "Video call",
+  "callFor": "For {name}",
+  "@callFor": {
+    "description": "Which identity of the user a call is for, when the device has several",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "calling": "Calling...",
+  "callConnecting": "Connecting...",
+  "callReconnecting": "Reconnecting...",
+  "answerCall": "Answer",
+  "answerWithoutCamera": "Without camera",
+  "declineCall": "Decline",
+  "hangUp": "Hang up",
+  "microphone": "Microphone",
+  "camera": "Camera",
+  "speaker": "Speaker",
+  "turnCamera": "Turn",
+  "@turnCamera": {
+    "description": "Changes between the camera on the front of the phone and the one on its back"
+  },
+  "shrinkCall": "Back to the messages",
+  "openCall": "Open the call",
+  "callEnded": "Call ended",
+  "missedCall": "Missed call",
+  "missedVideoCall": "Missed video call",
+  "callDeclined": "Call declined",
+  "callBusy": "On another call",
+  "callNoAnswer": "No answer",
+  "callAnsweredElsewhere": "Answered on another device",
+  "callDeclinedElsewhere": "Declined on another device",
+  "callUnreachable": "This account does not say where it receives messages, so iolite cannot call it.",
+  "callNotDelivered": "The call did not go out. Check the connection of this device, then try again.",
+  "callNotConnected": "The two devices did not find a way to each other. Another network may let them.",
+  "callLost": "The connection was lost."
 }

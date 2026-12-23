@@ -88,9 +88,10 @@ A pubkey has an inbox here when the relay holds a kind 10050 it signed, with a `
 |---|---|
 | 10050 | names this relay, or replaces one that does |
 | 1059 | exactly one `p` tag, whose pubkey has an inbox here, and a `created_at` of less than 30 days ago and at most 15 minutes ahead |
+| 21059 | as for a kind 1059, with a `created_at` of less than a minute ago |
 | 78, 30078 | from any key, of any date in the past: a data key has no kind 10050 |
 | 5 | signed by a pubkey that has an inbox here, wraps that did not expire yet, or data. One that names data, in a `k` or an `a` tag, comes from any key: it may arrive before what it deletes |
-| 30390 | signed by a pubkey that has an inbox here, names this relay, asks for kind 1059, then the checks of NIP-9a |
+| 30390 | signed by a pubkey that has an inbox here, names this relay, asks for kind 1059 or 21059, then the checks of NIP-9a |
 | 62 | names this relay or all of them, as NIP-62 asks. One that has nothing to delete gets `OK` and is not kept |
 
 Everything else is refused with `blocked:` and a reason. The sender of a wrap does not authenticate, and the relay never asks them to: it would learn who writes to whom.
@@ -100,6 +101,7 @@ Everything else is refused with `blocked:` and a reason. The sender of a wrap do
 | `blocked: the recipient has no inbox here` | no kind 10050 of theirs names this relay |
 | `blocked: this relay only takes private messages and the data of apps` | another kind |
 | `invalid: too old, this relay keeps messages for 30 days` | the wrap would be purged at once |
+| `invalid: too old for a call` | the caller gave up since |
 | `invalid: dated in the future` | the wrap would stay longer than the others |
 | `blocked: the recipient deleted everything up to that date` | a request to vanish is newer than the wrap |
 | `rate-limited: slow down` | the limits below. iolite and others try again later |
@@ -113,10 +115,14 @@ Data that its author deleted, and a kind 30078 older than the one that is there,
 | Kind | Served to |
 |---|---|
 | 10050 | everyone: senders look for it |
-| 1059 | its `p` tag, after NIP-42 |
+| 1059, 21059 | its `p` tag, after NIP-42 |
 | 5, 30390, 62, 78, 30078 | its author, after NIP-42. The callback of a 30390 is a secret |
 
 `LocalRelay` lets a rule narrow a filter, not sort the events it finds. So a filter has to keep apart the kinds the table serves to different readers. One that does not is closed with `restricted:` and the reason. A filter without kinds asks for the messages of the reader, and kinds the relay never has are ignored. Live subscriptions, counts and negentropy (NIP-77) follow the same rule.
+
+### Calls
+
+What two devices tell each other to set up a call ([NIP-AC](https://github.com/nostr-protocol/nips/pull/2301)) comes in ephemeral gift wraps, kind 21059. `LocalRelay` gives them to who listens and never hands them to the store, so the server does the rest itself: it calls the push subscriptions, and keeps them in memory for a minute, 32 MB at most. The minute is for a phone that sleeps. The offer of a call is several KB, more than a push may carry, so the phone gets its id and comes for it. Nothing of a call reaches the disk, and a restart forgets it.
 
 ### Deletion
 
@@ -295,6 +301,7 @@ For each identity, iolite registers one UnifiedPush instance under a random name
 - The callback comes by push, and a distributor that Android keeps from running in the background may hold it. iolite then keeps the UnifiedPush instance, tells the user to open the distributor, and goes on by itself once the callback is there.
 - At launch, at most once a day, iolite checks that the callback still answers a challenge and that the relay still has the subscription.
 - Turning notifications off, logging out and deleting the account unregister the UnifiedPush instance. The relay learns it at the next push, so it costs no signature.
+- On Android, the filter also asks for kind 21059, so that a call rings on a phone where iolite is closed. A push about one waits a minute at most for a phone that is away, and says its kind when it holds only an id: iolite then shows nothing for a call that is over. A browser and Apple show something for each push, and most steps of a call have nothing to show, so there iolite does not ask for them: a call rings while iolite runs.
 - An event that comes by push takes the same path as one from a relay: it is opened once and stored. When the signer does not answer within 10 seconds, the notification only says that a message came, and the message waits for the next launch.
 - A user whose message relays do not support NIP-9a is offered to add this one to them.
 - They could also use a bridge such as [npb](https://github.com/coracle-social/npb), with the same push server. Not in the first version.

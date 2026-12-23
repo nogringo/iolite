@@ -14,6 +14,7 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Deletion of a sent message, to a recipient (seal, kind 13) | identity | The recipient must know its author asks |
 | Reaction to a message, and the request that takes it back, to a recipient (seal, kind 13) | identity | The recipient must know who reacts |
 | Incoming messages (kind 1059 p-tagged to the identity) | identity | The sender chose that key |
+| Each step of a call, sent (kinds 25050 to 25055) or received (kind 21059) | identity | The other must know who calls, and NIP-AC has it so |
 | DM relay list (kind 10050) | identity | Senders read it |
 | Deletion of a gift wrap the identity received (kind 5) | identity | NIP-59 gives it to the one the wrap is for |
 | Request to the message relays to wake a device (kind 30390) | identity | They give the messages of the identity to nobody else |

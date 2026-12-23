@@ -30,6 +30,7 @@ import 'file_servers.dart';
 import 'models.dart';
 import 'pending_file.dart';
 import 'relay_history.dart';
+import 'relay_watch.dart';
 import 'scheduled.dart';
 import 'scheduler_client.dart';
 import 'scheduler_directory.dart';
@@ -229,7 +230,7 @@ class ChatService extends ChangeNotifier {
   Nip01Event? _relayList;
 
   /// Where the gift wraps of the identity are read and deleted.
-  List<RelayUrl> get _wrapRelays =>
+  List<RelayUrl> get wrapRelays =>
       {..._identityRelays, ..._listedRelays}.toList();
 
   /// The last one its relays were asked for, see [_register].
@@ -392,6 +393,9 @@ class ChatService extends ChangeNotifier {
   }
 
   String get me => identity.publicKey;
+
+  /// [identity], for what nothing on this device should keep.
+  NostrSigner get uncachedIdentity => _uncached(identity);
 
   /// False once relays answered that the identity has no kind 10050.
   bool hasDmRelays = true;
@@ -771,7 +775,7 @@ class ChatService extends ChangeNotifier {
     _scheduleUnmute();
     scheduled.start();
     unawaited(_fillDataRelays());
-    if (_wrapRelays.isNotEmpty) _subscribe();
+    if (wrapRelays.isNotEmpty) _subscribe();
     unawaited(_register());
     _changed();
     unawaited(_openLeftovers());
@@ -1143,9 +1147,9 @@ class ChatService extends ChangeNotifier {
   /// Reads the gift wraps on the relays of [event], a kind 10002 of the
   /// identity that was just published.
   Future<void> useRelayList(Nip01Event event) async {
-    final before = _wrapRelays;
+    final before = wrapRelays;
     await _keepRelayList(event);
-    if (!_started || _closing || listEquals(before, _wrapRelays)) return;
+    if (!_started || _closing || listEquals(before, wrapRelays)) return;
     _subscribe();
     _changed();
   }
@@ -1182,7 +1186,7 @@ class ChatService extends ChangeNotifier {
       _lookingUp = false;
     }
     if (_closing) return;
-    final before = _wrapRelays;
+    final before = wrapRelays;
     if (relayList case EventFound(:final event)) {
       await _keepRelayList(event);
       if (_closing) return;
@@ -1204,7 +1208,7 @@ class ChatService extends ChangeNotifier {
       final wait = Duration(seconds: 2 << min(_lookupFailures++, 5));
       _lookupTimer = Timer(wait, _lookUp);
     }
-    if (_histories.isEmpty || !listEquals(before, _wrapRelays)) {
+    if (_histories.isEmpty || !listEquals(before, wrapRelays)) {
       _subscribe();
     }
     unawaited(_register());
@@ -1390,7 +1394,7 @@ class ChatService extends ChangeNotifier {
     _dataRead = false;
     if (_closing) return;
 
-    final wrapRelays = _wrapRelays;
+    final wrapRelays = this.wrapRelays;
     if (wrapRelays.isNotEmpty) {
       _listen(
         lane: me,
@@ -2139,7 +2143,7 @@ class ChatService extends ChangeNotifier {
             reaction.id,
         ],
     };
-    final wrapRelays = _wrapRelays;
+    final wrapRelays = this.wrapRelays;
     final wraps = [
       if (wrapRelays.isNotEmpty)
         for (final MapEntry(key: wrapId, value: rumorId) in _rumorIn.entries)
