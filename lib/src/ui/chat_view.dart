@@ -862,6 +862,12 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  void _accept() {
+    _chat.accept(_conversation);
+    // the relays they name may be asked from now on
+    unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
+  }
+
   Future<void> _removeConversation() async {
     final removed = await confirmRemoveConversation(
       context,
@@ -1274,7 +1280,7 @@ class _ChatViewState extends State<ChatView> {
                     pubkey: others.first,
                     onRemoved: _onRemoved,
                   ),
-            onAccept: _chat.canWrite ? () => _chat.accept(_conversation) : null,
+            onAccept: _chat.canWrite ? _accept : null,
           ),
         if (blocked)
           _ComposerBar(

@@ -199,6 +199,15 @@ class ChatService extends ChangeNotifier {
     maxAge: Duration.zero,
   );
 
+  /// Asks the indexers alone, for strangers: a relay they name may be theirs,
+  /// and would learn when the user reads them.
+  late final _indexedDmRelays = DmRelaysFetcher(
+    reqs: reqs,
+    relays: dmRelaysFetcher.relays,
+    cache: dmRelaysFetcher.cache,
+    maxAge: Duration.zero,
+  );
+
   /// Those who do not say where they receive messages, as relays answered.
   final _unreachable = <String>{};
 
@@ -684,12 +693,23 @@ class ChatService extends ChangeNotifier {
     Set<String> pubkeys, {
     bool refresh = false,
   }) async {
-    final lookups = await (refresh ? _newestDmRelays : dmRelaysFetcher)
-        .lookupAll(pubkeys.difference({me}));
-    for (final MapEntry(key: pubkey, value: lookup) in lookups.entries) {
+    final strangers = pubkeys.where(isStranger).toSet();
+    final (lookups, indexed) = await (
+      (refresh ? _newestDmRelays : dmRelaysFetcher).lookupAll(
+        pubkeys.difference({me, ...strangers}),
+      ),
+      _indexedDmRelays.lookupAll(strangers),
+    ).wait;
+    for (final MapEntry(key: pubkey, value: lookup) in {
+      ...lookups,
+      ...indexed,
+    }.entries) {
       switch (lookup) {
         case EventFound(:final event) when dmRelaysOf(event).isNotEmpty:
           _unreachable.remove(pubkey);
+        case EventNotFound() when strangers.contains(pubkey):
+          // their own relays may have it
+          break;
         case EventFound() || EventNotFound():
           _unreachable.add(pubkey);
         case EventUnavailable():

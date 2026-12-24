@@ -110,6 +110,14 @@ class Services {
   /// The session of the logged identity, null when logged out.
   final session = ValueNotifier<Session?>(null);
 
+  /// The session of another identity, for the time of a push.
+  Session? _quiet;
+
+  bool _isStranger(String pubkey) => [
+    session.value?.chat,
+    _quiet?.chat,
+  ].nonNulls.any((chat) => chat.isStranger(pubkey));
+
   /// What wakes this device for new messages, null where iolite cannot.
   PushSubscriptions? push;
   MessageNotifications? _notifications;
@@ -278,7 +286,11 @@ class Services {
           return lookup is EventFound ? blossomServersOf(lookup.event) : null;
         },
       ),
-      profiles: Profiles(MetadataFetcher(reqs: reqs, nip65Fetcher: nip65)),
+      profiles: Profiles(
+        MetadataFetcher(reqs: reqs, nip65Fetcher: nip65),
+        indexed: MetadataFetcher(reqs: reqs),
+        isStranger: (pubkey) => services._isStranger(pubkey),
+      ),
       nip05: Nip05Resolver(),
       relayInfo: CachedRelayInfoRepository(
         HttpRelayInfoRepository(http.Client()),
@@ -474,13 +486,14 @@ class Services {
       try {
         await before;
       } catch (_) {}
-      final quiet = Session(this, signer);
+      final quiet = _quiet = Session(this, signer);
       try {
         final chat = await quiet.openQuietly();
         if (chat == null) return;
         isOpen = true;
         await action(chat);
       } finally {
+        _quiet = null;
         await quiet.close();
         await signer.dispose();
       }

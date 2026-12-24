@@ -644,6 +644,41 @@ void main() {
       expect(a.chat.canReach(conversation), isTrue);
     });
 
+    test('the relays a stranger names are not asked before the user accepts '
+        'them', () async {
+      await hers.start();
+      final [relayList, messageRelays] = await relayListsOf(hers, carol);
+      relay.publish(relayList);
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.receive(
+        await wrapFrom(
+          carol,
+          alice.publicKey,
+          kind: 14,
+          tags: [
+            ['p', alice.publicKey],
+          ],
+          content: 'hello',
+        ),
+      );
+      final conversation = a.chat.conversations.single;
+      expect(a.chat.isRequest(conversation), isTrue);
+
+      await a.chat.findMessageRelays({carol.publicKey});
+      expect(hers.clients, isEmpty);
+      // not found is not known: the user may answer
+      expect(a.chat.canReach(conversation), isTrue);
+
+      a.chat.accept(conversation);
+      await a.chat.findMessageRelays({carol.publicKey});
+      expect(hers.clients, isNotEmpty);
+      expect(a.chat.canReach(conversation), isFalse);
+
+      hers.publish(messageRelays);
+      await a.chat.findMessageRelays({carol.publicKey}, refresh: true);
+      expect(a.chat.canReach(conversation), isTrue);
+    });
+
     test('a group tells who a message did not reach', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final others = {bob.publicKey, carol.publicKey};

@@ -610,15 +610,43 @@ void main() {
     );
     await scene.until(() => me.conversations.isNotEmpty);
     final conversation = me.conversations.single;
+    // the relay his newest list names hears nothing before either
+    final his = MockRelay();
+    await scene.run(() async {
+      await his.start();
+      scene.relay.publish(
+        await bob.identity.sign(
+          Nip01Event(
+            pubkey: bob.me,
+            kind: 10002,
+            tags: [
+              ['r', his.url],
+            ],
+            content: '',
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 1,
+          ),
+        ),
+      );
+    });
     await scene.show(me, conversation);
     expect(find.text('Show the image'), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Block'), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Delete'), findsOneWidget);
+    // as long as it takes once accepted, and more
+    for (var i = 0; i < 30; i++) {
+      await scene.run(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(his.clients, isEmpty);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
     await scene.until(() => find.text('Accept').evaluate().isEmpty);
     expect(me.isRequest(conversation), isFalse);
+    await scene.until(() => his.clients.isNotEmpty);
     await scene.close();
+    await tester.runAsync(his.stop);
   });
 
   testWidgets('a request gives the npub of its sender, and its buttons come '

@@ -205,6 +205,8 @@ Anyone who knows a pubkey can write to it. A conversation is a request until one
 
 Until a request is accepted, iolite loads neither the profile picture of its sender nor the images and link previews of its messages. A stranger chooses the server that holds them, which would learn the IP address of the user and when they look. Their picture stays out of the list of blocked accounts too.
 
+The relays of a stranger could tell them the same. So until then, iolite looks for their name (kind 0) and their message relays (kind 10050) on the indexers alone, and leaves out the write relays of their relay list. When the indexers have no name, their npub shows. When they have no message relays, iolite does not conclude that the stranger has none: it asks their own relays once the request is accepted or answered.
+
 Accepting writes `accepted` in the settings of the conversation, so it is state of the data keys: the identity signs nothing and the sender is not told. Answering accepts as well, without writing anything. When the last message the user sent there disappears, the setting takes its place.
 
 iolite reads the follow list at each launch and keeps it on the device. It never writes it.

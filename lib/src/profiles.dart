@@ -40,11 +40,16 @@ class Profile {
 /// device rewrites.
 class Profiles extends ChangeNotifier {
   final MetadataFetcher _fetcher;
+  final MetadataFetcher? _indexed;
+  final bool Function(String pubkey)? _isStranger;
   final _lookups = <String, Future<Profile?>>{};
   final _known = <String, Profile>{};
   final _shown = <String>{};
 
-  Profiles(this._fetcher);
+  /// [indexed] looks for those [isStranger] tells, and asks the indexers
+  /// alone: a relay a stranger names may be theirs, and would learn who looks.
+  Profiles(this._fetcher, {this._indexed, this._isStranger})
+    : assert((_indexed == null) == (_isStranger == null));
 
   /// The profile of [pubkey] once it was read, without waiting for it.
   Profile? known(String pubkey) => _known[pubkey];
@@ -61,7 +66,8 @@ class Profiles extends ChangeNotifier {
   }
 
   Future<Profile?> _load(String pubkey) async {
-    final event = await _fetcher.fetch(pubkey);
+    final fetcher = _isStranger?.call(pubkey) ?? false ? _indexed! : _fetcher;
+    final event = await fetcher.fetch(pubkey);
     // a relay may still give the version before the one this device wrote
     if (_shown.contains(pubkey)) return _known[pubkey];
     if (event == null) {
