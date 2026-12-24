@@ -74,7 +74,7 @@ class ApplePush implements PushDevice, NotificationShelf {
   @override
   bool get isBrowser => false;
 
-  // Apple has to grant iolite the right to show nothing for a push first
+  // the extension would have to hand the offers to CallKit first
   @override
   bool get ringsForCalls => false;
 
