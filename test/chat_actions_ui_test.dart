@@ -692,11 +692,7 @@ void main() {
     expect(fillOf('Record a voice message'), Colors.transparent);
 
     final middle = tester.getCenter(find.byType(TextField)).dy;
-    for (final tooltip in [
-      'Attach a file',
-      'Emoji',
-      'Record a voice message',
-    ]) {
+    for (final tooltip in ['Attach files', 'Emoji', 'Record a voice message']) {
       expect(
         tester.getCenter(find.byTooltip(tooltip)).dy,
         middle,

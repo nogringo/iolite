@@ -15,6 +15,7 @@ import '../chat/models.dart';
 import '../chat/pending_file.dart';
 import '../media_metadata.dart';
 import '../storage/local_file.dart';
+import 'given_file.dart';
 import 'l10n.dart';
 import 'media_player.dart';
 import 'media_types.dart';
@@ -49,7 +50,26 @@ String fileProblemText(
   ChatFileProblem.damaged => l10n.fileDamaged,
   ChatFileProblem.notWritten => l10n.fileNotWritten(details ?? ''),
   ChatFileProblem.stopped => l10n.fileStopped,
+  ChatFileProblem.folder => l10n.folderNotSent,
 };
+
+/// Why a file the user gave cannot be sent.
+String givenFileProblemText(AppLocalizations l10n, Object problem) =>
+    switch (problem) {
+      ChatFileException(:final problem, :final details) => fileProblemText(
+        l10n,
+        problem,
+        details,
+      ),
+      LocalFileException(:final details) => l10n.fileNotWritten(details),
+      PlatformException(
+        code: 'camera_access_denied' || 'camera_access_restricted',
+      ) =>
+        l10n.cameraRefused,
+      PlatformException(code: 'no_available_camera', :final message) =>
+        l10n.cameraFailed(message ?? ''),
+      _ => l10n.fileNotRead,
+    };
 
 IconData _iconOf(String mimeType) {
   if (mimeType.startsWith('image/')) return Icons.image_outlined;
@@ -85,38 +105,50 @@ class Attachment {
   bool get isImage => mimeType.startsWith('image/');
 }
 
-/// Has the user pick a file, from the gallery of a phone when [fromGallery].
-/// Null when they pick none. Throws a [ChatFileException] for a file over
-/// [kMaxFileBytes], before it is copied when the picker knows its size.
-Future<Attachment?> pickAttachment({bool fromGallery = false}) async {
-  final picked = await FilePicker.pickFile(
-    type: fromGallery ? FileType.image : FileType.any,
-  );
+/// The most files that go out at once: a signer that asks each time asks for
+/// each of them, and for each recipient.
+const kMaxAttachments = 10;
+
+/// Has the user pick files, or photos and films from the gallery of a phone when
+/// [fromGallery].
+Future<GivenFiles> pickFiles({bool fromGallery = false}) async => GivenFiles(
+  [
+    for (final picked in await FilePicker.pickFiles(
+      type: fromGallery ? FileType.media : FileType.any,
+    ))
+      GivenFile(picked.name, () => _copyOf(picked)),
+  ],
+  // on a phone the picker made copies of its own
+  discard: FilePicker.clearTemporaryFiles,
+);
+
+/// Has the user pick an image, from the gallery of a phone. Null when they pick
+/// none. Throws a [ChatFileException] for one over [kMaxFileBytes].
+Future<Attachment?> pickImage() async {
+  final picked = await FilePicker.pickFile(type: FileType.image);
   if (picked == null) return null;
   final LocalFile file;
   try {
-    final length = picked.lengthSync() ?? await picked.length();
-    if (length != null && length > kMaxFileBytes) {
-      throw const ChatFileException(ChatFileProblem.tooLarge);
-    }
-    file = await LocalFile.write(
-      picked.readAsByteStream(),
-      maxBytes: kMaxFileBytes,
-    );
-  } on FileOverLimitException {
-    throw const ChatFileException(ChatFileProblem.tooLarge);
+    file = await _copyOf(picked);
   } finally {
-    // on a phone the picker made a copy of its own
     await FilePicker.clearTemporaryFiles();
   }
   return attachmentOf(picked.name, file);
 }
 
-/// The image or the file in the clipboard, null when it holds neither.
-/// Throws a [ChatFileException] for a file over [kMaxFileBytes].
-Future<Attachment?> pasteAttachment() async {
-  final pasted = await clipboardFile();
-  return pasted == null ? null : attachmentOf(pasted.name, pasted.file);
+Future<LocalFile> _copyOf(PlatformFile picked) async {
+  try {
+    final length = picked.lengthSync() ?? await picked.length();
+    if (length != null && length > kMaxFileBytes) {
+      throw const FileOverLimitException();
+    }
+    return await LocalFile.write(
+      picked.readAsByteStream(),
+      maxBytes: kMaxFileBytes,
+    );
+  } on FileOverLimitException {
+    throw const ChatFileException(ChatFileProblem.tooLarge);
+  }
 }
 
 /// Makes an attachment of [file], a temporary one that it takes over. What it is
@@ -296,7 +328,7 @@ class TransferButton extends StatelessWidget {
   );
 }
 
-/// The file that waits above the message field to be sent.
+/// A file that waits above the message field to be sent.
 class AttachmentBar extends StatelessWidget {
   final Attachment attachment;
 

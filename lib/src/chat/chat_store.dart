@@ -260,6 +260,17 @@ class ChatStore {
 
   static const _cleanKey = 'cache is clean';
 
+  /// The others of the conversation the camera is open for, null when it is not:
+  /// Android may end iolite meanwhile.
+  Future<Set<String>?> photoFor() async =>
+      (await store.read(Tables.readRelays, _photoKey))?.split(' ').toSet();
+
+  Future<void> putPhotoFor(Set<String>? others) => others == null
+      ? store.delete(Tables.readRelays, [_photoKey])
+      : store.write(Tables.readRelays, {_photoKey: others.join(' ')});
+
+  static const _photoKey = 'photo for';
+
   /// Who the identity followed when the relays last told.
   Future<Set<String>> follows() async =>
       (await store.readAll(Tables.follows)).keys.toSet();

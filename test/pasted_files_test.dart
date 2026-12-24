@@ -90,28 +90,40 @@ void main() {
     setUp(() => directory = Directory.systemTemp.createTempSync('iolite'));
     tearDown(() => directory.deleteSync(recursive: true));
 
-    test('gives a copied file, not the image drawn from it', () async {
-      final file = File('${directory.path}/contract.pdf')
-        ..writeAsBytesSync([1, 2, 3]);
-      clipboard(files: [file.path], image: Uint8List(9));
+    test(
+      'gives the copied files in order, not the image drawn from them',
+      () async {
+        final files = [
+          for (final (name, bytes) in [
+            ('contract.pdf', [1, 2, 3]),
+            ('annex.pdf', [4]),
+          ])
+            File('${directory.path}/$name')..writeAsBytesSync(bytes),
+        ];
+        clipboard(
+          files: [for (final file in files) file.path],
+          image: Uint8List(9),
+        );
 
-      final pasted = await clipboardFile();
-      expect(pasted?.name, 'contract.pdf');
-      expect(await pasted?.file.read(), [1, 2, 3]);
-    });
+        final pasted = (await clipboardFiles()).files;
+        expect(pasted.map((file) => file.name), ['contract.pdf', 'annex.pdf']);
+        expect(await (await pasted.first.copy()).read(), [1, 2, 3]);
+        expect(await (await pasted.last.copy()).read(), [4]);
+        expect(files.every((file) => file.existsSync()), isTrue);
+      },
+    );
 
     test('gives a copied image, such as a screenshot', () async {
       clipboard(image: Uint8List.fromList([7, 7]));
 
-      final pasted = await clipboardFile();
-      expect(pasted?.name, 'image.png');
-      expect(await pasted?.file.read(), [7, 7]);
+      final pasted = (await clipboardFiles()).files.single;
+      expect(pasted.name, 'image.png');
+      expect(await (await pasted.copy()).read(), [7, 7]);
     });
 
     test('gives nothing when it holds text only', () async {
       clipboard();
-      expect(await clipboardFile(), isNull);
-      expect(await pasteAttachment(), isNull);
+      expect((await clipboardFiles()).files, isEmpty);
     });
 
     test('refuses a copied file over the limit before reading it', () async {
@@ -121,8 +133,9 @@ void main() {
         ..closeSync();
       clipboard(files: [file.path]);
 
+      final pasted = (await clipboardFiles()).files.single;
       await expectLater(
-        clipboardFile(),
+        pasted.copy(),
         throwsA(
           isA<ChatFileException>().having(
             (e) => e.problem,
@@ -138,7 +151,7 @@ void main() {
         files: ['${directory.path}/gone.png', directory.path],
         image: Uint8List.fromList([5]),
       );
-      expect((await clipboardFile())?.name, 'image.png');
+      expect((await clipboardFiles()).files.single.name, 'image.png');
     });
   });
 }

@@ -100,6 +100,13 @@ class LocalFile {
     return LocalFile._(path, length);
   });
 
+  /// A temporary file that takes the place of the one at [path].
+  static Future<LocalFile> take(String path) => onDisk(() async {
+    final to = await newPath();
+    await File(path).rename(to);
+    return LocalFile.at(to);
+  });
+
   bool get isTemporary => p.basename(p.dirname(path)).startsWith(_prefix);
 
   /// What it takes in memory.

@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   app_links_linux
   audioplayers_linux
   camera_desktop
+  desktop_drop
   emoji_picker_flutter
   file_selector_linux
   flutter_secure_storage_linux

@@ -71,6 +71,8 @@ dependencies:
   window_manager: ^0.7.2
   launch_at_startup: ^0.6.0
   flutter_webrtc: ^1.8.0
+  desktop_drop: ^0.8.0
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:
@@ -79,6 +81,7 @@ dev_dependencies:
   dostr_mock_relay: ^0.1.0
   camera_platform_interface: ^2.15.1
   pointycastle: ^4.0.0
+  image_picker_platform_interface: ^2.11.2
 
 # The releases of media_kit bring CocoaPods back to iOS and macOS:
 # https://github.com/media-kit/media-kit/issues/1473

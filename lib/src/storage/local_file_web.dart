@@ -34,6 +34,10 @@ class LocalFile {
     return LocalFile._(bytes.takeBytes());
   }
 
+  /// A page reads no path.
+  static Future<LocalFile> take(String path) =>
+      throw UnsupportedError('No disk');
+
   int get length => _bytes.length;
 
   /// What it takes in memory.

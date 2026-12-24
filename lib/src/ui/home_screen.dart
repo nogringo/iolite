@@ -19,10 +19,12 @@ import '../push/message_notifications.dart' show NotificationTarget;
 import '../push/push_subscriptions.dart';
 import '../services.dart';
 import 'backup_dialog.dart';
+import 'camera_photos.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
 import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
+import 'given_file.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
@@ -77,6 +79,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _openId;
   MessageTarget? _target;
 
+  /// What waits to be sent in the open conversation from the start.
+  GivenFiles? _given;
+
   /// Whether the list shows what strangers wrote, instead of the rest.
   bool _inRequests = false;
 
@@ -104,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _openTarget();
       });
     }
+    if (mayLosePhotos) unawaited(_openLostPhoto());
   }
 
   @override
@@ -152,14 +158,23 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Opens [conversation] at the message [at], or at its latest.
-  void _open(Conversation conversation, {required bool wide, ChatMessage? at}) {
+  /// Opens [conversation] at the message [at], or at its latest, with [given] to
+  /// be sent.
+  void _open(
+    Conversation conversation, {
+    required bool wide,
+    ChatMessage? at,
+    GivenFiles? given,
+  }) {
     final target = at == null ? null : MessageTarget(at.id);
     if (wide) {
       setState(() {
         _openId = conversation.id;
         _target = target;
+        _given = given;
       });
+      // once: the conversation is built again when the window changes
+      WidgetsBinding.instance.addPostFrameCallback((_) => _given = null);
       return;
     }
     Navigator.of(context).push(
@@ -176,6 +191,7 @@ class _HomeScreenState extends State<HomeScreen> {
               linkPreviews: _linkPreviews,
               onOpen: _openAbove,
               calls: widget.calls,
+              given: given,
             ),
           ),
         ),
@@ -219,6 +235,24 @@ class _HomeScreenState extends State<HomeScreen> {
     final conversation = _chat.conversationById(target.conversationId);
     if (conversation == null) return;
     _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
+  }
+
+  /// Opens the conversation the user was taking a photo for when Android ended
+  /// iolite, with the photo.
+  Future<void> _openLostPhoto() async {
+    await _chat.opened;
+    final others = await _chat.store.photoFor();
+    if (others == null) return;
+    await _chat.store.putPhotoFor(null);
+    final photo = await lostPhoto();
+    if (photo.files.isEmpty) return;
+    if (!mounted) return photo.discard();
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _open(
+      _chat.conversationWith(others),
+      wide: MediaQuery.sizeOf(context).width >= _wideFrom,
+      given: photo,
+    );
   }
 
   Future<void> _newChat({required bool wide}) async {
@@ -289,6 +323,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             linkPreviews: _linkPreviews,
                             onOpen: _openAbove,
                             calls: widget.calls,
+                            given: _given,
                           )
                         : _chat.conversations.isEmpty
                         ? _Welcome(

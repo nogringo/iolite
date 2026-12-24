@@ -28,6 +28,9 @@ class FakeBlossom {
   /// The most each server takes, for those that say it before an upload.
   final maxSizes = <String, int>{};
 
+  /// The most every server takes, for those that say it after an upload.
+  int? maxUpload;
+
   /// No server answers, as without a network.
   var isDown = false;
 
@@ -102,6 +105,8 @@ class FakeBlossom {
         return _response(401);
       case ('PUT', 'upload' || 'mirror') when refusing.contains(server):
         return _response(403, reason: 'not on the list');
+      case ('PUT', 'upload') when bytes.length > (maxUpload ?? bytes.length):
+        return _response(413);
       case ('PUT', 'upload'):
         final hash = sha256.convert(bytes).toString();
         final isOpen =

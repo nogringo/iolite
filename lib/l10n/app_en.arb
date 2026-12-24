@@ -393,16 +393,39 @@
   },
   "addDataKeyToWrite": "Add a data key to this device to write",
   "send": "Send",
-  "attachFile": "Attach a file",
+  "attachFile": "Attach files",
+  "photosAndVideos": "Photos and videos",
+  "takePhoto": "Camera",
+  "@takePhoto": {
+    "description": "The entry of the menu that opens the camera to take a photo and send it"
+  },
+  "files": "Files",
+  "@files": {
+    "description": "The entry of the menu that picks any files"
+  },
+  "dropFiles": "Drop the files here to attach them",
+  "folderNotSent": "A folder cannot be sent.",
+  "tooManyFiles": "No more than {count} files at a time.",
+  "@tooManyFiles": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "problemOfFile": "{name}: {problem}",
+  "@problemOfFile": {
+    "description": "Which of several files was not sent, and why, as a full sentence",
+    "placeholders": {
+      "name": { "type": "String", "example": "holidays.mp4" },
+      "problem": { "type": "String", "example": "This file is over 100 MB." }
+    }
+  },
   "removeAttachment": "Remove the file",
   "sendingFile": "Sending the file",
   "image": "Image",
   "@image": {
-    "description": "What an image message is called, in the list of conversations and for a screen reader, and the entry of the menu that picks one from the gallery"
+    "description": "What an image message is called, in the list of conversations and for a screen reader"
   },
   "file": "File",
   "@file": {
-    "description": "What a message with a file that is not an image is called, and the entry of the menu that picks any file"
+    "description": "What a message with a file that is not an image is called"
   },
   "showImage": "Show the image",
   "@showImage": {

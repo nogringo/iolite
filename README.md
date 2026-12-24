@@ -9,6 +9,7 @@ The web version runs at https://iolite.uid.ovh/. Each push to `main` [builds and
 ## What the identity is asked
 
 - One encryption and one signature per recipient of a message, as much again to take it back, and twice as much to edit it.
+- As much again for each file: each one is a message of its own, and so is the text under them. Ten files, the most iolite sends at once, cost ten encryptions and ten signatures per recipient.
 - One encryption and one signature per recipient of a reaction, and as much again to take it back.
 - As much for a message to send at a later date as for one sent now, when it is scheduled. Nothing when it goes out, nor to cancel it, nor to pick another scheduler.
 - Nothing to send again a message that did not reach someone. Only when the publish queue gave up on it more than 30 days ago is it wrapped again, for one encryption and one signature.

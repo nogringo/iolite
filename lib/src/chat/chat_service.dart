@@ -65,6 +65,9 @@ enum ChatFileProblem {
 
   /// The user stopped it on its way.
   stopped,
+
+  /// The user gave a folder in its place.
+  folder,
 }
 
 typedef _OpeningFile = ({Future<LocalFile> file, FileTransfer transfer});
@@ -455,6 +458,9 @@ class ChatService extends ChangeNotifier {
   ];
 
   bool get canWrite => writableKeys.isNotEmpty;
+
+  /// Whether its session ends: nothing more goes out.
+  bool get isClosing => _closing;
 
   /// The conversations with something to show, the latest first. Those where
   /// everyone else is blocked are left out. Some are from strangers, see
@@ -2914,7 +2920,9 @@ class ChatService extends ChangeNotifier {
   /// message keeps it, once sent.
   ///
   /// Throws a [ChatFileException] when the file is too large, every server
-  /// refused it, or [transfer] was stopped.
+  /// refused it, or [transfer] was stopped. One that is refused once the user
+  /// left, as [hasLeft] says, stays among [pendingFilesOf] with its refusal
+  /// instead.
   Future<void> sendFile(
     Set<String> others,
     LocalFile file, {
@@ -2923,6 +2931,7 @@ class ChatService extends ChangeNotifier {
     int? height,
     ChatMessage? replyTo,
     FileTransfer? transfer,
+    bool Function()? hasLeft,
   }) async {
     if (!canWrite) {
       throw StateError('No data key of the dm scope is reachable here');
@@ -2973,9 +2982,16 @@ class ChatService extends ChangeNotifier {
         ChatFileException(ChatFileProblem.notWritten, e.details),
       );
       return;
-    } catch (_) {
+    } catch (e) {
       // the next launch sends it
       if (_closing) return;
+      final isGivenUp = !_pendingFiles.containsKey(pending.id);
+      if (e is Exception && !isGivenUp && (hasLeft?.call() ?? false)) {
+        pending.refusal = e;
+        _waitingFiles.add(pending.id);
+        _changed();
+        return;
+      }
       await cancelFile(pending);
       rethrow;
     } finally {

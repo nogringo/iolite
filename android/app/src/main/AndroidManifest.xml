@@ -92,8 +92,8 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
         </receiver>
-        <!-- image_picker, which nothing here calls, has Google Play services
-             install a photo picker through this. -->
+        <!-- image_picker, which only opens the camera here, has Google Play
+             services install a photo picker through this. -->
         <service
             android:name="com.google.android.gms.metadata.ModuleDependencies"
             tools:node="remove"/>

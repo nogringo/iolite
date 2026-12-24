@@ -8,12 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/ui/pasted_files.dart';
 import 'package:web/web.dart' as web;
 
-/// A paste of [file], or of text alone.
-web.ClipboardEvent _paste({web.File? file}) {
+/// A paste of [files], or of text alone.
+web.ClipboardEvent _paste({List<web.File> files = const []}) {
   final data = web.DataTransfer();
-  if (file == null) {
-    data.setData('text/plain', 'some text');
-  } else {
+  if (files.isEmpty) data.setData('text/plain', 'some text');
+  for (final file in files) {
     data.items.add(file);
   }
   return web.ClipboardEvent(
@@ -27,42 +26,54 @@ web.ClipboardEvent _paste({web.File? file}) {
   );
 }
 
-/// The file of a paste is read by the browser, outside the clock of a test.
+/// The files of a paste are read by the browser, one after the other, outside
+/// the clock of a test.
 Future<void> settle(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 100)),
-  );
-  await tester.pump();
+  for (var i = 0; i < 5; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+  }
 }
 
 void main() {
-  testWidgets('a pasted image is taken, and text is left to the field', (
+  testWidgets('pasted files are taken, and text is left to the field', (
     tester,
   ) async {
     final pasted = <String, Uint8List>{};
     var accepts = true;
     final stop = listenForPastedFiles(
       accepts: () => accepts,
-      onFile: (name, bytes) => pasted[name] = bytes,
+      onFiles: (given) async {
+        for (final file in given.files) {
+          pasted[file.name] = await (await file.copy()).read();
+        }
+      },
     );
     addTearDown(stop);
     // a paste event bubbles up from the field the browser pasted into
     final field = web.document.body!;
 
-    final file = web.File(
-      [
-        Uint8List.fromList([1, 2, 3]).toJS,
-      ].toJS,
-      'image.png',
-      web.FilePropertyBag(type: 'image/png'),
-    );
-    final image = _paste(file: file);
-    field.dispatchEvent(image);
+    final files = [
+      for (final (name, bytes) in [
+        ('image.png', [1, 2, 3]),
+        ('other.png', [4]),
+      ])
+        web.File(
+          [Uint8List.fromList(bytes).toJS].toJS,
+          name,
+          web.FilePropertyBag(type: 'image/png'),
+        ),
+    ];
+    final images = _paste(files: files);
+    field.dispatchEvent(images);
     await settle(tester);
     expect(pasted, {
       'image.png': [1, 2, 3],
+      'other.png': [4],
     });
-    expect(image.defaultPrevented, isTrue);
+    expect(images.defaultPrevented, isTrue);
 
     final text = _paste();
     field.dispatchEvent(text);
@@ -70,7 +81,7 @@ void main() {
 
     accepts = false;
     pasted.clear();
-    final refused = _paste(file: file);
+    final refused = _paste(files: files);
     field.dispatchEvent(refused);
     await settle(tester);
     expect(pasted, isEmpty);
@@ -78,7 +89,7 @@ void main() {
 
     stop();
     accepts = true;
-    field.dispatchEvent(_paste(file: file));
+    field.dispatchEvent(_paste(files: files));
     await settle(tester);
     expect(pasted, isEmpty);
   });

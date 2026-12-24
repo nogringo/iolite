@@ -11,16 +11,20 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:iolite/src/allowlist.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
+import 'package:iolite/src/ui/chat_view.dart';
+import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_camera.dart';
 import 'local_chat.dart';
 import 'silent_pictures.dart';
 
@@ -566,6 +570,69 @@ void main() {
       unawaited(close().whenComplete(() => closed = true));
       await until(() => closed);
     }
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('the photo taken while Android ended iolite opens its '
+      'conversation', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final before = ImagePickerPlatform.instance;
+    final camera = FakeCamera();
+    ImagePickerPlatform.instance = camera;
+    addTearDown(() => ImagePickerPlatform.instance = before);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done(), isTrue);
+    }
+
+    final folder = Directory.systemTemp.createTempSync('taken');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final photo = File('test/fixtures/photo.jpg')
+        .copySync('${folder.path}/taken.jpg');
+    camera.lost = XFile(photo.path);
+    await tester.runAsync(() async {
+      await chat.start();
+      await chat.store.putPhotoFor({chat.me});
+    });
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await until(() => find.byType(AttachmentBar).evaluate().isNotEmpty);
+    expect(photo.existsSync(), isFalse);
+    expect(await tester.runAsync(chat.store.photoFor), isNull);
+
+    // a tablet turned on its side and back
+    tester.view.physicalSize = const Size(400, 1400);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1000, 1400);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatView), findsOneWidget);
+    expect(find.textContaining('could not'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
     await tester.runAsync(relay.stop);
   });
 }

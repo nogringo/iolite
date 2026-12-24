@@ -50,7 +50,7 @@
 	<key>IoliteAppGroup</key>
 	<string>$(IOLITE_APP_GROUP)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>iolite sends your picture in video calls, and reads the QR codes of the people you want to write to.</string>
+	<string>iolite sends your picture in video calls, sends the photos you take in a conversation, and reads the QR codes of the people you want to write to.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>iolite sends your voice in calls, and records the voice messages you send.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

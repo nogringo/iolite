@@ -15,7 +15,7 @@ import 'profile_widgets.dart';
 import 'theme.dart';
 
 Future<Uint8List?> _pickImage() async {
-  final file = (await pickAttachment(fromGallery: true))?.file;
+  final file = (await pickImage())?.file;
   final bytes = await file?.read();
   await file?.discard();
   return bytes;
