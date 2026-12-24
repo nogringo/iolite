@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- The connection to the message relays, see ConnectionService.kt. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature
         android:name="android.hardware.camera.any"
@@ -75,6 +78,20 @@
             android:exported="false"
             android:foregroundServiceType="microphone|camera"/>
         <receiver android:name=".HangUpReceiver" android:exported="false"/>
+        <service
+            android:name=".ConnectionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Stays connected to the Nostr relays the user chose, to notify their encrypted messages and ring for their calls when no UnifiedPush distributor is installed"/>
+        </service>
+        <receiver android:name=".RestartReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- image_picker, which nothing here calls, has Google Play services
              install a photo picker through this. -->
         <service

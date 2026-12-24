@@ -971,6 +971,18 @@
     }
   },
   "notificationsOn": "This device is told about new messages, even while iolite is closed.",
+  "notificationsOffConnected": "iolite can tell you about new messages while it is closed. No app on this device receives notifications for it, so it would stay connected to your message relays by itself. Android then shows a permanent notification, which you can hide.",
+  "connectionCostOff": "An app such as ntfy or Sunup uses less battery. With one installed, iolite uses it instead.",
+  "notificationsOnConnected": "iolite stays connected to your message relays to tell you about new messages, even while it is closed. You can hide the permanent notification in the settings of Android.",
+  "connectionCostOn": "An app such as ntfy or Sunup uses less battery. Once you have one, turn the notifications off, then on again.",
+  "connectedToRelays": "Connected to your message relays",
+  "@connectedToRelays": {
+    "description": "The permanent notification of Android while iolite listens to the message relays by itself"
+  },
+  "connection": "Connection",
+  "@connection": {
+    "description": "Name of the channel of that notification in the settings of Android, next to Messages and Calls"
+  },
   "notificationsPrivacyBrowser": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. The push service of your browser only knows when one comes.",
   "@notificationsPrivacyBrowser": {
     "placeholders": {

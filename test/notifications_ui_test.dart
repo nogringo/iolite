@@ -15,6 +15,7 @@ import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/push/live_connection.dart';
 import 'package:iolite/src/push/message_notifications.dart';
 import 'package:iolite/src/push/push_device.dart';
 import 'package:iolite/src/push/push_subscriptions.dart';
@@ -56,6 +57,7 @@ void main() {
   late FakeDevice device;
   late PushSubscriptions push;
   late bool isCalling;
+  FakeBackground? background;
   final toOpen = ValueNotifier<NotificationTarget?>(null);
 
   Future<void> until(WidgetTester tester, bool Function() done) async {
@@ -82,8 +84,9 @@ void main() {
       await chat.publishDmRelays([relay.url]);
       if (withMessages) await chat.send({chat.me}, 'a note');
     });
+    final store = SqliteLocalStore.inMemory();
     push = PushSubscriptions(
-      store: SqliteLocalStore.inMemory(),
+      store: store,
       device: device,
       server: FakePushServer(device).server,
       relayManager: chat.relayManager,
@@ -105,6 +108,17 @@ void main() {
       signerNow: (_) => null,
       onPush: (_, _) {},
       patience: const Duration(milliseconds: 500),
+      connection: switch (background) {
+        null => null,
+        final background => LiveConnection(
+          store: store,
+          background: background,
+          relayManager: chat.relayManager,
+          reqs: chat.reqs,
+          signerOf: (_) => chat.identity,
+          onPush: (_, _) async {},
+        ),
+      },
     );
     await tester.runAsync(push.open);
     final session = Session(_Services(), chat.identity)..chat = chat;
@@ -136,6 +150,7 @@ void main() {
     relay = MockRelay();
     device = FakeDevice();
     isCalling = true;
+    background = null;
     toOpen.value = null;
   });
 
@@ -213,6 +228,28 @@ void main() {
     device.installed = 'ntfy';
     await tester.tap(find.text('Try again'));
     await until(tester, () => push.isOn(chat.me));
+    await close(tester);
+  });
+
+  testWidgets('without an app for them, iolite stays connected', (
+    tester,
+  ) async {
+    device.installed = null;
+    final running = background = FakeBackground();
+    await show(tester);
+    await tester.tap(turnOn);
+    await until(tester, () => push.isOn(chat.me));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('iolite stays connected'), findsOneWidget);
+    expect(find.text('Open the settings'), findsOneWidget);
+    expect(running.isKept, isTrue);
+
+    await tester.tap(find.text('Turn off'));
+    await until(tester, () => push.isDeclined(chat.me));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('would stay connected'), findsOneWidget);
+    expect(find.text('See the apps'), findsOneWidget);
+    expect(running.isKept, isFalse);
     await close(tester);
   });
 

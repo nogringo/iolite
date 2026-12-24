@@ -7,6 +7,9 @@ import 'package:dostr_core/dostr_core.dart';
 sealed class PushPayload {
   const PushPayload();
 
+  /// Whether the user may know of what it brings already.
+  bool get mayBeOld => false;
+
   static PushPayload? tryParse(List<int> content) {
     final Object? json;
     try {
@@ -42,7 +45,11 @@ final class PushedCallback extends PushPayload {
 
 final class PushedEvent extends PushPayload {
   final Nip01Event event;
-  const PushedEvent(this.event);
+
+  @override
+  final bool mayBeOld;
+
+  const PushedEvent(this.event, {this.mayBeOld = false});
 }
 
 /// An event that did not fit, to ask [relay] for.
@@ -58,4 +65,7 @@ final class PushedId extends PushPayload {
 /// Events were held back: the relays have them.
 final class PushedSync extends PushPayload {
   const PushedSync();
+
+  @override
+  bool get mayBeOld => true;
 }

@@ -49,7 +49,9 @@ import 'private_relays.dart';
 import 'profile_editor.dart';
 import 'profiles.dart';
 import 'push/apple_push.dart';
+import 'push/background_run.dart';
 import 'push/browser_push.dart';
+import 'push/live_connection.dart';
 import 'push/message_notifications.dart';
 import 'push/notification_shelf.dart';
 import 'push/push_delivery.dart';
@@ -407,8 +409,9 @@ class Services {
       onCall: calls.receive,
       isShown: (pubkey) => _isInFront && session.value?.pubkey == pubkey,
     );
+    final store = await openLocalStore('iolite_push');
     push = PushSubscriptions(
-      store: await openLocalStore('iolite_push'),
+      store: store,
       device: device,
       server: PushServer(pushServer),
       relayManager: relayManager,
@@ -417,8 +420,24 @@ class Services {
       dmRelays: dmRelays,
       signerNow: _signerNow,
       onPush: delivery.receive,
+      connection: BackgroundRun.isSupported
+          ? _liveConnection(store, delivery)
+          : null,
     );
     await push!.open();
+  }
+
+  LiveConnection _liveConnection(LocalStore store, PushDelivery delivery) {
+    final connection = LiveConnection(
+      store: store,
+      background: BackgroundRun(_l10n)..listen(_onNetwork),
+      relayManager: relayManager,
+      reqs: reqs,
+      signerOf: _saved.signerOf,
+      onPush: delivery.receive,
+    );
+    language.addListener(connection.wake);
+    return connection;
   }
 
   Future<void> _openBook(ApplePush apple) async {
@@ -629,14 +648,25 @@ class Services {
   /// The app is in front again: the system may have cut its sockets, and the
   /// network may be back.
   void wake() {
-    unawaited(relayManager.reconnectClosedConnections());
     unawaited(queue.retryNow());
-    session.value?.wake();
-    calls.wake();
+    _reconnect();
     unawaited(_notifications?.openLaunching());
-    unawaited(_keepPushUp());
     unawaited(_clearSeen());
     unawaited(allowlist?.keepUp());
+  }
+
+  /// The network is back, maybe while iolite has neither screen nor session.
+  void _onNetwork() {
+    if (session.value != null) unawaited(queue.retryNow());
+    _reconnect();
+  }
+
+  void _reconnect() {
+    unawaited(relayManager.reconnectClosedConnections());
+    session.value?.wake();
+    calls.wake();
+    push?.connection?.wake();
+    unawaited(_keepPushUp());
   }
 
   /// Takes away what the system showed for the session while iolite was away,

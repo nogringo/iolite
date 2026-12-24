@@ -45,6 +45,10 @@ class MoodySigner implements NostrSigner {
         signer.decryptNip44(ciphertext: ciphertext, senderPubkey: senderPubkey),
   );
 
+  // the tests go on with it
+  @override
+  Future<void> dispose() async {}
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

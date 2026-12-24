@@ -5,8 +5,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 
 /**
- * The only Flutter engine of the process, for the activity and [PushService]:
- * two would open the same databases, and a push would go to the one that left.
+ * The only Flutter engine of the process, for the activity, [PushService] and
+ * [ConnectionService]: two would open the same databases, and a push would go to
+ * the one that left.
  *
  * Call it on the main thread.
  */
@@ -21,6 +22,7 @@ object IoliteEngine {
         localizationPlugin.sendLocalesToFlutter(context.resources.configuration)
         SystemCalls.attach(dartExecutor.binaryMessenger, context)
         CallNetworks.attach(dartExecutor.binaryMessenger, context)
+        ConnectionService.attach(dartExecutor.binaryMessenger, context)
         dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
     }
 }

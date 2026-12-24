@@ -88,6 +88,9 @@ class ApplePush implements PushDevice, NotificationShelf {
       _onEvent = onEvent;
 
   @override
+  Future<bool> hasDistributor() async => true;
+
+  @override
   Future<bool> pickDistributor() async => true;
 
   @override

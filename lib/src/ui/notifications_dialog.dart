@@ -42,6 +42,10 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
   PushException? _failure;
   var _isWorking = false;
 
+  /// Whether iolite would listen to the message relays by itself, null until
+  /// it is known.
+  bool? _wouldConnect;
+
   PushSubscriptions get _push => widget.push;
   String get _me => widget.chat.me;
 
@@ -53,6 +57,9 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
     } else if (_push.isOn(_me)) {
       _checkAllowed();
     }
+    _push.wouldConnect().then((wouldConnect) {
+      if (mounted) setState(() => _wouldConnect = wouldConnect);
+    });
   }
 
   Future<void> _checkAllowed() async {
@@ -155,16 +162,28 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
         if (problem.problem == PushProblem.notAllowed && !_inBrowser)
           _help(l10n.openSettings, _push.device.openSettings)
         else if (problem.problem == PushProblem.noDistributor)
-          _help(
-            l10n.seeDistributors,
-            () => launchUrl(
-              Uri.parse(_distributors),
-              mode: LaunchMode.externalApplication,
-            ),
-          ),
+          _seeDistributors(l10n),
+      ];
+    }
+    if (_push.isConnected(_me)) {
+      return [
+        Text(l10n.notificationsOnConnected),
+        _help(l10n.openSettings, _push.device.openSettings),
+        const SizedBox(height: 24),
+        Text(l10n.connectionCostOn),
+        _seeDistributors(l10n),
       ];
     }
     if (_push.isOn(_me)) return [Text(l10n.notificationsOn)];
+    if (_wouldConnect == null) return const [];
+    if (_wouldConnect! && !_push.isWanted(_me)) {
+      return [
+        Text(l10n.notificationsOffConnected),
+        const SizedBox(height: 12),
+        Text(l10n.connectionCostOff),
+        _seeDistributors(l10n),
+      ];
+    }
     final server = Uri.parse(_push.server.url).host;
     return [
       Text(
@@ -186,6 +205,14 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
       ),
     ];
   }
+
+  Widget _seeDistributors(AppLocalizations l10n) => _help(
+    l10n.seeDistributors,
+    () => launchUrl(
+      Uri.parse(_distributors),
+      mode: LaunchMode.externalApplication,
+    ),
+  );
 
   Widget _help(String label, VoidCallback onPressed) => Padding(
     padding: const EdgeInsets.only(top: 16),

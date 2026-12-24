@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:iolite/src/push/background_run.dart';
 import 'package:iolite/src/push/push_device.dart';
 import 'package:iolite/src/push/push_server.dart';
 
@@ -48,6 +49,9 @@ class FakeDevice implements PushDevice {
   @override
   Future<void> listen(void Function(PushDeviceEvent event) onEvent) async =>
       _onEvent = onEvent;
+
+  @override
+  Future<bool> hasDistributor() async => installed != null;
 
   @override
   Future<bool> pickDistributor() async => installed != null;
@@ -130,4 +134,21 @@ class FakePushServer {
         ? http.Response(request.url.queryParameters['challenge']!, 200)
         : http.Response('', 404);
   }
+}
+
+/// An Android that lets iolite run once closed.
+class FakeBackground implements BackgroundRun {
+  var isKept = false;
+
+  @override
+  Future<void> keep() async => isKept = true;
+
+  @override
+  Future<void> stop() async => isKept = false;
+
+  @override
+  Future<void> whileAwake(Future<void> Function() action) => action();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

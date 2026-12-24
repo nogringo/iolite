@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import '../calls/call_signals.dart' show kCallWrapKind;
 import '../chat/models.dart' show expirationOf, hexOf;
 import '../storage/local_store.dart';
+import 'live_connection.dart';
 import 'push_device.dart';
 import 'push_payload.dart';
 import 'push_registration.dart';
@@ -62,6 +63,10 @@ class PushSubscriptions extends ChangeNotifier {
   final RelayPublishes publishes;
   final DmRelaysFetcher dmRelays;
 
+  /// Takes the place of the pushes where nothing delivers them. Null where
+  /// iolite cannot run once closed.
+  final LiveConnection? connection;
+
   /// Asks the relays what they can do (NIP-11).
   final http.Client client;
 
@@ -99,27 +104,42 @@ class PushSubscriptions extends ChangeNotifier {
     required this.dmRelays,
     required this.signerNow,
     required this.onPush,
+    this.connection,
     http.Client? client,
     this.patience = const Duration(seconds: 25),
   }) : client = client ?? http.Client();
 
   Future<void> open() async {
     for (final saved in (await store.readAll(Tables.push)).values) {
+      // null for those of [connection]
       final registration = PushRegistration.tryDecode(saved);
       if (registration == null) continue;
       _registrations[registration.pubkey] = registration;
     }
     _declined.addAll((await store.readAll(Tables.state)).keys);
     await device.listen(_onEvent);
+    await connection?.open();
   }
 
   /// The identities that asked for notifications on this device.
-  Iterable<String> get pubkeys => _registrations.keys;
+  Iterable<String> get pubkeys => {
+    ..._registrations.keys,
+    ...?connection?.pubkeys,
+  };
 
   /// Whether the user asked for the notifications of [pubkey], working or not.
-  bool isWanted(String pubkey) => _registrations.containsKey(pubkey);
+  bool isWanted(String pubkey) =>
+      _registrations.containsKey(pubkey) || isConnected(pubkey);
 
-  bool isOn(String pubkey) => _registrations[pubkey]?.isOn ?? false;
+  bool isOn(String pubkey) =>
+      (_registrations[pubkey]?.isOn ?? false) || isConnected(pubkey);
+
+  /// Whether iolite listens to the message relays of [pubkey] by itself.
+  bool isConnected(String pubkey) => connection?.has(pubkey) ?? false;
+
+  /// Whether [turnOn] would have iolite do so.
+  Future<bool> wouldConnect() async =>
+      connection != null && !await device.hasDistributor();
 
   /// Whether the relays are being asked to wake this device for [pubkey].
   bool isSettling(String pubkey) => _settling.containsKey(pubkey);
@@ -134,10 +154,12 @@ class PushSubscriptions extends ChangeNotifier {
   }
 
   /// Has the message relays of [signer], an identity, wake this device. One
-  /// signature. Throws a [PushException], and leaves nothing behind then, save
-  /// for [PushProblem.nothingCame]: the rest follows what comes later.
+  /// signature, or none when iolite listens to them by itself. Throws a
+  /// [PushException], and leaves nothing behind then, save for
+  /// [PushProblem.nothingCame]: the rest follows what comes later.
   Future<void> turnOn(NostrSigner signer) async {
     final pubkey = signer.publicKey;
+    if (await wouldConnect()) return _connect(pubkey);
     // the tap would be too far behind once the relays answered
     if (device.isBrowser && !await device.mayNotify(asks: true)) {
       throw const PushException(PushProblem.notAllowed);
@@ -150,7 +172,7 @@ class PushSubscriptions extends ChangeNotifier {
     if (!await device.pickDistributor()) {
       throw const PushException(PushProblem.noDistributor);
     }
-    final isNew = !isWanted(pubkey);
+    final isNew = !_registrations.containsKey(pubkey);
     final registration = _registrations[pubkey] ??= PushRegistration(
       pubkey: pubkey,
       instance: _randomName(),
@@ -161,9 +183,33 @@ class PushSubscriptions extends ChangeNotifier {
       await _settle(registration, signer);
     } on PushException catch (e) {
       // Android may not let the distributor run until the user opens it
-      if (isNew && e.problem != PushProblem.nothingCame) await turnOff(pubkey);
+      if (isNew && e.problem != PushProblem.nothingCame) {
+        await _unregister(pubkey);
+      }
       rethrow;
     }
+    await _forgetDeclined(pubkey);
+  }
+
+  Future<void> _connect(String pubkey) async {
+    final relays = await _listenedRelaysOf(pubkey);
+    if (!await device.mayNotify(asks: true)) {
+      throw const PushException(PushProblem.notAllowed);
+    }
+    // of a distributor that is gone
+    await _unregister(pubkey);
+    await connection!.listen(pubkey, relays);
+    await _forgetDeclined(pubkey);
+    notifyListeners();
+  }
+
+  Future<Set<RelayUrl>> _listenedRelaysOf(String pubkey) async {
+    final relays = dmRelaysOf(await _messageRelaysOf(pubkey)).toSet();
+    if (relays.isEmpty) throw const PushException(PushProblem.noRelay);
+    return relays;
+  }
+
+  Future<void> _forgetDeclined(String pubkey) async {
     _declined.remove(pubkey);
     await store.delete(Tables.state, [pubkey]);
   }
@@ -173,6 +219,14 @@ class PushSubscriptions extends ChangeNotifier {
   /// keeps taking pushes for a token long after the app gave it back: the
   /// relays are then asked to delete it, when the identity can sign.
   Future<void> turnOff(String pubkey) async {
+    if (isConnected(pubkey)) {
+      await connection!.remove(pubkey);
+      notifyListeners();
+    }
+    await _unregister(pubkey);
+  }
+
+  Future<void> _unregister(String pubkey) async {
     final registration = _registrations.remove(pubkey);
     if (registration == null) return;
     await store.delete(Tables.push, [pubkey]);
@@ -216,14 +270,19 @@ class PushSubscriptions extends ChangeNotifier {
   /// Forgets all there is of [pubkey] here.
   Future<void> forget(String pubkey) async {
     await turnOff(pubkey);
-    _declined.remove(pubkey);
-    await store.delete(Tables.state, [pubkey]);
+    await _forgetDeclined(pubkey);
   }
 
   /// Repairs what no longer stands for [signer], an identity. Looks for it once
   /// a day, or at once with [now]. One signature when the message relays or the
   /// endpoint changed, and every two months.
   Future<void> keepUp(NostrSigner signer, {bool now = false}) async {
+    if (isConnected(signer.publicKey)) {
+      final relays = await _listenedRelaysOf(signer.publicKey);
+      if (isConnected(signer.publicKey)) {
+        await connection!.listen(signer.publicKey, relays);
+      }
+    }
     if (_settling[signer.publicKey] case final ongoing?) {
       if (!now) return;
       await ongoing.catchError((Object _) {});
@@ -231,7 +290,7 @@ class PushSubscriptions extends ChangeNotifier {
     final registration = _registrations[signer.publicKey];
     if (registration == null) return;
     if (await device.distributor() == null) {
-      return turnOff(registration.pubkey);
+      return _unregister(registration.pubkey);
     }
     if (registration.vapid.isNotEmpty) {
       // UnifiedPush asks for it at each launch
@@ -282,7 +341,7 @@ class PushSubscriptions extends ChangeNotifier {
               PushException(PushProblem.distributorFailed, reason),
             );
       case EndpointGone():
-        await turnOff(registration.pubkey);
+        await _unregister(registration.pubkey);
       case PushReceived(:final content):
         switch (PushPayload.tryParse(content)) {
           case PushedCallback(:final url):
@@ -336,6 +395,7 @@ class PushSubscriptions extends ChangeNotifier {
     if (left != null) await device.unregister(left);
     if (registration.callback == null) await _getCallback(registration);
     await _subscribe(registration, signer);
+    await connection?.remove(registration.pubkey);
   }
 
   /// An endpoint is tied to the key of the push server. When that one changed,

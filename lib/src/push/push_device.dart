@@ -125,6 +125,9 @@ abstract interface class PushDevice {
   /// Also gives what came while nothing listened.
   Future<void> listen(void Function(PushDeviceEvent event) onEvent);
 
+  /// Whether something on this device can deliver pushes.
+  Future<bool> hasDistributor();
+
   /// Settles on the app that delivers the pushes, which the user picks when
   /// there are several. False when there is none.
   Future<bool> pickDistributor();
@@ -192,6 +195,10 @@ class UnifiedPushDevice implements PushDevice {
           onEvent(PushReceived(instance, message.content));
         },
       );
+
+  @override
+  Future<bool> hasDistributor() async =>
+      (await _push.getDistributors(const [])).isNotEmpty;
 
   @override
   Future<bool> pickDistributor() => _push.tryUseCurrentOrDefaultDistributor();

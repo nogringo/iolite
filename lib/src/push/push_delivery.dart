@@ -87,8 +87,8 @@ class PushDelivery {
           }
           final (:message, :isNew) = received;
           final isUntold = _told.add(message.id);
-          // a sync also brings back what the user left unread
-          if (!isNew && (payload is PushedSync || !isUntold)) continue;
+          // it may be what the user left unread
+          if (!isNew && (payload.mayBeOld || !isUntold)) continue;
           if (message.sender == chat.me || chat.isBlocked(message.sender)) {
             continue;
           }

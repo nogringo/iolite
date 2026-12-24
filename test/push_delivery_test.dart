@@ -481,6 +481,26 @@ void main() {
     expect(tray.titles, ['Alice']);
   });
 
+  test('what a relay already had rings only when it is new here', () async {
+    final unread = await wrap(bob, rumor(bob, 'Left unread', ago: 60));
+    await push(unread);
+    await startProcess();
+    tray.rang.clear();
+    await delivery.receive(me.publicKey, PushedEvent(unread, mayBeOld: true));
+    expect(tray.rang, isEmpty);
+
+    final missed = await wrap(alice, rumor(alice, 'While it was off'));
+    await delivery.receive(me.publicKey, PushedEvent(missed, mayBeOld: true));
+    expect(tray.rang, hasLength(1));
+  });
+
+  test('what the session received first still rings', () async {
+    final event = await wrap(alice, rumor(alice, 'Hello'));
+    await withChat(me.publicKey, (chat) => chat.receive(event));
+    await push(event);
+    expect(tray.rang, hasLength(1));
+  });
+
   test('a relay that gives nothing still tells something came', () async {
     await relay.stop();
     await delivery.receive(me.publicKey, const PushedSync());

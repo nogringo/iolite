@@ -8,6 +8,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:iolite/src/push/live_connection.dart';
 import 'package:iolite/src/push/push_device.dart';
 import 'package:iolite/src/push/push_payload.dart';
 import 'package:iolite/src/push/push_registration.dart';
@@ -29,6 +30,10 @@ void main() {
   late Set<String> calling;
   late List<(String, PushPayload)> pushed;
   late PushSubscriptions push;
+  late FakeBackground background;
+
+  /// Whether iolite may run once closed.
+  late bool mayConnect;
 
   var listedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 100;
 
@@ -80,6 +85,16 @@ void main() {
       signerNow: (pubkey) => pubkey == signer.publicKey ? signer : null,
       onPush: (pubkey, payload) => pushed.add((pubkey, payload)),
       patience: const Duration(milliseconds: 300),
+      connection: !mayConnect
+          ? null
+          : LiveConnection(
+              store: store,
+              background: background,
+              relayManager: relayManager,
+              reqs: reqs,
+              signerOf: (_) => signer,
+              onPush: (pubkey, payload) async => pushed.add((pubkey, payload)),
+            ),
     );
     await launched.open();
     return launched;
@@ -123,6 +138,8 @@ void main() {
     );
     signer = MoodySigner(const Bip340SignerFactory().createWithNewKeyPair());
     calling = {portOf(relay)};
+    background = FakeBackground();
+    mayConnect = false;
     pushed = [];
     await list([relay, other]);
     signer.signed.clear();
@@ -427,6 +444,71 @@ void main() {
     await next.turnOn(signer);
     expect(next.isDeclined(signer.publicKey), isFalse);
     expect((await launch()).isDeclined(signer.publicKey), isFalse);
+  });
+
+  group('without a distributor, iolite listens by itself', () {
+    setUp(() async {
+      device.installed = null;
+      mayConnect = true;
+      push = await launch();
+    });
+
+    test('with nothing signed, whatever the relays can', () async {
+      calling.clear();
+      await push.decline(signer.publicKey);
+      await push.turnOn(signer);
+      expect(push.isOn(signer.publicKey), isTrue);
+      expect(push.isDeclined(signer.publicKey), isFalse);
+      expect(background.isKept, isTrue);
+      expect(signer.signed, isEmpty);
+      expect(server.callbacks, isEmpty);
+
+      final launched = await launch();
+      expect(launched.isConnected(signer.publicKey), isTrue);
+      await launched.turnOff(signer.publicKey);
+      expect(launched.isWanted(signer.publicKey), isFalse);
+      expect(background.isKept, isFalse);
+      await push.turnOff(signer.publicKey);
+    });
+
+    test('unless the user does not allow notifications', () async {
+      device.isAllowed = false;
+      await expectLater(push.turnOn(signer), fails(PushProblem.notAllowed));
+      expect(push.isWanted(signer.publicKey), isFalse);
+      expect(background.isKept, isFalse);
+    });
+
+    test('on the message relays of the moment', () async {
+      await push.turnOn(signer);
+      await list([other]);
+      await push.keepUp(signer, now: true);
+      final saved = (await store.readAll(Tables.push)).values.single;
+      expect(jsonDecode(saved), [other.url]);
+      await push.forget(signer.publicKey);
+      expect(await store.readAll(Tables.push), isEmpty);
+    });
+
+    test('in place of a distributor that left', () async {
+      device.installed = 'ntfy';
+      await push.turnOn(signer);
+      expect(push.isConnected(signer.publicKey), isFalse);
+      device.installed = null;
+      await push.turnOn(signer);
+      expect(push.isConnected(signer.publicKey), isTrue);
+      expect(await store.readAll(Tables.push), hasLength(1));
+      await push.turnOff(signer.publicKey);
+    });
+
+    test('until one receives the pushes', () async {
+      await push.turnOn(signer);
+      device.installed = 'ntfy';
+      await push.turnOn(signer);
+      expect(push.isConnected(signer.publicKey), isFalse);
+      expect(push.isOn(signer.publicKey), isTrue);
+      expect(background.isKept, isFalse);
+      mayConnect = true;
+      expect((await launch()).isOn(signer.publicKey), isTrue);
+    });
   });
 
   test('what a push server sends is read', () {

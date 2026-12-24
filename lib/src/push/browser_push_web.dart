@@ -84,6 +84,9 @@ class BrowserPushDevice implements PushDevice {
   }
 
   @override
+  Future<bool> hasDistributor() async => true;
+
+  @override
   Future<bool> pickDistributor() async => true;
 
   @override
