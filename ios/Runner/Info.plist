@@ -44,6 +44,9 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
+	<!-- NO holds as long as iolite is not distributed in France, which asks for a declaration -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>IoliteAppGroup</key>
 	<string>$(IOLITE_APP_GROUP)</string>
 	<key>NSCameraUsageDescription</key>
