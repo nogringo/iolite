@@ -19,8 +19,10 @@ import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
+import 'package:iolite/src/storage/asked_files.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/chat_view.dart';
+import 'package:iolite/src/ui/edit_profile_screen.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
@@ -29,6 +31,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_camera.dart';
 import 'fake_picker.dart';
+import 'fake_profile_editor.dart';
 import 'local_chat.dart';
 import 'silent_pictures.dart';
 
@@ -577,9 +580,13 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
-  final given = ValueVariant({'a photo taken', 'files picked'});
-  testWidgets('what is given while Android ended iolite opens its '
-      'conversation', (tester) async {
+  final given = ValueVariant({
+    'a photo taken',
+    'files picked',
+    'a picture for the profile',
+  });
+  testWidgets('what is given while Android ended iolite is there again '
+      'once it opens', (tester) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -614,19 +621,23 @@ void main() {
     final photo = File('test/fixtures/photo.jpg')
         .copySync('${folder.path}/taken.jpg');
     final isPhoto = given.currentValue == 'a photo taken';
+    final isProfile = given.currentValue == 'a picture for the profile';
     if (isPhoto) {
       camera.lost = XFile(photo.path);
     } else {
       picker.lost = LostFilePickerResult(
-        files: FakePicker.files([photo.path, photo.path]),
+        files: FakePicker.files([photo.path, if (!isProfile) photo.path]),
       );
     }
     await tester.runAsync(() async {
       await chat.start();
-      await chat.store.putFilesFor({chat.me});
+      await chat.store.asked.put(
+        isProfile ? const ForProfile('Zoé B.') : ForConversation({chat.me}),
+      );
     });
     final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
-      ..chat = chat;
+      ..chat = chat
+      ..profile = FakeProfileEditor();
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -634,18 +645,26 @@ void main() {
         home: HomeScreen(session: session, links: NostrLinks()),
       ),
     );
-    final count = isPhoto ? 1 : 2;
-    await until(() => find.byType(AttachmentBar).evaluate().length == count);
+    if (isProfile) {
+      await until(() => find.text('Remove the picture').evaluate().isNotEmpty);
+      expect(find.widgetWithText(TextField, 'Zoé B.'), findsOneWidget);
+    } else {
+      final count = isPhoto ? 1 : 2;
+      await until(() => find.byType(AttachmentBar).evaluate().length == count);
+    }
     // the picker deletes its own copies
     expect(photo.existsSync(), !isPhoto);
-    expect(await tester.runAsync(chat.store.filesFor), isNull);
+    expect(await tester.runAsync(chat.store.asked.read), isNull);
 
     // a tablet turned on its side and back
     tester.view.physicalSize = const Size(400, 1400);
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(1000, 1400);
     await tester.pumpAndSettle();
-    expect(find.byType(ChatView), findsOneWidget);
+    expect(
+      find.byType(isProfile ? EditProfileScreen : ChatView),
+      findsOneWidget,
+    );
     expect(find.textContaining('could not'), findsNothing);
     expect(tester.takeException(), isNull);
 

@@ -1,14 +1,23 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:dostr_core/dostr_core.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:iolite/src/profile_editor.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:iolite/src/storage/asked_files.dart';
 import 'package:iolite/src/ui/avatar_picture.dart';
 import 'package:iolite/src/ui/edit_profile_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'fake_camera.dart';
+import 'fake_picker.dart';
+import 'fake_profile_editor.dart';
 
 const _red = Color(0xFFFF0000);
 const _blue = Color(0xFF0000FF);
@@ -44,43 +53,6 @@ Future<Color> _pixel(ui.Image image, int x, int y) async {
   );
 }
 
-class _Editor implements ProfileEditor {
-  @override
-  final String me = 'ab' * 32;
-  Nip01Event? current;
-  String? notRead;
-  String? notSaved;
-  final saved =
-      <
-        ({Nip01Event? current, String name, Uint8List? picture, bool removed})
-      >[];
-
-  @override
-  Future<Nip01Event?> read() async {
-    if (notRead case final reason?) throw ProfileNotReadException(reason);
-    return current;
-  }
-
-  @override
-  Future<void> save({
-    required Nip01Event? current,
-    required String name,
-    Uint8List? picture,
-    bool removePicture = false,
-  }) async {
-    if (notSaved case final reason?) throw Exception(reason);
-    saved.add((
-      current: current,
-      name: name,
-      picture: picture,
-      removed: removePicture,
-    ));
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
   testWidgets('a picture is cut to a square from its middle, no larger than '
       'a profile picture', (tester) async {
@@ -102,8 +74,22 @@ void main() {
   });
 
   group('the screen', () {
-    late _Editor editor;
-    Uint8List? picked;
+    late FakeProfileEditor editor;
+    late FakePicker picker;
+    late Directory folder;
+
+    String write(List<int> bytes) =>
+        (File('${folder.path}/picked')..writeAsBytesSync(bytes)).path;
+
+    Future<void> until(WidgetTester tester, Finder finder) async {
+      for (var i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(finder, findsOneWidget);
+    }
 
     Future<void> open(WidgetTester tester) async {
       await tester.pumpWidget(
@@ -117,10 +103,7 @@ void main() {
           .state<NavigatorState>(find.byType(Navigator))
           .push(
             MaterialPageRoute<void>(
-              builder: (_) => EditProfileScreen(
-                editor: editor,
-                pickImage: () async => picked,
-              ),
+              builder: (_) => EditProfileScreen(editor: editor),
             ),
           );
       await tester.pumpAndSettle();
@@ -133,8 +116,17 @@ void main() {
         null;
 
     setUp(() {
-      picked = null;
-      editor = _Editor()
+      folder = Directory.systemTemp.createTempSync('picked');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final cameraBefore = ImagePickerPlatform.instance;
+      final pickerBefore = FilePickerPlatform.instance;
+      ImagePickerPlatform.instance = FakeCamera();
+      FilePickerPlatform.instance = picker = FakePicker();
+      addTearDown(() {
+        ImagePickerPlatform.instance = cameraBefore;
+        FilePickerPlatform.instance = pickerBefore;
+      });
+      editor = FakeProfileEditor()
         ..current = Nip01Event(
           pubkey: 'ab' * 32,
           kind: 0,
@@ -174,28 +166,51 @@ void main() {
     });
 
     testWidgets('a picked picture is saved as a square', (tester) async {
-      picked = (await tester.runAsync(() => _twoHalves(300, 200)))!;
+      picker.answer = [
+        write((await tester.runAsync(() => _twoHalves(300, 200)))!),
+      ];
       await open(tester);
       expect(find.text('Remove the picture'), findsNothing);
 
       await tester.tap(find.text('Choose a picture'));
-      for (
-        var i = 0;
-        i < 100 && find.text('Remove the picture').evaluate().isEmpty;
-        i++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
-      expect(find.text('Remove the picture'), findsOneWidget);
+      await until(tester, find.text('Remove the picture'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       final sent = editor.saved.single.picture!;
       final image = (await tester.runAsync(() => _decoded(sent)))!;
       expect((image.width, image.height), (200, 200));
+    });
+
+    testWidgets('a picture picked when Android ended the activity is shown', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'Alice B.');
+      picker.open = Completer();
+      await tester.tap(find.text('Choose a picture'));
+      for (var i = 0; i < 100 && picker.asked == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(picker.asked, FileType.image);
+      final purpose = await tester.runAsync(editor.asked.read);
+      expect((purpose! as ForProfile).name, 'Alice B.');
+
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      picker.lost = LostFilePickerResult(
+        files: FakePicker.files([
+          write((await tester.runAsync(() => _twoHalves(300, 200)))!),
+        ]),
+      );
+      await until(tester, find.text('Remove the picture'));
+      expect(find.widgetWithText(TextField, 'Alice B.'), findsOneWidget);
+      expect(await tester.runAsync(editor.asked.read), isNull);
+      expect(canSave(tester), isTrue);
     });
 
     testWidgets('the picture of the profile is removed', (tester) async {
@@ -237,20 +252,12 @@ void main() {
     });
 
     testWidgets('a file that is not an image is refused', (tester) async {
-      picked = Uint8List.fromList([1, 2, 3]);
+      picker.answer = [
+        write([1, 2, 3]),
+      ];
       await open(tester);
       await tester.tap(find.text('Choose a picture'));
-      for (
-        var i = 0;
-        i < 100 && find.textContaining('not an image').evaluate().isEmpty;
-        i++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
-      expect(find.textContaining('not an image'), findsOneWidget);
+      await until(tester, find.textContaining('not an image'));
       expect(canSave(tester), isFalse);
     });
   });

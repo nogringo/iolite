@@ -14,6 +14,7 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/storage/asked_files.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
@@ -412,6 +413,11 @@ void main() {
       await tester.pump();
     }
 
+    Future<Set<String>> askedFor(WidgetTester tester) async {
+      final purpose = await tester.runAsync(chat.store.asked.read);
+      return (purpose! as ForConversation).others;
+    }
+
     Future<void> openCamera(WidgetTester tester) => choose(tester, 'Camera');
 
     /// Android ends the activity while the picker is open, then makes another.
@@ -428,7 +434,7 @@ void main() {
       await choose(tester, 'Files');
       await until(tester, () => waiting(tester).length == 2);
       expect(picker.asked, FileType.any);
-      expect(await tester.runAsync(chat.store.filesFor), isNull);
+      expect(await tester.runAsync(chat.store.asked.read), isNull);
 
       picker.answer = [write('3.pdf')];
       await choose(tester, 'Photos and videos');
@@ -445,16 +451,13 @@ void main() {
       picker.open = Completer();
       await choose(tester, 'Photos and videos');
       await endActivity(tester);
-      expect(
-        await tester.runAsync(chat.store.filesFor),
-        conversation.othersThan(chat.me),
-      );
+      expect(await askedFor(tester), conversation.othersThan(chat.me));
       picker.lost = LostFilePickerResult(
         files: FakePicker.files([write('1.pdf'), write('2.pdf')]),
       );
       await until(tester, () => waiting(tester).length == 2);
       expect(waiting(tester), ['1.pdf', '2.pdf']);
-      expect(await tester.runAsync(chat.store.filesFor), isNull);
+      expect(await tester.runAsync(chat.store.asked.read), isNull);
       await end(tester);
     });
 
@@ -506,7 +509,7 @@ void main() {
         await until(tester, () => waiting(tester).length == 1);
         expect(waiting(tester), ['photo.jpg']);
         expect(File(taken.path).existsSync(), isFalse);
-        expect(await tester.runAsync(chat.store.filesFor), isNull);
+        expect(await tester.runAsync(chat.store.asked.read), isNull);
 
         await tester.tap(find.byTooltip('Send'));
         await until(tester, () => conversation.messages.isNotEmpty);
@@ -548,10 +551,7 @@ void main() {
       camera.open = Completer();
       await openCamera(tester);
       await until(tester, () => camera.open != null);
-      expect(
-        await tester.runAsync(chat.store.filesFor),
-        conversation.othersThan(chat.me),
-      );
+      expect(await askedFor(tester), conversation.othersThan(chat.me));
 
       void become(AppLifecycleState state) =>
           tester.binding.handleAppLifecycleStateChanged(state);
@@ -561,7 +561,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       camera.lost = photo();
       await until(tester, () => waiting(tester).length == 1);
-      expect(await tester.runAsync(chat.store.filesFor), isNull);
+      expect(await tester.runAsync(chat.store.asked.read), isNull);
       await end(tester);
     });
   });

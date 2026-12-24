@@ -19,6 +19,7 @@ import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
 import '../link_previews.dart';
 import '../profiles.dart';
+import '../storage/asked_files.dart';
 import '../storage/local_file.dart';
 import 'camera_photos.dart';
 import 'custom_emoji.dart';
@@ -525,9 +526,7 @@ class _ChatViewState extends State<ChatView> {
   /// Whether the user holds files over the conversation.
   bool _isDropping = false;
 
-  /// Whether the user gives files on a screen of the system, which did not
-  /// answer yet.
-  bool _isPicking = false;
+  late final _request = FilesRequest(_chat.store.asked);
 
   /// The message the next one answers.
   ChatMessage? _replyTo;
@@ -552,7 +551,7 @@ class _ChatViewState extends State<ChatView> {
     _markRead();
     _lifecycle = AppLifecycleListener(
       onShow: _markRead,
-      onResume: _findLostFiles,
+      onResume: () async => _attach(await _request.lost()),
     );
     unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
     _stopPastedFiles = listenForPastedFiles(
@@ -731,7 +730,12 @@ class _ChatViewState extends State<ChatView> {
     );
     if (_room <= 0) return;
     try {
-      await _attach(await _answerOf(source));
+      await _attach(
+        await _request.ask(
+          source,
+          purpose: ForConversation(_conversation.othersThan(_chat.me)),
+        ),
+      );
     } on Exception catch (e) {
       if (mounted) setState(() => _error = givenFileProblemText(l10n, e));
     }
@@ -744,33 +748,6 @@ class _ChatViewState extends State<ChatView> {
     if (given.files.isEmpty) return false;
     await _attach(given);
     return true;
-  }
-
-  Future<GivenFiles> _answerOf(Future<GivenFiles> Function() source) async {
-    final store = _chat.store;
-    _isPicking = true;
-    try {
-      if (mayLoseFiles) {
-        await forgetLostFiles();
-        await store.putFilesFor(_conversation.othersThan(_chat.me));
-      }
-      return await source();
-    } finally {
-      _isPicking = false;
-      if (mayLoseFiles) await store.putFilesFor(null);
-    }
-  }
-
-  /// Android may end its activity alone while a screen of the system is open.
-  Future<void> _findLostFiles() async {
-    if (!mayLoseFiles || !_isPicking) return;
-    final store = _chat.store;
-    final lost = await lostFiles(isAnswered: () => !_isPicking);
-    // iolite is also in front between the permission and the camera
-    if (!_isPicking || lost.files.isEmpty) return;
-    _isPicking = false;
-    await store.putFilesFor(null);
-    await _attach(lost);
   }
 
   /// Whether files dropped here join those that wait, which nothing covers.

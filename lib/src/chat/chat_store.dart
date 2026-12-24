@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dostr_nip01/dostr_nip01.dart';
 
 import '../storage/local_file.dart';
+import '../storage/asked_files.dart';
 import '../storage/local_store.dart';
 import 'models.dart';
 import 'pending_file.dart';
@@ -260,16 +261,7 @@ class ChatStore {
 
   static const _cleanKey = 'cache is clean';
 
-  /// The others of the conversation the user picks files or takes a photo for,
-  /// null when they do not: Android may end iolite meanwhile.
-  Future<Set<String>?> filesFor() async =>
-      (await store.read(Tables.readRelays, _filesForKey))?.split(' ').toSet();
-
-  Future<void> putFilesFor(Set<String>? others) => others == null
-      ? store.delete(Tables.readRelays, [_filesForKey])
-      : store.write(Tables.readRelays, {_filesForKey: others.join(' ')});
-
-  static const _filesForKey = 'files for';
+  AskedFiles get asked => AskedFiles(store);
 
   /// Who the identity followed when the relays last told.
   Future<Set<String>> follows() async =>

@@ -12,6 +12,8 @@ import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/profile_editor.dart';
 import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/storage/asked_files.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 import 'fake_blossom.dart';
 
@@ -180,6 +182,7 @@ void main() {
         blossom: Blossom(httpClient: blossom.client),
         blossomServers: blossomServers,
         profiles: profiles,
+        asked: AskedFiles(SqliteLocalStore.inMemory()),
         defaultFileServers: const [_serverOne, _serverTwo],
         indexers: [indexer.url],
       );

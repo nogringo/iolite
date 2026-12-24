@@ -116,7 +116,8 @@ Future<GivenFiles> pickFiles({bool fromGallery = false}) async => _given(
   await FilePicker.pickFiles(type: fromGallery ? FileType.media : FileType.any),
 );
 
-/// The files [pickFiles] could not give, once. Null when there are none.
+/// The files [pickFiles] or [pickImage] could not give, once. Null when there are
+/// none.
 Future<GivenFiles?> lostPickedFiles() async {
   final picker = FilePickerPlatform.instance;
   if (picker is! FilePickerAndroid) return null;
@@ -136,19 +137,10 @@ GivenFiles _given(List<PlatformFile> files) => GivenFiles(
   discard: FilePicker.clearTemporaryFiles,
 );
 
-/// Has the user pick an image, from the gallery of a phone. Null when they pick
-/// none. Throws a [ChatFileException] for one over [kMaxFileBytes].
-Future<Attachment?> pickImage() async {
-  final picked = await FilePicker.pickFile(type: FileType.image);
-  if (picked == null) return null;
-  final LocalFile file;
-  try {
-    file = await _copyOf(picked);
-  } finally {
-    await FilePicker.clearTemporaryFiles();
-  }
-  return attachmentOf(picked.name, file);
-}
+/// Has the user pick an image, from the gallery of a phone. Empty when they pick
+/// none.
+Future<GivenFiles> pickImage() async =>
+    _given([?await FilePicker.pickFile(type: FileType.image)]);
 
 Future<LocalFile> _copyOf(PlatformFile picked) async {
   try {

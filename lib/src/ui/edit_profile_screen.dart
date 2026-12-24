@@ -3,42 +3,47 @@ import 'dart:typed_data';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../chat/chat_service.dart';
 import '../profile_editor.dart';
 import '../profiles.dart';
+import '../storage/asked_files.dart';
 import 'avatar_picture.dart';
 import 'centered_scroll.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
+import 'given_file.dart';
 import 'l10n.dart';
+import 'lost_files.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
-Future<Uint8List?> _pickImage() async {
-  final file = (await pickImage())?.file;
-  final bytes = await file?.read();
-  await file?.discard();
-  return bytes;
-}
-
-void openProfile(BuildContext context, ProfileEditor editor) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => EditProfileScreen(editor: editor),
-      ),
-    );
+/// Opens the profile, with the [name] typed and the picture [given] before
+/// Android ended iolite.
+void openProfile(
+  BuildContext context,
+  ProfileEditor editor, {
+  String? name,
+  GivenFiles? given,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => EditProfileScreen(editor: editor, name: name, given: given),
+  ),
+);
 
 /// Changes the name and the picture others see next to the identity.
 class EditProfileScreen extends StatefulWidget {
   final ProfileEditor editor;
 
-  /// Has the user pick an image, null when they pick none.
-  final Future<Uint8List?> Function() pickImage;
+  /// What the user typed already, in place of the name of the profile.
+  final String? name;
+
+  /// The picture they picked already.
+  final GivenFiles? given;
 
   const EditProfileScreen({
     super.key,
     required this.editor,
-    this.pickImage = _pickImage,
+    this.name,
+    this.given,
   });
 
   @override
@@ -57,15 +62,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   var _removePicture = false;
   var _busy = false;
   String? _error;
+  late final _request = FilesRequest(widget.editor.asked);
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () async => _show(await _request.lost()),
+    );
+    if (widget.given case final given?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _show(given));
+    }
     _load();
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -82,7 +96,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       _profile = current == null
           ? const Profile()
           : Profile.fromContent(current.content);
-      _name.text = _profile.name ?? '';
+      _name.text = widget.name ?? _profile.name ?? '';
     } on ProfileNotReadException catch (e) {
       _notRead = e.reason;
     }
@@ -105,22 +119,41 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final l10n = context.l10n;
     setState(() => _error = null);
     try {
-      final picked = await widget.pickImage();
-      if (picked == null) return;
-      final picture = await avatarPictureOf(picked);
-      if (!mounted) return;
-      setState(() {
-        if (picture == null) {
-          _error = l10n.notAnImage;
-        } else {
-          _newPicture = picture;
-          _removePicture = false;
-        }
-      });
-    } on ChatFileException catch (e) {
-      if (!mounted) return;
-      setState(() => _error = fileProblemText(l10n, e.problem, e.details));
+      await _show(
+        await _request.ask(pickImage, purpose: ForProfile(_name.text)),
+      );
+    } on Exception catch (e) {
+      if (mounted) setState(() => _error = givenFileProblemText(l10n, e));
     }
+  }
+
+  /// Shows the picture of [given], or says why it cannot.
+  Future<void> _show(GivenFiles given) async {
+    final file = given.files.firstOrNull;
+    if (!mounted || file == null) return given.discard();
+    final l10n = context.l10n;
+    Uint8List? picture;
+    String? error;
+    try {
+      final copy = await file.copy();
+      try {
+        picture = await avatarPictureOf(await copy.read());
+      } finally {
+        await copy.discard();
+      }
+      if (picture == null) error = l10n.notAnImage;
+    } catch (e) {
+      // what a browser throws is no Exception
+      error = givenFileProblemText(l10n, e);
+    }
+    await given.discard();
+    if (!mounted) return;
+    setState(() {
+      _error = error;
+      if (picture == null) return;
+      _newPicture = picture;
+      _removePicture = false;
+    });
   }
 
   Future<void> _save() async {

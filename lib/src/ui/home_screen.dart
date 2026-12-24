@@ -18,6 +18,7 @@ import '../profiles.dart';
 import '../push/message_notifications.dart' show NotificationTarget;
 import '../push/push_subscriptions.dart';
 import '../services.dart';
+import '../storage/asked_files.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
@@ -237,22 +238,30 @@ class _HomeScreenState extends State<HomeScreen> {
     _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
   }
 
-  /// Opens the conversation the user was picking files or taking a photo for
-  /// when Android ended iolite, with what they gave.
+  /// Opens the conversation or the profile the user was picking files or taking
+  /// a photo for when Android ended iolite, with what they gave.
   Future<void> _openLostFiles() async {
     await _chat.opened;
-    final others = await _chat.store.filesFor();
-    if (others == null) return;
-    await _chat.store.putFilesFor(null);
-    final lost = await lostFiles();
+    final asked = _chat.store.asked;
+    final purpose = await asked.read();
+    if (purpose == null) return;
+    bool isOver() => !mounted || FilesRequest.isAnyOpen;
+    final lost = await lostFiles(isAnswered: isOver);
+    if (isOver()) return lost.discard();
+    await asked.put(null);
     if (lost.files.isEmpty) return;
     if (!mounted) return lost.discard();
     Navigator.of(context).popUntil((route) => route.isFirst);
-    _open(
-      _chat.conversationWith(others),
-      wide: MediaQuery.sizeOf(context).width >= _wideFrom,
-      given: lost,
-    );
+    switch (purpose) {
+      case ForConversation(:final others):
+        _open(
+          _chat.conversationWith(others),
+          wide: MediaQuery.sizeOf(context).width >= _wideFrom,
+          given: lost,
+        );
+      case ForProfile(:final name):
+        openProfile(context, widget.session.profile!, name: name, given: lost);
+    }
   }
 
   Future<void> _newChat({required bool wide}) async {

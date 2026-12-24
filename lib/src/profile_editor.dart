@@ -12,6 +12,7 @@ import 'package:dostr_url_set/dostr_url_set.dart';
 import 'blossom_uploads.dart';
 import 'config.dart';
 import 'profiles.dart';
+import 'storage/asked_files.dart';
 
 /// No relay answered, so what the profile says is unknown.
 class ProfileNotReadException implements Exception {
@@ -90,6 +91,7 @@ class ProfileEditor {
   final Blossom blossom;
   final BlossomServersFetcher blossomServers;
   final Profiles profiles;
+  final AskedFiles asked;
 
   /// Where the picture goes when the identity lists no Blossom server.
   final List<String> defaultFileServers;
@@ -107,6 +109,7 @@ class ProfileEditor {
     required this.blossom,
     required this.blossomServers,
     required this.profiles,
+    required this.asked,
     this.defaultFileServers = defaultBlossomServers,
     List<String>? indexers,
   }) : indexers = indexers ?? defaultIndexerRelays;

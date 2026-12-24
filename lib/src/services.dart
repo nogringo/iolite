@@ -64,6 +64,7 @@ import 'server_list_editor.dart';
 import 'signers/saved_identities.dart';
 import 'signers/signer_codec.dart';
 import 'storage/local_decryption_cache.dart';
+import 'storage/asked_files.dart';
 import 'storage/local_publish_queue_store.dart';
 import 'storage/local_store.dart';
 import 'storage/open_local_store.dart';
@@ -1007,6 +1008,7 @@ class Session extends ChangeNotifier {
       blossom: services.blossom,
       blossomServers: services.blossomServers,
       profiles: services.profiles,
+      asked: AskedFiles(store),
       indexers: indexers,
     );
     for (final key in dataKeys) {
