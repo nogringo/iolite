@@ -22,6 +22,7 @@ import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_camera.dart';
@@ -708,6 +709,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(isWhole(field), isTrue);
     expect(find.text('Nothing found for "nowhere".'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('nothing of the list is under the notch of a phone on its '
+      'side', (tester) async {
+    tester.view.physicalSize = const Size(812, 375);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(left: 50, right: 50);
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    await tester.runAsync(() async {
+      await chat.start();
+      await chat.send({chat.me}, 'a note');
+    });
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    final field = find.widgetWithIcon(TextField, Icons.search);
+    await until(() => field.evaluate().isNotEmpty);
+    void expectClear(Finder finder) {
+      final rect = tester.getRect(finder);
+      expect(rect.left, greaterThanOrEqualTo(50), reason: '$finder');
+      expect(rect.right, lessThanOrEqualTo(812 - 50), reason: '$finder');
+    }
+
+    expectClear(find.byType(KeyMark));
+    expectClear(find.widgetWithText(TextButton, 'Publish 2 relays'));
+    expectClear(field);
+
+    await tester.enterText(field, 'zoe');
+    await tester.pumpAndSettle();
+    expectClear(find.text('Conversations'));
+    await tester.enterText(field, 'nowhere ' * 30);
+    await tester.pumpAndSettle();
+    expectClear(find.textContaining('Nothing found'));
+    await tester.enterText(field, '');
+
+    await tester.runAsync(
+      () async => chat.setArchived(chat.conversations.single, true),
+    );
+    final archive = find.text('Archived conversations');
+    await until(() => archive.evaluate().isNotEmpty);
+    await tester.ensureVisible(archive);
+    await tester.tap(archive);
+    await tester.pumpAndSettle();
+    expectClear(find.textContaining('A new message'));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());

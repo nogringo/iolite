@@ -477,7 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
             PinnedHeaderSliver(
               child: ColoredBox(
                 color: Theme.of(context).scaffoldBackgroundColor,
-                child: Padding(
+                child: _ClearOfNotch(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: CallbackShortcuts(
                     bindings: {
@@ -590,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: ListView.builder(
         itemCount: archived.length + 1,
         itemBuilder: (context, index) => index == 0
-            ? Padding(
+            ? _ClearOfNotch(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: Text(
                   context.l10n.archiveNote,
@@ -635,7 +635,7 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
       return SliverToBoxAdapter(
-        child: Padding(
+        child: _ClearOfNotch(
           padding: const EdgeInsets.all(24),
           child: Text(
             l10n.nothingFound(_query.trim()),
@@ -730,6 +730,19 @@ class _ArchiveTile extends StatelessWidget {
   }
 }
 
+/// Sides wide enough for the notch of a phone on its side, as those of the
+/// [ListTile]s are.
+class _ClearOfNotch extends StatelessWidget {
+  final EdgeInsets padding;
+  final Widget child;
+
+  const _ClearOfNotch({required this.padding, required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      SafeArea(top: false, bottom: false, minimum: padding, child: child);
+}
+
 class _SectionTitle extends StatelessWidget {
   final String title;
   final Widget? action;
@@ -750,12 +763,12 @@ class _SectionTitle extends StatelessWidget {
       ),
     );
     if (action == null) {
-      return Padding(
+      return _ClearOfNotch(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: header,
       );
     }
-    return Padding(
+    return _ClearOfNotch(
       padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
       child: Row(
         children: [
@@ -1161,22 +1174,24 @@ class _Notice extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => ColoredBox(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
-    padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
-    child: Row(
-      children: [
-        KeyMark(axis),
-        const SizedBox(width: 14),
-        Expanded(child: Text(text)),
-        TextButton(onPressed: onAction, child: Text(action)),
-        if (onDismiss != null)
-          IconButton(
-            tooltip: context.l10n.dismiss,
-            icon: const Icon(Icons.close, size: 20),
-            onPressed: onDismiss,
-          ),
-      ],
+    child: _ClearOfNotch(
+      padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
+      child: Row(
+        children: [
+          KeyMark(axis),
+          const SizedBox(width: 14),
+          Expanded(child: Text(text)),
+          TextButton(onPressed: onAction, child: Text(action)),
+          if (onDismiss != null)
+            IconButton(
+              tooltip: context.l10n.dismiss,
+              icon: const Icon(Icons.close, size: 20),
+              onPressed: onDismiss,
+            ),
+        ],
+      ),
     ),
   );
 }
