@@ -37,6 +37,7 @@ dependencies:
   dostr_url_set: ^0.1.0
   dostr_blossom: ^0.1.1
   file_picker: ^13.6.3
+  android_file_picker: ^2.4.1
   html: ^0.15.8
   http: ^1.6.0
   mime: ^2.0.0

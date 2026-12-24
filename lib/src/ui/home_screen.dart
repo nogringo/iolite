@@ -19,7 +19,6 @@ import '../push/message_notifications.dart' show NotificationTarget;
 import '../push/push_subscriptions.dart';
 import '../services.dart';
 import 'backup_dialog.dart';
-import 'camera_photos.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
 import 'edit_profile_screen.dart';
@@ -28,6 +27,7 @@ import 'given_file.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
+import 'lost_files.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
 import 'moderation.dart';
@@ -109,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _openTarget();
       });
     }
-    if (mayLosePhotos) unawaited(_openLostPhoto());
+    if (mayLoseFiles) unawaited(_openLostFiles());
   }
 
   @override
@@ -237,21 +237,21 @@ class _HomeScreenState extends State<HomeScreen> {
     _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
   }
 
-  /// Opens the conversation the user was taking a photo for when Android ended
-  /// iolite, with the photo.
-  Future<void> _openLostPhoto() async {
+  /// Opens the conversation the user was picking files or taking a photo for
+  /// when Android ended iolite, with what they gave.
+  Future<void> _openLostFiles() async {
     await _chat.opened;
-    final others = await _chat.store.photoFor();
+    final others = await _chat.store.filesFor();
     if (others == null) return;
-    await _chat.store.putPhotoFor(null);
-    final photo = await lostPhoto();
-    if (photo.files.isEmpty) return;
-    if (!mounted) return photo.discard();
+    await _chat.store.putFilesFor(null);
+    final lost = await lostFiles();
+    if (lost.files.isEmpty) return;
+    if (!mounted) return lost.discard();
     Navigator.of(context).popUntil((route) => route.isFirst);
     _open(
       _chat.conversationWith(others),
       wide: MediaQuery.sizeOf(context).width >= _wideFrom,
-      given: photo,
+      given: lost,
     );
   }
 

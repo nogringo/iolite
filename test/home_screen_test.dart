@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +28,7 @@ import 'package:iolite/src/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_camera.dart';
+import 'fake_picker.dart';
 import 'local_chat.dart';
 import 'silent_pictures.dart';
 
@@ -574,15 +577,22 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
-  testWidgets('the photo taken while Android ended iolite opens its '
+  final given = ValueVariant({'a photo taken', 'files picked'});
+  testWidgets('what is given while Android ended iolite opens its '
       'conversation', (tester) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final before = ImagePickerPlatform.instance;
+    final cameraBefore = ImagePickerPlatform.instance;
+    final pickerBefore = FilePickerPlatform.instance;
     final camera = FakeCamera();
+    final picker = FakePicker();
     ImagePickerPlatform.instance = camera;
-    addTearDown(() => ImagePickerPlatform.instance = before);
+    FilePickerPlatform.instance = picker;
+    addTearDown(() {
+      ImagePickerPlatform.instance = cameraBefore;
+      FilePickerPlatform.instance = pickerBefore;
+    });
 
     // the relay is on this machine: a widget test refuses every connection
     HttpOverrides.global = null;
@@ -603,10 +613,17 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
     final photo = File('test/fixtures/photo.jpg')
         .copySync('${folder.path}/taken.jpg');
-    camera.lost = XFile(photo.path);
+    final isPhoto = given.currentValue == 'a photo taken';
+    if (isPhoto) {
+      camera.lost = XFile(photo.path);
+    } else {
+      picker.lost = LostFilePickerResult(
+        files: FakePicker.files([photo.path, photo.path]),
+      );
+    }
     await tester.runAsync(() async {
       await chat.start();
-      await chat.store.putPhotoFor({chat.me});
+      await chat.store.putFilesFor({chat.me});
     });
     final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
       ..chat = chat;
@@ -617,9 +634,11 @@ void main() {
         home: HomeScreen(session: session, links: NostrLinks()),
       ),
     );
-    await until(() => find.byType(AttachmentBar).evaluate().isNotEmpty);
-    expect(photo.existsSync(), isFalse);
-    expect(await tester.runAsync(chat.store.photoFor), isNull);
+    final count = isPhoto ? 1 : 2;
+    await until(() => find.byType(AttachmentBar).evaluate().length == count);
+    // the picker deletes its own copies
+    expect(photo.existsSync(), !isPhoto);
+    expect(await tester.runAsync(chat.store.filesFor), isNull);
 
     // a tablet turned on its side and back
     tester.view.physicalSize = const Size(400, 1400);
@@ -635,7 +654,7 @@ void main() {
     unawaited(close().whenComplete(() => closed = true));
     await until(() => closed);
     await tester.runAsync(relay.stop);
-  });
+  }, variant: given);
 
   testWidgets('the notices leave their place to the search on a phone on its '
       'side', (tester) async {

@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_blossom.dart';
 import 'fake_camera.dart';
+import 'fake_picker.dart';
 import 'fake_scheduler.dart';
 import 'local_chat.dart';
 
@@ -380,13 +383,19 @@ void main() {
     await end(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  group('the camera', () {
+  group('the screens of the system', () {
     late FakeCamera camera;
+    late FakePicker picker;
 
     setUp(() {
-      final before = ImagePickerPlatform.instance;
+      final cameraBefore = ImagePickerPlatform.instance;
+      final pickerBefore = FilePickerPlatform.instance;
       ImagePickerPlatform.instance = camera = FakeCamera();
-      addTearDown(() => ImagePickerPlatform.instance = before);
+      FilePickerPlatform.instance = picker = FakePicker();
+      addTearDown(() {
+        ImagePickerPlatform.instance = cameraBefore;
+        FilePickerPlatform.instance = pickerBefore;
+      });
     });
 
     XFile photo() => XFile(
@@ -396,15 +405,99 @@ void main() {
           .path,
     );
 
-    Future<void> openCamera(WidgetTester tester) async {
+    Future<void> choose(WidgetTester tester, String source) async {
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Camera'));
+      await tester.tap(find.text(source));
       await tester.pump();
     }
 
+    Future<void> openCamera(WidgetTester tester) => choose(tester, 'Camera');
+
+    /// Android ends the activity while the picker is open, then makes another.
+    Future<void> endActivity(WidgetTester tester) async {
+      await until(tester, () => picker.asked != null);
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+
+    testWidgets('give the files the user picks', (tester) async {
+      await open(tester);
+      picker.answer = [write('1.pdf'), write('2.pdf')];
+      await choose(tester, 'Files');
+      await until(tester, () => waiting(tester).length == 2);
+      expect(picker.asked, FileType.any);
+      expect(await tester.runAsync(chat.store.filesFor), isNull);
+
+      picker.answer = [write('3.pdf')];
+      await choose(tester, 'Photos and videos');
+      await until(tester, () => waiting(tester).length == 3);
+      expect(waiting(tester), ['1.pdf', '2.pdf', '3.pdf']);
+      expect(picker.asked, FileType.media);
+      await end(tester);
+    });
+
+    testWidgets('give the files picked when Android ended the activity', (
+      tester,
+    ) async {
+      await open(tester);
+      picker.open = Completer();
+      await choose(tester, 'Photos and videos');
+      await endActivity(tester);
+      expect(
+        await tester.runAsync(chat.store.filesFor),
+        conversation.othersThan(chat.me),
+      );
+      picker.lost = LostFilePickerResult(
+        files: FakePicker.files([write('1.pdf'), write('2.pdf')]),
+      );
+      await until(tester, () => waiting(tester).length == 2);
+      expect(waiting(tester), ['1.pdf', '2.pdf']);
+      expect(await tester.runAsync(chat.store.filesFor), isNull);
+      await end(tester);
+    });
+
+    testWidgets('say why the files picked meanwhile are not there', (
+      tester,
+    ) async {
+      await open(tester);
+      picker.open = Completer();
+      await choose(tester, 'Files');
+      await endActivity(tester);
+      picker.lost = LostFilePickerResult(
+        exception: PlatformException(code: 'unknown_path'),
+      );
+      await until(
+        tester,
+        () => find.textContaining('could not be read').evaluate().isNotEmpty,
+      );
+      expect(waiting(tester), isEmpty);
+      await end(tester);
+    });
+
+    testWidgets('do not give what was picked before for something else', (
+      tester,
+    ) async {
+      await open(tester);
+      picker
+        ..lost = LostFilePickerResult(
+          files: FakePicker.files([write('profile.jpg')]),
+        )
+        ..open = Completer();
+      await choose(tester, 'Files');
+      await endActivity(tester);
+      // the user picks nothing
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(waiting(tester), isEmpty);
+      expect(picker.lost, isNull);
+      await end(tester);
+    });
+
     testWidgets(
-      'takes a photo, sent without its place or its date',
+      'take a photo, sent without its place or its date',
       (tester) async {
         await open(tester);
         final taken = photo();
@@ -413,7 +506,7 @@ void main() {
         await until(tester, () => waiting(tester).length == 1);
         expect(waiting(tester), ['photo.jpg']);
         expect(File(taken.path).existsSync(), isFalse);
-        expect(await tester.runAsync(chat.store.photoFor), isNull);
+        expect(await tester.runAsync(chat.store.filesFor), isNull);
 
         await tester.tap(find.byTooltip('Send'));
         await until(tester, () => conversation.messages.isNotEmpty);
@@ -430,7 +523,7 @@ void main() {
       }),
     );
 
-    testWidgets('says when it may not be used', (tester) async {
+    testWidgets('say when the camera may not be used', (tester) async {
       await open(tester);
       camera.answer = PlatformException(code: 'camera_access_denied');
       await openCamera(tester);
@@ -448,14 +541,15 @@ void main() {
       await end(tester);
     });
 
-    testWidgets('gives its photo to the conversation when Android ended the '
-        'activity', (tester) async {
+    testWidgets('give the photo taken when Android ended the activity', (
+      tester,
+    ) async {
       await open(tester);
       camera.open = Completer();
       await openCamera(tester);
       await until(tester, () => camera.open != null);
       expect(
-        await tester.runAsync(chat.store.photoFor),
+        await tester.runAsync(chat.store.filesFor),
         conversation.othersThan(chat.me),
       );
 
@@ -467,7 +561,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       camera.lost = photo();
       await until(tester, () => waiting(tester).length == 1);
-      expect(await tester.runAsync(chat.store.photoFor), isNull);
+      expect(await tester.runAsync(chat.store.filesFor), isNull);
       await end(tester);
     });
   });

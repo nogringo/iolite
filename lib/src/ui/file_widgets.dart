@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
@@ -111,13 +112,26 @@ const kMaxAttachments = 10;
 
 /// Has the user pick files, or photos and films from the gallery of a phone when
 /// [fromGallery].
-Future<GivenFiles> pickFiles({bool fromGallery = false}) async => GivenFiles(
-  [
-    for (final picked in await FilePicker.pickFiles(
-      type: fromGallery ? FileType.media : FileType.any,
-    ))
-      GivenFile(picked.name, () => _copyOf(picked)),
-  ],
+Future<GivenFiles> pickFiles({bool fromGallery = false}) async => _given(
+  await FilePicker.pickFiles(type: fromGallery ? FileType.media : FileType.any),
+);
+
+/// The files [pickFiles] could not give, once. Null when there are none.
+Future<GivenFiles?> lostPickedFiles() async {
+  final picker = FilePickerPlatform.instance;
+  if (picker is! FilePickerAndroid) return null;
+  final lost = await picker.retrieveLostData();
+  return switch (lost) {
+    null => null,
+    LostFilePickerResult(:final exception?) => GivenFiles([
+      GivenFile('', () => throw exception),
+    ]),
+    LostFilePickerResult(:final files) => _given(files),
+  };
+}
+
+GivenFiles _given(List<PlatformFile> files) => GivenFiles(
+  [for (final picked in files) GivenFile(picked.name, () => _copyOf(picked))],
   // on a phone the picker made copies of its own
   discard: FilePicker.clearTemporaryFiles,
 );

@@ -30,6 +30,7 @@ import 'given_file.dart';
 import 'l10n.dart';
 import 'link_preview_card.dart';
 import 'link_text.dart';
+import 'lost_files.dart';
 import 'markdown.dart';
 import 'media_types.dart';
 import 'menu_item.dart';
@@ -524,8 +525,9 @@ class _ChatViewState extends State<ChatView> {
   /// Whether the user holds files over the conversation.
   bool _isDropping = false;
 
-  /// Whether the camera is open, and did not answer yet.
-  bool _isTakingPhoto = false;
+  /// Whether the user gives files on a screen of the system, which did not
+  /// answer yet.
+  bool _isPicking = false;
 
   /// The message the next one answers.
   ChatMessage? _replyTo;
@@ -550,7 +552,7 @@ class _ChatViewState extends State<ChatView> {
     _markRead();
     _lifecycle = AppLifecycleListener(
       onShow: _markRead,
-      onResume: _findLostPhoto,
+      onResume: _findLostFiles,
     );
     unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
     _stopPastedFiles = listenForPastedFiles(
@@ -729,7 +731,7 @@ class _ChatViewState extends State<ChatView> {
     );
     if (_room <= 0) return;
     try {
-      await _attach(await source());
+      await _attach(await _answerOf(source));
     } on Exception catch (e) {
       if (mounted) setState(() => _error = givenFileProblemText(l10n, e));
     }
@@ -744,30 +746,31 @@ class _ChatViewState extends State<ChatView> {
     return true;
   }
 
-  Future<GivenFiles> _openCamera() async {
+  Future<GivenFiles> _answerOf(Future<GivenFiles> Function() source) async {
     final store = _chat.store;
-    _isTakingPhoto = true;
+    _isPicking = true;
     try {
-      if (mayLosePhotos) {
-        await store.putPhotoFor(_conversation.othersThan(_chat.me));
+      if (mayLoseFiles) {
+        await forgetLostFiles();
+        await store.putFilesFor(_conversation.othersThan(_chat.me));
       }
-      return await takePhoto();
+      return await source();
     } finally {
-      _isTakingPhoto = false;
-      if (mayLosePhotos) await store.putPhotoFor(null);
+      _isPicking = false;
+      if (mayLoseFiles) await store.putFilesFor(null);
     }
   }
 
-  /// Android may end its activity alone while the camera is open.
-  Future<void> _findLostPhoto() async {
-    if (!mayLosePhotos || !_isTakingPhoto) return;
+  /// Android may end its activity alone while a screen of the system is open.
+  Future<void> _findLostFiles() async {
+    if (!mayLoseFiles || !_isPicking) return;
     final store = _chat.store;
-    final photo = await lostPhoto(isAnswered: () => !_isTakingPhoto);
+    final lost = await lostFiles(isAnswered: () => !_isPicking);
     // iolite is also in front between the permission and the camera
-    if (!_isTakingPhoto || photo.files.isEmpty) return;
-    _isTakingPhoto = false;
-    await store.putPhotoFor(null);
-    await _attach(photo);
+    if (!_isPicking || lost.files.isEmpty) return;
+    _isPicking = false;
+    await store.putFilesFor(null);
+    await _attach(lost);
   }
 
   /// Whether files dropped here join those that wait, which nothing covers.
@@ -1666,7 +1669,7 @@ class _ChatViewState extends State<ChatView> {
           value: () => pickFiles(fromGallery: true),
           child: Text(l10n.photosAndVideos),
         ),
-        MenuItem(value: _openCamera, child: Text(l10n.takePhoto)),
+        MenuItem(value: takePhoto, child: Text(l10n.takePhoto)),
         MenuItem(value: pickFiles, child: Text(l10n.files)),
       ],
     );
