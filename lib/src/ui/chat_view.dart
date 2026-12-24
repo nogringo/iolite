@@ -1089,14 +1089,25 @@ class _ChatViewState extends State<ChatView> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Semantics(
-                  header: true,
-                  child: ConversationTitle(
-                    profiles: widget.profiles,
-                    others: others,
-                    subject: _chat.subjectOf(_conversation),
-                    style: theme.textTheme.titleMedium,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: ConversationTitle(
+                        profiles: widget.profiles,
+                        others: others,
+                        subject: _chat.subjectOf(_conversation),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    if (!isGroup && _chat.isRequest(_conversation))
+                      _NpubUnderName(
+                        profiles: widget.profiles,
+                        pubkey: others.first,
+                      ),
+                  ],
                 ),
               ),
               if (_chat.isMuted(_conversation.id))
@@ -1422,6 +1433,13 @@ class _ChatViewState extends State<ChatView> {
       _chat.canWrite &&
       _chat.canReach(_conversation);
 
+  /// Centers [button] on the last line of the field, which is higher than the
+  /// buttons where a mouse points.
+  Widget _besideField(Widget button) => SizedBox(
+    height: kMinInteractiveDimension,
+    child: Center(widthFactor: 1, child: button),
+  );
+
   Widget _composer() => Padding(
     // the send button ends where the bubbles do, and a padded tap target
     // already keeps it 4 from the edge
@@ -1436,12 +1454,14 @@ class _ChatViewState extends State<ChatView> {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        _attachButton(context.l10n),
+        _besideField(_attachButton(context.l10n)),
         if (!_hasEmojiKeyboard)
-          IconButton(
-            tooltip: context.l10n.addEmoji,
-            icon: const Icon(Icons.emoji_emotions_outlined),
-            onPressed: _chat.canWrite ? _addEmoji : null,
+          _besideField(
+            IconButton(
+              tooltip: context.l10n.addEmoji,
+              icon: const Icon(Icons.emoji_emotions_outlined),
+              onPressed: _chat.canWrite ? _addEmoji : null,
+            ),
           ),
         const SizedBox(width: 4),
         Expanded(
@@ -1495,14 +1515,20 @@ class _ChatViewState extends State<ChatView> {
                 _chat.canReach(_conversation) &&
                 !_sendingFile &&
                 !_openingMicrophone;
-            return IconButton.filled(
-              tooltip: isEmpty ? context.l10n.recordVoice : context.l10n.send,
-              icon: Icon(isEmpty ? Icons.mic_none : Icons.arrow_upward),
-              onPressed: !canSend
-                  ? null
-                  : isEmpty
-                  ? _record
-                  : _send,
+            // the button that accepts a request is the one to see
+            final button = isEmpty && _chat.isRequest(_conversation)
+                ? IconButton.new
+                : IconButton.filled;
+            return _besideField(
+              button(
+                tooltip: isEmpty ? context.l10n.recordVoice : context.l10n.send,
+                icon: Icon(isEmpty ? Icons.mic_none : Icons.arrow_upward),
+                onPressed: !canSend
+                    ? null
+                    : isEmpty
+                    ? _record
+                    : _send,
+              ),
             );
           },
         ),
@@ -1616,6 +1642,33 @@ class _ComposerBar extends StatelessWidget {
   );
 }
 
+/// What tells a stranger from someone whose name and picture they took. Their
+/// NIP-05 domain is not asked: it would learn who reads the request.
+class _NpubUnderName extends StatelessWidget {
+  final Profiles profiles;
+  final String pubkey;
+
+  const _NpubUnderName({required this.profiles, required this.pubkey});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: profiles,
+    builder: (context, _) {
+      // without a name, the title is the npub already
+      if (profiles.known(pubkey)?.name == null) return const SizedBox.shrink();
+      final theme = Theme.of(context);
+      return Text(
+        shortNpub(pubkey),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    },
+  );
+}
+
 /// What to do of a conversation strangers started.
 class _RequestBar extends StatelessWidget {
   final String text;
@@ -1633,9 +1686,10 @@ class _RequestBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      color: scheme.surfaceContainerLow,
       padding: const EdgeInsets.fromLTRB(18, 12, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1647,7 +1701,11 @@ class _RequestBar extends StatelessWidget {
             child: Wrap(
               spacing: 4,
               children: [
-                TextButton(onPressed: onDelete, child: Text(l10n.delete)),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: scheme.error),
+                  onPressed: onDelete,
+                  child: Text(l10n.delete),
+                ),
                 if (onBlock != null)
                   TextButton(onPressed: onBlock, child: Text(l10n.block)),
                 FilledButton(onPressed: onAccept, child: Text(l10n.accept)),

@@ -380,6 +380,7 @@
   "cameraFailed": "La caméra n'a pas démarré : {error}",
   "linkNamesNobody": "iolite n'ouvre que les liens Nostr vers des personnes.",
   "messageRequests": "Demandes de message",
+  "requests": "Demandes",
   "requestCount": "{count, plural, one{{count} demande} other{{count} demandes}}",
   "deleteRequests": "Tout supprimer",
   "notifications": "Notifications",

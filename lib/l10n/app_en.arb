@@ -915,6 +915,10 @@
   },
   "linkNamesNobody": "iolite opens the Nostr links of people only.",
   "messageRequests": "Message requests",
+  "requests": "Requests",
+  "@requests": {
+    "description": "Title of the list of message requests, where a longer one does not fit"
+  },
   "requestCount": "{count, plural, =1{1 request} other{{count} requests}}",
   "@requestCount": {
     "placeholders": {

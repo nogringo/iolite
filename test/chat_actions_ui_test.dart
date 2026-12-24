@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +29,24 @@ import 'local_only.dart';
 import 'moody_signer.dart';
 
 const _server = 'https://one.blossom.test';
+
+class _Named implements MetadataFetcher {
+  final String profileName;
+
+  _Named(this.profileName);
+
+  @override
+  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
+      Nip01Event(
+        pubkey: pubkey,
+        kind: 0,
+        tags: const [],
+        content: jsonEncode({'name': profileName}),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeRecorder implements VoiceRecorder {
   final bool isAllowed;
@@ -126,6 +147,7 @@ class _Scene {
     VoiceRecorder Function()? newRecorder,
     LinkPreviews? linkPreviews,
     void Function(Conversation conversation)? onOpen,
+    MetadataFetcher? metadata,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -134,7 +156,7 @@ class _Scene {
         home: Scaffold(
           body: ChatView(
             chat: chat,
-            profiles: Profiles(NoProfile()),
+            profiles: Profiles(metadata ?? NoProfile()),
             conversation: conversation,
             onRemoved: onRemoved,
             newRecorder: newRecorder ?? VoiceRecorder.new,
@@ -595,6 +617,72 @@ void main() {
     expect(me.isRequest(conversation), isFalse);
     await scene.close();
   });
+
+  testWidgets('a request gives the npub of its sender, and its buttons come '
+      'before the microphone', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => bob.send({me.me}, 'hello'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    final conversation = me.conversations.single;
+
+    // without a name, the npub is the title and is not repeated
+    await scene.show(me, conversation);
+    expect(find.text(shortNpub(bob.me)), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await scene.show(me, conversation, metadata: _Named('Bob'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text(shortNpub(bob.me)), findsOneWidget);
+
+    final scheme = Theme.of(tester.element(find.byType(ChatView))).colorScheme;
+    Color? fillOf(String tooltip) => tester
+        .widget<Material>(
+          find
+              .descendant(
+                of: find.ancestor(
+                  of: find.byTooltip(tooltip),
+                  matching: find.byType(IconButton),
+                ),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color;
+    Color? colorOf(String label) => tester
+        .renderObject<RenderParagraph>(find.text(label))
+        .text
+        .style
+        ?.color;
+    expect(colorOf('Delete'), scheme.error);
+    expect(colorOf('Block'), scheme.primary);
+    expect(fillOf('Record a voice message'), Colors.transparent);
+
+    final middle = tester.getCenter(find.byType(TextField)).dy;
+    for (final tooltip in [
+      'Attach a file',
+      'Emoji',
+      'Record a voice message',
+    ]) {
+      expect(
+        tester.getCenter(find.byTooltip(tooltip)).dy,
+        middle,
+        reason: tooltip,
+      );
+    }
+
+    await tester.enterText(find.byType(TextField), 'hi');
+    await tester.pumpAndSettle();
+    expect(fillOf('Send'), scheme.primary);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
+    await scene.until(() => find.text('Accept').evaluate().isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text(shortNpub(bob.me)), findsNothing);
+    expect(fillOf('Record a voice message'), scheme.primary);
+    await scene.close();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('an account is blocked, with or without its conversation', (
     tester,

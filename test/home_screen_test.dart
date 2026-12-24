@@ -6,6 +6,7 @@ import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/link_previews.dart';
@@ -169,10 +170,12 @@ void main() {
 
     final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
     final (bob, closeBob) = (await tester.runAsync(() => openChat(relay)))!;
+    final (carol, closeCarol) = (await tester.runAsync(() => openChat(relay)))!;
     await tester.runAsync(() async {
       await chat.start();
       await chat.publishDmRelays([relay.url]);
       await bob.start();
+      await carol.start();
       await bob.send({chat.me}, 'hello stranger');
     });
     await until(() => chat.conversations.isNotEmpty);
@@ -207,9 +210,25 @@ void main() {
 
     await tester.tap(find.text('Message requests'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete all'));
+    expect(find.byTooltip('Delete all'), findsNothing);
+    await tester.runAsync(() => carol.send({chat.me}, 'hello too'));
+    await until(() => find.text('hello too').evaluate().isNotEmpty);
+
+    // the title fits next to the button, in the column of a wide window too
+    tester.view.physicalSize = const Size(1000, 700);
     await tester.pumpAndSettle();
-    expect(find.text('Delete this request?'), findsOneWidget);
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text('Requests'))
+          .didExceedMaxLines,
+      isFalse,
+    );
+    tester.view.physicalSize = const Size(400, 700);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Delete all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete these 2 requests?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await until(() => find.text('hello stranger').evaluate().isEmpty);
     await tester.pumpAndSettle();
@@ -239,7 +258,7 @@ void main() {
     expect(chat.conversations, hasLength(1));
     expect(tester.takeException(), isNull);
 
-    for (final close in [close, closeBob]) {
+    for (final close in [close, closeBob, closeCarol]) {
       var closed = false;
       unawaited(close().whenComplete(() => closed = true));
       await until(() => closed);

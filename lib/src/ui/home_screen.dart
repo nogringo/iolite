@@ -234,10 +234,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _deleteRequests(List<Conversation> requests) => TextButton(
-    onPressed: _chat.canWrite ? () => _removeRequests(requests) : null,
-    child: Text(context.l10n.deleteRequests),
-  );
+  /// Null for a single request, which has its own way out.
+  Widget? _deleteRequests(List<Conversation> requests) => requests.length < 2
+      ? null
+      : IconButton(
+          tooltip: context.l10n.deleteRequests,
+          icon: const Icon(Icons.delete_sweep_outlined),
+          onPressed: _chat.canWrite ? () => _removeRequests(requests) : null,
+        );
 
   void _openSettings() => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -484,8 +488,8 @@ class _HomeScreenState extends State<HomeScreen> {
         leading: BackButton(
           onPressed: () => setState(() => _inRequests = false),
         ),
-        title: Text(context.l10n.messageRequests),
-        actions: [_deleteRequests(requests), const SizedBox(width: 8)],
+        title: Text(context.l10n.requests),
+        actions: [?_deleteRequests(requests)],
       ),
       body: ListView.builder(
         itemCount: requests.length,
