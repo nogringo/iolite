@@ -499,6 +499,10 @@ class Conversation {
   /// How many messages each member wrote.
   final Map<String, int> _writtenBy = {};
 
+  /// Whether anyone ever wrote in it, even if nothing is left.
+  bool get wasWritten => _wasWritten;
+  var _wasWritten = false;
+
   /// Over that, an older message that comes in waits to be read.
   static const _readAtMost = 200;
 
@@ -520,6 +524,7 @@ class Conversation {
 
   /// Adds a message, and says whether it is among those that were read.
   bool add(MessageHeader header, ChatMessage message) {
+    _wasWritten = true;
     final from = readFrom;
     final index = lowerBound(
       headers,
@@ -536,6 +541,7 @@ class Conversation {
 
   /// Adds the headers the store had, around the messages that came meanwhile.
   void addHeaders(List<MessageHeader> stored) {
+    if (stored.isNotEmpty) _wasWritten = true;
     headers
       ..addAll(stored)
       ..sort((a, b) => a.compareTo(b));

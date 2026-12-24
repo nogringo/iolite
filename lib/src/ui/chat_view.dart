@@ -1082,6 +1082,7 @@ class _ChatViewState extends State<ChatView> {
               else
                 const SizedBox(width: 8),
               ConversationAvatar(
+                chat: _chat,
                 profiles: widget.profiles,
                 conversationId: _conversation.id,
                 others: others,
@@ -2847,7 +2848,11 @@ class _ReactionsDialog extends StatelessWidget {
                 in chat.reactionsOf(message).entries)
               for (final sender in senders)
                 ListTile(
-                  leading: Avatar(profiles: profiles, pubkey: sender),
+                  leading: Avatar(
+                    chat: chat,
+                    profiles: profiles,
+                    pubkey: sender,
+                  ),
                   title: sender == chat.me
                       ? Text(context.l10n.you)
                       : ProfileName(profiles: profiles, pubkey: sender),

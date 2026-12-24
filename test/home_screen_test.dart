@@ -18,6 +18,7 @@ import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'local_chat.dart';
+import 'silent_pictures.dart';
 
 class _Named implements MetadataFetcher {
   final String profileName;
@@ -31,6 +32,23 @@ class _Named implements MetadataFetcher {
         kind: 0,
         tags: const [],
         content: jsonEncode({'name': profileName}),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Everyone has a picture of their own, and no name.
+class _Pictured implements MetadataFetcher {
+  static String urlOf(String pubkey) => 'https://pictures.test/$pubkey.png';
+
+  @override
+  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
+      Nip01Event(
+        pubkey: pubkey,
+        kind: 0,
+        tags: const [],
+        content: jsonEncode({'picture': urlOf(pubkey)}),
       );
 
   @override
@@ -179,7 +197,8 @@ void main() {
       await bob.send({chat.me}, 'hello stranger');
     });
     await until(() => chat.conversations.isNotEmpty);
-    final session = Session(_Services(Profiles(NoProfile())), chat.identity)
+    final pictures = SilentPictures();
+    final session = Session(_Services(Profiles(_Pictured())), chat.identity)
       ..chat = chat;
     await tester.pumpWidget(
       MaterialApp(
@@ -192,6 +211,8 @@ void main() {
     // nothing else to show: a newcomer reads it at once
     expect(find.text('Message requests'), findsOneWidget);
     expect(find.text('hello stranger'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(pictures.asked, [_Pictured.urlOf(chat.me)]);
 
     await tester.runAsync(() => chat.send({chat.me}, 'a note'));
     await until(() => find.text('You: a note').evaluate().isNotEmpty);
@@ -241,6 +262,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('me again'));
     await tester.pumpAndSettle();
+    expect(pictures.asked, [_Pictured.urlOf(chat.me)]);
     await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(BackButton));
@@ -248,6 +270,8 @@ void main() {
     expect(find.text('Message requests'), findsNothing);
     expect(find.text('You: a note'), findsOneWidget);
     expect(find.text('me again'), findsOneWidget);
+    expect(pictures.asked, [chat.me, bob.me].map(_Pictured.urlOf));
+    pictures.stop();
 
     await tester.longPress(find.text('You: a note'));
     await tester.pumpAndSettle();

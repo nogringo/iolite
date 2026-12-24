@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_service.dart';
 import '../profiles.dart';
 
 /// A color of [seed], which is hexadecimal, and the one that reads on it.
@@ -19,20 +20,30 @@ class Avatar extends StatelessWidget {
   final String pubkey;
   final double radius;
 
+  /// Tells the strangers, whose picture is not loaded: its server would learn
+  /// who looks. Null where none can show.
+  final ChatService? chat;
+
   const Avatar({
     super.key,
     required this.profiles,
     required this.pubkey,
     this.radius = 20,
+    this.chat,
   });
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: profiles,
     builder: (context, _) => FutureBuilder(
+      // or it would keep the profile of the last account for a moment
+      key: ValueKey(pubkey),
+      initialData: profiles.known(pubkey),
       future: profiles.of(pubkey),
       builder: (context, snapshot) {
-        final picture = snapshot.data?.picture;
+        final picture = chat?.isStranger(pubkey) ?? false
+            ? null
+            : snapshot.data?.picture;
         return AvatarCircle(
           pubkey: pubkey,
           name: snapshot.data?.name,
@@ -86,6 +97,7 @@ class AvatarCircle extends StatelessWidget {
 /// The avatar of the other in a conversation, or the sign of a group on a
 /// color of its id.
 class ConversationAvatar extends StatelessWidget {
+  final ChatService chat;
   final Profiles profiles;
   final String conversationId;
   final List<String> others;
@@ -93,6 +105,7 @@ class ConversationAvatar extends StatelessWidget {
 
   const ConversationAvatar({
     super.key,
+    required this.chat,
     required this.profiles,
     required this.conversationId,
     required this.others,
@@ -102,7 +115,12 @@ class ConversationAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (others.length == 1) {
-      return Avatar(profiles: profiles, pubkey: others.single, radius: radius);
+      return Avatar(
+        chat: chat,
+        profiles: profiles,
+        pubkey: others.single,
+        radius: radius,
+      );
     }
     final (background, foreground) = _colorsOf(conversationId);
     return CircleAvatar(
@@ -136,6 +154,8 @@ class ProfileName extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: profiles,
     builder: (context, _) => FutureBuilder(
+      key: ValueKey(pubkey),
+      initialData: profiles.known(pubkey),
       future: profiles.of(pubkey),
       builder: (context, snapshot) {
         final name = snapshot.data?.name ?? shortNpub(pubkey);

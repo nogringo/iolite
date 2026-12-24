@@ -236,7 +236,12 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     builder: (context, snapshot) {
       final name = snapshot.data?.name ?? shortNpub(pubkey);
       return InputChip(
-        avatar: Avatar(profiles: widget.profiles, pubkey: pubkey, radius: 12),
+        avatar: Avatar(
+          chat: widget.chat,
+          profiles: widget.profiles,
+          pubkey: pubkey,
+          radius: 12,
+        ),
         label: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         deleteButtonTooltipMessage: context.l10n.removePerson(name),
         onDeleted: _busy ? null : () => _remove(pubkey),
@@ -284,7 +289,11 @@ class _NewChatDialogState extends State<_NewChatDialog> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
-            leading: Avatar(profiles: widget.profiles, pubkey: pubkey),
+            leading: Avatar(
+              chat: widget.chat,
+              profiles: widget.profiles,
+              pubkey: pubkey,
+            ),
             title: ProfileName(profiles: widget.profiles, pubkey: pubkey),
             onTap: () => _pick(pubkey),
           );

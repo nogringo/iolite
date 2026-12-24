@@ -476,6 +476,23 @@ class ChatService extends ChangeNotifier {
   /// Those whose messages are no requests: who the user talks to or follows.
   Set<String> get known => {..._contactsNow, ..._follows};
 
+  /// Whether [pubkey] came to the user, who neither talks to them nor follows
+  /// them. Nobody the user looks up is one.
+  bool isStranger(String pubkey) {
+    if (pubkey == me ||
+        _contactsNow.contains(pubkey) ||
+        _follows.contains(pubkey)) {
+      return false;
+    }
+    // nothing may be left of what a blocked account wrote in a past session
+    return isBlocked(pubkey) ||
+        _conversations.values.any(
+          (conversation) =>
+              conversation.wasWritten &&
+              conversation.participants.contains(pubkey),
+        );
+  }
+
   /// Puts [conversation] with those the user takes part in.
   void accept(Conversation conversation) =>
       _setSetting(settingsOf(conversation.id), {kAccepted: true});

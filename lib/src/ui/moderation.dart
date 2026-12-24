@@ -133,7 +133,7 @@ class MembersDialog extends StatelessWidget {
           children: [
             for (final pubkey in conversation.othersThan(chat.me))
               ListTile(
-                leading: Avatar(profiles: profiles, pubkey: pubkey),
+                leading: Avatar(chat: chat, profiles: profiles, pubkey: pubkey),
                 title: ProfileName(profiles: profiles, pubkey: pubkey),
                 subtitle: Text(
                   chat.isBlocked(pubkey)
@@ -474,7 +474,12 @@ class _ReportDialogState extends State<_ReportDialog> {
     return AlertDialog(
       title: Row(
         children: [
-          Avatar(profiles: widget.profiles, pubkey: widget.pubkey, radius: 16),
+          Avatar(
+            chat: widget.chat,
+            profiles: widget.profiles,
+            pubkey: widget.pubkey,
+            radius: 16,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: ProfileName(
@@ -616,7 +621,11 @@ class BlockedScreen extends StatelessWidget {
               for (final pubkey in blocked)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Avatar(profiles: profiles, pubkey: pubkey),
+                  leading: Avatar(
+                    chat: chat,
+                    profiles: profiles,
+                    pubkey: pubkey,
+                  ),
                   title: ProfileName(profiles: profiles, pubkey: pubkey),
                   subtitle: Text(shortNpub(pubkey)),
                   trailing: TextButton(

@@ -744,6 +744,7 @@ class _FoundMessage extends StatelessWidget {
       selected: selected,
       onTap: onTap,
       leading: ConversationAvatar(
+        chat: chat,
         profiles: profiles,
         conversationId: conversation.id,
         others: others,
@@ -968,6 +969,7 @@ class _ConversationTile extends StatelessWidget {
       selected: selected,
       onTap: onTap,
       leading: ConversationAvatar(
+        chat: chat,
         profiles: profiles,
         conversationId: conversation.id,
         others: others,

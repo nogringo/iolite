@@ -203,6 +203,8 @@ A removal names 400 messages at most. A longer conversation takes several, so it
 
 Anyone who knows a pubkey can write to it. A conversation is a request until one of these is true: the user wrote in it, the user accepted it, someone who wrote in it is followed by the identity (kind 3), or someone who wrote in it is a member of a conversation the user takes part in. Requests have their place apart from the other conversations. They are not hidden: a user who has nothing else sees them at once.
 
+Until a request is accepted, iolite loads neither the profile picture of its sender nor the images and link previews of its messages. A stranger chooses the server that holds them, which would learn the IP address of the user and when they look. Their picture stays out of the list of blocked accounts too.
+
 Accepting writes `accepted` in the settings of the conversation, so it is state of the data keys: the identity signs nothing and the sender is not told. Answering accepts as well, without writing anything. When the last message the user sent there disappears, the setting takes its place.
 
 iolite reads the follow list at each launch and keeps it on the device. It never writes it.

@@ -101,6 +101,7 @@ class _ForwardDialogState extends State<_ForwardDialog> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       leading: ConversationAvatar(
+        chat: _chat,
         profiles: widget.profiles,
         conversationId: conversation.id,
         others: others,

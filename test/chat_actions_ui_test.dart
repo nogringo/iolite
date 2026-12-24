@@ -20,6 +20,7 @@ import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/moderation.dart';
 import 'package:iolite/src/ui/voice_recorder.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,13 +28,15 @@ import 'fake_blossom.dart';
 import 'local_chat.dart';
 import 'local_only.dart';
 import 'moody_signer.dart';
+import 'silent_pictures.dart';
 
 const _server = 'https://one.blossom.test';
 
 class _Named implements MetadataFetcher {
   final String profileName;
+  final String? picture;
 
-  _Named(this.profileName);
+  _Named(this.profileName, {this.picture});
 
   @override
   Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
@@ -41,7 +44,7 @@ class _Named implements MetadataFetcher {
         pubkey: pubkey,
         kind: 0,
         tags: const [],
-        content: jsonEncode({'name': profileName}),
+        content: jsonEncode({'name': profileName, 'picture': ?picture}),
       );
 
   @override
@@ -683,6 +686,60 @@ void main() {
     expect(fillOf('Record a voice message'), scheme.primary);
     await scene.close();
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('the server of the picture of a stranger hears nothing before '
+      'the user accepts', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    final carol = await scene.someone();
+    final dave = await scene.someone();
+    final pictures = SilentPictures();
+    String pictureOf(String name) => 'https://pictures.test/$name.png';
+    MetadataFetcher named(String name) =>
+        _Named(name, picture: pictureOf(name));
+
+    await scene.run(() => bob.send({me.me}, 'hello'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    await scene.show(me, me.conversations.single, metadata: named('Bob'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bob'), findsOneWidget);
+    expect(pictures.asked, isEmpty);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
+    await scene.until(() => find.text('Accept').evaluate().isEmpty);
+    await tester.pumpAndSettle();
+    expect(pictures.asked, [pictureOf('Bob')]);
+
+    // blocked, and nothing left of what they wrote
+    await scene.run(() => carol.send({me.me}, 'buy this'));
+    await scene.until(() => me.conversations.length == 2);
+    unawaited(me.removeConversation(me.heldWith(carol.me)!));
+    await scene.until(() => me.conversations.length == 1);
+    expect(me.isStranger(carol.me), isTrue);
+    me.setBlocked(carol.me, true);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlockedScreen(chat: me, profiles: Profiles(named('Carol'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Carol'), findsOneWidget);
+    expect(pictures.asked, [pictureOf('Bob')]);
+
+    // someone the user looked for
+    await scene.show(
+      me,
+      me.conversationWith({dave.me}),
+      metadata: named('Dave'),
+    );
+    await tester.pumpAndSettle();
+    expect(pictures.asked, [pictureOf('Bob'), pictureOf('Dave')]);
+    pictures.stop();
+    await scene.close();
+  });
 
   testWidgets('an account is blocked, with or without its conversation', (
     tester,
