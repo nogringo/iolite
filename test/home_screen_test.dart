@@ -635,4 +635,85 @@ void main() {
     await until(() => closed);
     await tester.runAsync(relay.stop);
   });
+
+  testWidgets('the notices leave their place to the search on a phone on its '
+      'side', (tester) async {
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    await tester.runAsync(chat.start);
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await tester.pump();
+    final notice = find.textContaining('Nobody can write to you yet');
+    expect(notice.hitTestable(), findsOneWidget);
+    // with nobody written to yet, how to begin is under the notice
+    await tester.scrollUntilVisible(find.text('Write to someone'), 50);
+    expect(tester.takeException(), isNull);
+
+    await tester.runAsync(() async {
+      for (var i = 0; i < 12; i++) {
+        await chat.send({chat.me}, 'message $i');
+      }
+    });
+    final field = find.widgetWithIcon(TextField, Icons.search);
+    await until(() => field.evaluate().isNotEmpty);
+    bool isWhole(Finder finder) {
+      final rect = tester.getRect(finder);
+      return rect.top >= kToolbarHeight &&
+          rect.bottom <= 360 - tester.view.viewInsets.bottom;
+    }
+
+    // the keyboard comes
+    await tester.showKeyboard(field);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(isWhole(field), isTrue);
+
+    // what is found scrolls under the search, which stays
+    await tester.enterText(field, 'message');
+    await tester.pumpAndSettle();
+    expect(isWhole(field), isTrue);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(isWhole(field), isTrue);
+    expect(notice.hitTestable(), findsNothing);
+    expect(find.byType(ListTile).hitTestable(), findsWidgets);
+
+    await tester.enterText(field, 'nowhere');
+    await tester.pumpAndSettle();
+    expect(isWhole(field), isTrue);
+    expect(find.text('Nothing found for "nowhere".'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
 }

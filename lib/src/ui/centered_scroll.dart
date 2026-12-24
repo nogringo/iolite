@@ -21,19 +21,75 @@ class CenteredScroll extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: constraints.maxHeight),
-        child: Align(
-          alignment: alignment,
-          child: Padding(
-            padding:
-                padding +
-                EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxWidth),
-              child: SizedBox(width: double.infinity, child: child),
-            ),
-          ),
+      child: _CenteredColumn(
+        minHeight: constraints.maxHeight,
+        maxWidth: maxWidth,
+        padding: padding,
+        alignment: alignment,
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// The column of a [CenteredScroll] as the last sliver of a scroll view: it is
+/// centered in what the others leave.
+class SliverCenteredColumn extends StatelessWidget {
+  final double maxWidth;
+  final Widget child;
+
+  const SliverCenteredColumn({
+    super.key,
+    required this.maxWidth,
+    required this.child,
+  });
+
+  // a SliverFillRemaining would measure the child wider than maxWidth
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+    builder: (context, constraints) => SliverToBoxAdapter(
+      child: _CenteredColumn(
+        minHeight: math.max(
+          0,
+          constraints.viewportMainAxisExtent -
+              constraints.precedingScrollExtent,
+        ),
+        maxWidth: maxWidth,
+        padding: const EdgeInsets.all(24),
+        alignment: Alignment.center,
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _CenteredColumn extends StatelessWidget {
+  final double minHeight;
+  final double maxWidth;
+  final EdgeInsets padding;
+  final AlignmentGeometry alignment;
+  final Widget child;
+
+  const _CenteredColumn({
+    required this.minHeight,
+    required this.maxWidth,
+    required this.padding,
+    required this.alignment,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(minHeight: minHeight),
+    child: Align(
+      alignment: alignment,
+      child: Padding(
+        padding:
+            padding +
+            EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: SizedBox(width: double.infinity, child: child),
         ),
       ),
     ),

@@ -14,6 +14,7 @@ import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
+import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
@@ -117,7 +118,10 @@ void main() {
     final first = find.text('message 0.');
     for (var i = 0; i < 100 && first.evaluate().isEmpty; i++) {
       await tester.fling(
-        find.byType(CustomScrollView),
+        find.descendant(
+          of: find.byType(ChatView),
+          matching: find.byType(CustomScrollView),
+        ),
         const Offset(0, 600),
         8000,
       );

@@ -326,10 +326,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             given: _given,
                           )
                         : _chat.conversations.isEmpty
-                        ? _Welcome(
-                            session: widget.session,
-                            wide: true,
-                            onNew: () => _newChat(wide: true),
+                        ? CenteredScroll(
+                            maxWidth: _Welcome.maxWidth,
+                            child: _Welcome(
+                              session: widget.session,
+                              wide: true,
+                              onNew: () => _newChat(wide: true),
+                            ),
                           )
                         : _Quiet(context.l10n.pickConversation),
                   ),
@@ -411,107 +414,128 @@ class _HomeScreenState extends State<HomeScreen> {
           IdentityMenu(session: widget.session, onSettings: _openSettings),
         ],
       ),
-      body: Column(
-        children: [
-          if (!_chat.hasDmRelays)
-            _Notice(
-              axis: KeyAxis.identity,
-              text: l10n.noDmRelaysNotice,
-              action: l10n.publishRelays(defaultMessageRelays.length),
-              onAction: () => _chat.publishDmRelays(defaultMessageRelays),
-            )
-          else if (_chat.messageRelayRefusals.length case final refusing
-              when refusing > 0)
-            _Notice(
-              axis: KeyAxis.identity,
-              text: l10n.messageRelaysRefuseNotice(refusing),
-              action: l10n.seeRelays,
-              onAction: _openKeys,
-            ),
-          if (!_chat.canWrite)
-            _Notice(
-              axis: KeyAxis.data,
-              text: l10n.readOnlyNotice,
-              action: l10n.addKey,
-              onAction: _openKeys,
-            ),
-          if (widget.session.relaysProblem != null)
-            _Notice(
-              axis: KeyAxis.data,
-              text: l10n.dataRelaysUnreadNotice,
-              action: l10n.tryAgain,
-              onAction: widget.session.refreshDataRelays,
-            )
-          else if (_chat.dataRelayRefusals.length case final refusing
-              when refusing > 0)
-            _Notice(
-              axis: KeyAxis.data,
-              text: l10n.dataRelaysRefuseNotice(refusing),
-              action: l10n.seeRelays,
-              onAction: _openKeys,
-            ),
-          if (widget.session.backupDue && conversations.isNotEmpty)
-            _Notice(
-              axis: holdsIdentityKey(widget.session)
-                  ? KeyAxis.identity
-                  : KeyAxis.data,
-              text: holdsIdentityKey(widget.session)
-                  ? l10n.backupNotice
-                  : l10n.dataKeyBackupNotice,
-              action: l10n.backUp,
-              onAction: () => showBackupDialog(context, widget.session),
-            )
-          else if (widget.push case final push? when conversations.isNotEmpty)
-            ?_pushNotice(push),
-          if (conversations.isNotEmpty || _query.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: CallbackShortcuts(
-                bindings: {
-                  if (_query.isNotEmpty)
-                    const SingleActivator(LogicalKeyboardKey.escape):
-                        _clearSearch,
-                },
-                child: TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: l10n.search,
-                    isDense: true,
-                    enabledBorder: quietFieldBorder,
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: l10n.clearSearch,
-                            icon: const Icon(Icons.close),
-                            onPressed: _clearSearch,
-                          ),
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                if (!_chat.hasDmRelays)
+                  _Notice(
+                    axis: KeyAxis.identity,
+                    text: l10n.noDmRelaysNotice,
+                    action: l10n.publishRelays(defaultMessageRelays.length),
+                    onAction: () => _chat.publishDmRelays(defaultMessageRelays),
+                  )
+                else if (_chat.messageRelayRefusals.length case final refusing
+                    when refusing > 0)
+                  _Notice(
+                    axis: KeyAxis.identity,
+                    text: l10n.messageRelaysRefuseNotice(refusing),
+                    action: l10n.seeRelays,
+                    onAction: _openKeys,
                   ),
-                  onChanged: _searchFor,
+                if (!_chat.canWrite)
+                  _Notice(
+                    axis: KeyAxis.data,
+                    text: l10n.readOnlyNotice,
+                    action: l10n.addKey,
+                    onAction: _openKeys,
+                  ),
+                if (widget.session.relaysProblem != null)
+                  _Notice(
+                    axis: KeyAxis.data,
+                    text: l10n.dataRelaysUnreadNotice,
+                    action: l10n.tryAgain,
+                    onAction: widget.session.refreshDataRelays,
+                  )
+                else if (_chat.dataRelayRefusals.length case final refusing
+                    when refusing > 0)
+                  _Notice(
+                    axis: KeyAxis.data,
+                    text: l10n.dataRelaysRefuseNotice(refusing),
+                    action: l10n.seeRelays,
+                    onAction: _openKeys,
+                  ),
+                if (widget.session.backupDue && conversations.isNotEmpty)
+                  _Notice(
+                    axis: holdsIdentityKey(widget.session)
+                        ? KeyAxis.identity
+                        : KeyAxis.data,
+                    text: holdsIdentityKey(widget.session)
+                        ? l10n.backupNotice
+                        : l10n.dataKeyBackupNotice,
+                    action: l10n.backUp,
+                    onAction: () => showBackupDialog(context, widget.session),
+                  )
+                else if (widget.push case final push?
+                    when conversations.isNotEmpty)
+                  ?_pushNotice(push),
+              ],
+            ),
+          ),
+          if (conversations.isNotEmpty || _query.isNotEmpty)
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: CallbackShortcuts(
+                    bindings: {
+                      if (_query.isNotEmpty)
+                        const SingleActivator(LogicalKeyboardKey.escape):
+                            _clearSearch,
+                    },
+                    child: TextField(
+                      controller: _search,
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: l10n.search,
+                        isDense: true,
+                        enabledBorder: quietFieldBorder,
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: l10n.clearSearch,
+                                icon: const Icon(Icons.close),
+                                onPressed: _clearSearch,
+                              ),
+                      ),
+                      onChanged: _searchFor,
+                    ),
+                  ),
                 ),
               ),
             ),
-          Expanded(
-            child: !query.isEmpty
-                ? _results(query, wide)
-                : conversations.isEmpty
-                ? wide
-                      ? _Quiet(l10n.noConversations)
-                      : _Welcome(
-                          session: widget.session,
-                          wide: false,
-                          onNew: () => _newChat(wide: false),
-                        )
-                : ListView.builder(
-                    itemCount: rows.length,
-                    itemBuilder: (context, index) => rows[index](),
-                  ),
-          ),
+          if (!query.isEmpty)
+            _results(query, wide)
+          else if (conversations.isNotEmpty)
+            _rows(rows.length, (context, index) => rows[index]())
+          else if (wide)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _Quiet(l10n.noConversations),
+            )
+          else
+            SliverCenteredColumn(
+              maxWidth: _Welcome.maxWidth,
+              child: _Welcome(
+                session: widget.session,
+                wide: false,
+                onNew: () => _newChat(wide: false),
+              ),
+            ),
         ],
       ),
     );
   }
+
+  Widget _rows(int count, IndexedWidgetBuilder builder) => SliverSafeArea(
+    top: false,
+    left: false,
+    right: false,
+    sliver: SliverList.builder(itemCount: count, itemBuilder: builder),
+  );
 
   /// Offers the notifications, or says that they stopped.
   Widget? _pushNotice(PushSubscriptions push) {
@@ -592,6 +616,7 @@ class _HomeScreenState extends State<HomeScreen> {
     },
   );
 
+  /// What the search found, as a sliver.
   Widget _results(SearchQuery query, bool wide) {
     final l10n = context.l10n;
     final SearchResults(:conversations, :messages) = search(
@@ -602,47 +627,52 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (conversations.isEmpty && messages.isEmpty) {
       if (_searching != null) {
-        return Center(
-          child: CircularProgressIndicator(semanticsLabel: l10n.working),
+        return SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: CircularProgressIndicator(semanticsLabel: l10n.working),
+          ),
         );
       }
-      return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          l10n.nothingFound(_query.trim()),
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            l10n.nothingFound(_query.trim()),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       );
     }
     // each kind under its title, when it found something
     final messagesFrom = conversations.isEmpty ? 0 : conversations.length + 1;
-    return ListView.builder(
-      itemCount: messagesFrom + (messages.isEmpty ? 0 : messages.length + 1),
-      itemBuilder: (context, index) {
-        if (index < messagesFrom) {
-          return index == 0
-              ? _SectionTitle(l10n.conversations)
-              : _tile(conversations[index - 1], wide);
-        }
-        if (index == messagesFrom) return _SectionTitle(l10n.messages);
-        final message = messages[index - messagesFrom - 1];
-        return _FoundMessage(
-          chat: _chat,
-          profiles: _profiles,
-          message: message,
-          query: query,
-          selected: wide && message.id == _target?.id,
-          onTap: () => _open(
-            _chat.conversationById(message.conversationId)!,
-            wide: wide,
-            at: message,
-          ),
-        );
-      },
-    );
+    return _rows(messagesFrom + (messages.isEmpty ? 0 : messages.length + 1), (
+      context,
+      index,
+    ) {
+      if (index < messagesFrom) {
+        return index == 0
+            ? _SectionTitle(l10n.conversations)
+            : _tile(conversations[index - 1], wide);
+      }
+      if (index == messagesFrom) return _SectionTitle(l10n.messages);
+      final message = messages[index - messagesFrom - 1];
+      return _FoundMessage(
+        chat: _chat,
+        profiles: _profiles,
+        message: message,
+        query: query,
+        selected: wide && message.id == _target?.id,
+        onTap: () => _open(
+          _chat.conversationById(message.conversationId)!,
+          wide: wide,
+          at: message,
+        ),
+      );
+    });
   }
 }
 
@@ -1153,6 +1183,8 @@ class _Notice extends StatelessWidget {
 
 /// How to be written to, and how to write first, for who has no conversation.
 class _Welcome extends StatefulWidget {
+  static const maxWidth = 320.0;
+
   final Session session;
 
   /// Whether it stands next to the list, which then says that it is empty,
@@ -1179,48 +1211,45 @@ class _WelcomeState extends State<_Welcome> {
     final l10n = context.l10n;
     final session = widget.session;
     final npub = Npub(session.pubkey).encode();
-    return CenteredScroll(
-      maxWidth: 320,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (session.profile case final editor?)
-            _NameOffer(editor: editor, profiles: session.services.profiles),
-          if (widget.wide) ...[
-            Center(child: QrCodeView(data: 'nostr:$npub')),
-            const SizedBox(height: 20),
-          ] else ...[
-            Semantics(
-              header: true,
-              child: Text(
-                l10n.noConversations,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium,
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (session.profile case final editor?)
+          _NameOffer(editor: editor, profiles: session.services.profiles),
+        if (widget.wide) ...[
+          Center(child: QrCodeView(data: 'nostr:$npub')),
+          const SizedBox(height: 20),
+        ] else ...[
+          Semantics(
+            header: true,
+            child: Text(
+              l10n.noConversations,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
-          ],
-          Text(l10n.shareYourAddress, textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          CopyButton(
-            text: npub,
-            label: l10n.copyYourAddress,
-            copied: _copied,
-            onCopied: () => setState(() => _copied = true),
-            prominent: true,
           ),
           const SizedBox(height: 8),
-          if (!widget.wide) ...[
-            OutlinedButton.icon(
-              icon: const Icon(Icons.qr_code, size: 18),
-              label: Text(l10n.showQrCode),
-              onPressed: () => showNpubDialog(context, session.pubkey),
-            ),
-            const SizedBox(height: 8),
-          ],
-          TextButton(onPressed: widget.onNew, child: Text(l10n.writeToSomeone)),
         ],
-      ),
+        Text(l10n.shareYourAddress, textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+        CopyButton(
+          text: npub,
+          label: l10n.copyYourAddress,
+          copied: _copied,
+          onCopied: () => setState(() => _copied = true),
+          prominent: true,
+        ),
+        const SizedBox(height: 8),
+        if (!widget.wide) ...[
+          OutlinedButton.icon(
+            icon: const Icon(Icons.qr_code, size: 18),
+            label: Text(l10n.showQrCode),
+            onPressed: () => showNpubDialog(context, session.pubkey),
+          ),
+          const SizedBox(height: 8),
+        ],
+        TextButton(onPressed: widget.onNew, child: Text(l10n.writeToSomeone)),
+      ],
     );
   }
 }
