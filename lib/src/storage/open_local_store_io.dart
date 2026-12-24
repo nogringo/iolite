@@ -14,11 +14,13 @@ Future<String> _pathOf(String name) async {
 Future<LocalStore> openLocalStore(String name) async =>
     SqliteLocalStore.open(await _pathOf(name));
 
-/// Deletes the store [name], which must be closed.
+/// Deletes the store [name] and its files. It must be closed.
 Future<void> deleteLocalStore(String name) async {
   final path = await _pathOf(name);
   for (final suffix in const ['', '-wal', '-shm', '-journal']) {
     final file = File('$path$suffix');
     if (await file.exists()) await file.delete();
   }
+  final files = SqliteLocalStore.folderOf(path);
+  if (await files.exists()) await files.delete(recursive: true);
 }

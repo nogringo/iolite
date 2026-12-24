@@ -21,6 +21,7 @@ import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'fake_blossom.dart';
 import 'fake_scheduler.dart';
 import 'local_chat.dart';
+import 'local_files.dart';
 
 const _factory = Bip340SignerFactory();
 const _server = 'https://one.blossom.test';
@@ -495,7 +496,7 @@ void main() {
   group('a file', () {
     final bytes = Uint8List.fromList(List.generate(2000, (i) => i % 251));
 
-    Future<void> schedule(ChatService chat, DateTime at) => chat.scheduleFile(
+    Future<void> schedule(ChatService chat, DateTime at) => chat.scheduleBytes(
       {bob.publicKey},
       bytes,
       mimeType: 'image/png',
@@ -516,9 +517,9 @@ void main() {
 
       await _until(() => contentsOf(b).isNotEmpty);
       final received = b.conversations.single.last!;
-      expect(await b.openFile(received), bytes);
+      expect(await b.openBytes(received), bytes);
       await _until(() => contentsOf(a).isNotEmpty);
-      expect(a.openedFile(a.conversations.single.last!), bytes);
+      expect(await a.openedBytes(a.conversations.single.last!), bytes);
     });
 
     test('skips the server of iolite, which may forget it before', () async {
@@ -543,7 +544,7 @@ void main() {
       final other = await openAlice();
       await _until(() => other.scheduled.waiting.isNotEmpty);
       final message = other.scheduled.waiting.single.message;
-      expect(await other.openFile(message), bytes);
+      expect(await other.openBytes(message), bytes);
 
       expect(await other.scheduled.withdraw(entry.id), isTrue);
       await _until(() => blossom.blobs[_server]!.isEmpty);

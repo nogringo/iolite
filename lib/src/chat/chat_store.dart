@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dostr_nip01/dostr_nip01.dart';
 
+import '../storage/local_file.dart';
 import '../storage/local_store.dart';
 import 'models.dart';
 import 'pending_file.dart';
@@ -90,19 +90,26 @@ class ChatStore {
 
   /// The file of the message [id], decrypted, once a device opened or sent
   /// it.
-  Future<Uint8List?> file(String id) async =>
-      switch (await store.read(Tables.files, id)) {
-        final file? => base64.decode(file),
-        null => null,
-      };
+  Future<LocalFile?> file(String id) => store.file(Tables.files, id);
 
-  Future<void> putFile(String id, Uint8List bytes) =>
-      store.write(Tables.files, {id: base64.encode(bytes)});
+  /// Gives [file] where it is kept, see [LocalStore.putFile].
+  Future<LocalFile> putFile(String id, LocalFile file) =>
+      store.putFile(Tables.files, id, file);
 
   Future<void> deleteFiles(Iterable<String> ids) async {
-    await store.delete(Tables.files, ids);
+    await store.deleteFiles(Tables.files, ids);
     await store.delete(Tables.fileKeys, ids);
   }
+
+  /// Deletes the files that no message and no pending file has any more: an app
+  /// that stopped at once, or a player that held one, may have left them.
+  Future<void> sweepFiles({
+    required bool Function(String id) hasMessage,
+    required bool Function(String id) isPending,
+  }) => Future.wait([
+    store.sweepFiles(Tables.files, hasMessage),
+    store.sweepFiles(Tables.pendingBlobs, isPending),
+  ]);
 
   /// The private key that uploaded the file of each message, by its id.
   Future<Map<String, String>> fileKeys() => store.readAll(Tables.fileKeys);
@@ -273,21 +280,23 @@ class ChatStore {
       ),
   ];
 
-  /// [encrypted] goes first: a file without it could never be sent.
-  Future<void> putPendingFile(PendingFile file, Uint8List encrypted) async {
-    await store.write(Tables.pendingBlobs, {file.id: base64.encode(encrypted)});
+  /// [encrypted] goes first: a file without it could never be sent. Gives it
+  /// where it is kept.
+  Future<LocalFile> putPendingFile(
+    PendingFile file,
+    LocalFile encrypted,
+  ) async {
+    final kept = await store.putFile(Tables.pendingBlobs, file.id, encrypted);
     await store.write(Tables.pendingFiles, {file.id: jsonEncode(file.toMap())});
+    return kept;
   }
 
-  Future<Uint8List?> pendingBlob(String id) async =>
-      switch (await store.read(Tables.pendingBlobs, id)) {
-        final blob? => base64.decode(blob),
-        null => null,
-      };
+  Future<LocalFile?> pendingBlob(String id) =>
+      store.file(Tables.pendingBlobs, id);
 
   Future<void> deletePendingFile(String id) async {
     await store.delete(Tables.pendingFiles, [id]);
-    await store.delete(Tables.pendingBlobs, [id]);
+    await store.deleteFiles(Tables.pendingBlobs, [id]);
   }
 
   Future<List<ScheduledMessage>> scheduled() async => [

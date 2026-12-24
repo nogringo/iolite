@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'local_file.dart';
 import 'local_store.dart';
 
 class IndexedDbLocalStore implements LocalStore {
@@ -111,6 +113,31 @@ class IndexedDbLocalStore implements LocalStore {
         );
     return _completion(transaction);
   }
+
+  /// A browser has no folder: a file is a record in base64.
+  @override
+  Future<LocalFile?> file(String table, String key) async =>
+      switch (await read(table, key)) {
+        final record? => await LocalFile.of(base64.decode(record)),
+        null => null,
+      };
+
+  @override
+  Future<LocalFile> putFile(String table, String key, LocalFile file) async {
+    await write(table, {key: base64.encode(await file.read())});
+    return file;
+  }
+
+  @override
+  Future<void> deleteFiles(String table, Iterable<String> keys) =>
+      delete(table, keys);
+
+  /// None outlives its message: they are deleted as records are.
+  @override
+  Future<void> sweepFiles(
+    String table,
+    bool Function(String key) isKept,
+  ) async {}
 
   @override
   Future<void> close() async => _db.close();

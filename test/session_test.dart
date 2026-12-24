@@ -27,12 +27,12 @@ import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
-import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/vanish.dart';
 
 import 'fake_blossom.dart';
 import 'local_chat.dart';
+import 'local_files.dart';
 import 'local_only.dart';
 import 'quick_delays.dart';
 
@@ -131,30 +131,8 @@ class _Services implements Services {
 }
 
 /// Closed by the test, after the sessions that share it.
-class _Kept implements LocalStore {
-  final SqliteLocalStore store = SqliteLocalStore.inMemory();
-
-  @override
-  Future<String?> read(String table, String key) => store.read(table, key);
-
-  @override
-  Future<Map<String, String>> readMany(String table, Iterable<String> keys) =>
-      store.readMany(table, keys);
-
-  @override
-  Future<Map<String, String>> readAll(String table) => store.readAll(table);
-
-  @override
-  Future<void> write(String table, Map<String, String> records) =>
-      store.write(table, records);
-
-  @override
-  Future<void> delete(String table, Iterable<String> keys) =>
-      store.delete(table, keys);
-
-  @override
-  Future<void> deleteByPrefix(String table, String keyPrefix) =>
-      store.deleteByPrefix(table, keyPrefix);
+class _Kept extends ForwardingStore {
+  _Kept() : super(SqliteLocalStore.inMemory());
 
   @override
   Future<void> close() async {}

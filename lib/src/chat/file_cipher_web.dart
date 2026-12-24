@@ -1,17 +1,59 @@
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:web/web.dart' as web;
+
+import '../storage/local_file.dart';
+import 'file_cipher.dart';
 
 extension type _AesGcmParams._(JSObject _) implements JSObject {
   external factory _AesGcmParams({String name, JSUint8Array iv});
 }
 
-/// AES-GCM over [data], with the 16 bytes of its tag at the end of what is
-/// encrypted. Throws when [data] does not decrypt with [key] and [nonce].
-///
+/// Encrypts [clear] with AES-GCM, with the 16 bytes of its tag at the end, and
+/// gives the sha256 of the result.
+Future<({LocalFile file, String hash})> encryptFile(
+  LocalFile clear, {
+  required Uint8List key,
+  required Uint8List nonce,
+}) async {
+  final encrypted = await _aesGcm(
+    encrypt: true,
+    data: await clear.read(),
+    key: key,
+    nonce: nonce,
+  );
+  return (
+    file: await LocalFile.of(encrypted),
+    hash: '${sha256.convert(encrypted)}',
+  );
+}
+
+/// Decrypts [encrypted]. Throws a [DamagedFileException] when its sha256 is not
+/// [hash], where there is one, or when its tag is not the one [key] and [nonce]
+/// give.
+Future<LocalFile> decryptFile(
+  LocalFile encrypted, {
+  required Uint8List key,
+  required Uint8List nonce,
+  String? hash,
+}) async {
+  final data = await encrypted.read();
+  if (hash != null && '${sha256.convert(data)}' != hash) {
+    throw const DamagedFileException();
+  }
+  final Uint8List clear;
+  try {
+    clear = await _aesGcm(encrypt: false, data: data, key: key, nonce: nonce);
+  } catch (_) {
+    throw const DamagedFileException();
+  }
+  return LocalFile.of(clear);
+}
+
 /// Pure Dart is slow in a browser, so the web goes through Web Crypto.
-Future<Uint8List> aesGcm({
+Future<Uint8List> _aesGcm({
   required bool encrypt,
   required Uint8List data,
   required Uint8List key,

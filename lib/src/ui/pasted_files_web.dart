@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import '../storage/local_file.dart';
+
 /// Calls [onFile] with the image or the file pasted into the page, while it
 /// [accepts] one. Flutter leaves the paste shortcut to the browser, which
 /// pastes only text into a field. Returns what stops listening.
@@ -26,7 +28,7 @@ void Function() listenForPastedFiles({
 }
 
 /// The page is told what is pasted, see [listenForPastedFiles].
-Future<({String name, Uint8List bytes})?> clipboardFile() async => null;
+Future<({String name, LocalFile file})?> clipboardFile() async => null;
 
 bool get canCopyImages => true;
 

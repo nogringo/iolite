@@ -12,6 +12,7 @@ import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/storage/local_store.dart';
 
 import 'chat_devices.dart';
+import 'local_files.dart';
 import 'moody_signer.dart';
 
 const _factory = Bip340SignerFactory();
@@ -473,7 +474,7 @@ void main() {
       final theirs = b.chat.conversations.single;
       final question = theirs.last!;
 
-      await b.chat.sendFile(
+      await b.chat.sendBytes(
         {alice.publicKey},
         Uint8List.fromList(List.generate(500, (i) => i % 251)),
         mimeType: 'image/png',
@@ -543,7 +544,7 @@ void main() {
         throwsArgumentError,
       );
       await expectLater(
-        a.chat.sendFile(
+        a.chat.sendBytes(
           {carol.publicKey},
           Uint8List(8),
           mimeType: 'image/png',

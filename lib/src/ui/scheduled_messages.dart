@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
+import '../chat/file_transfer.dart';
 import '../chat/models.dart';
 import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
@@ -51,13 +52,18 @@ class ScheduleDialog extends StatefulWidget {
 
   /// The time to start from.
   final DateTime? at;
-  final Future<void> Function(DateTime at) onSchedule;
+
+  /// Whether a file goes with it, which the user can stop on its way to the
+  /// servers.
+  final bool hasFile;
+  final Future<void> Function(DateTime at, FileTransfer transfer) onSchedule;
 
   const ScheduleDialog({
     super.key,
     required this.chat,
     required this.conversation,
     required this.onSchedule,
+    this.hasFile = false,
     this.at,
   });
 
@@ -77,8 +83,12 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     final at? when at.isAfter(DateTime.now()) => at,
     _ => _tomorrowMorning(),
   };
-  bool _sending = false;
+
+  /// Not null while what the user wrote is being left.
+  FileTransfer? _transfer;
   String? _error;
+
+  bool get _sending => _transfer != null;
 
   static DateTime _tomorrowMorning() {
     final now = DateTime.now();
@@ -117,26 +127,29 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     if (!_at.isAfter(DateTime.now())) {
       return setState(() => _error = l10n.schedulePast);
     }
+    final transfer = FileTransfer();
     setState(() {
-      _sending = true;
+      _transfer = transfer;
       _error = null;
     });
+    var isStopped = false;
     String? error;
     try {
-      await widget.onSchedule(_at);
+      await widget.onSchedule(_at, transfer);
     } on ScheduleException catch (e) {
       error = scheduleProblemText(l10n, e);
     } on ChatFileException catch (e) {
-      error = fileProblemText(l10n, e.problem, e.details);
+      isStopped = e.problem == ChatFileProblem.stopped;
+      if (!isStopped) error = fileProblemText(l10n, e.problem, e.details);
     } on Exception catch (e) {
       error = l10n.notScheduled('$e');
     }
     if (!mounted) return;
     setState(() {
-      _sending = false;
+      _transfer = null;
       _error = error;
     });
-    if (error == null) Navigator.of(context).pop();
+    if (error == null && !isStopped) Navigator.of(context).pop();
   }
 
   @override
@@ -211,9 +224,15 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                         const SizedBox(height: 12),
                         ErrorText(error),
                       ],
-                      if (_sending) ...[
+                      if (_transfer case final transfer?) ...[
                         const SizedBox(height: 12),
-                        LinearProgressIndicator(semanticsLabel: l10n.working),
+                        ValueListenableBuilder(
+                          valueListenable: transfer,
+                          builder: (_, value, _) => LinearProgressIndicator(
+                            value: value,
+                            semanticsLabel: l10n.working,
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -224,7 +243,10 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
         ),
         actions: [
           TextButton(
-            onPressed: _sending ? null : () => Navigator.of(context).pop(),
+            onPressed: switch (_transfer) {
+              null => () => Navigator.of(context).pop(),
+              final transfer => widget.hasFile ? transfer.stop : null,
+            },
             child: Text(l10n.cancel),
           ),
           FilledButton(

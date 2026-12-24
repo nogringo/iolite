@@ -21,6 +21,7 @@ import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 import 'local_chat.dart';
+import 'local_files.dart';
 import 'local_only.dart';
 import 'moody_signer.dart';
 
@@ -531,33 +532,9 @@ void main() {
 }
 
 /// A store that stays open when the chat is closed.
-class _Kept implements LocalStore {
-  final LocalStore store;
-
-  _Kept(this.store);
+class _Kept extends ForwardingStore {
+  _Kept(super.store);
 
   @override
   Future<void> close() async {}
-
-  @override
-  Future<void> delete(String table, Iterable<String> keys) =>
-      store.delete(table, keys);
-
-  @override
-  Future<void> deleteByPrefix(String table, String keyPrefix) =>
-      store.deleteByPrefix(table, keyPrefix);
-
-  @override
-  Future<String?> read(String table, String key) => store.read(table, key);
-
-  @override
-  Future<Map<String, String>> readAll(String table) => store.readAll(table);
-
-  @override
-  Future<Map<String, String>> readMany(String table, Iterable<String> keys) =>
-      store.readMany(table, keys);
-
-  @override
-  Future<void> write(String table, Map<String, String> records) =>
-      store.write(table, records);
 }

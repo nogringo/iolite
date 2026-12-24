@@ -6,13 +6,16 @@ import 'package:crypto/crypto.dart';
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 
+export '../storage/local_file.dart' show kMaxFileBytes;
+
 const kChatMessageKind = 14;
 const kFileMessageKind = 15;
 const kDeletionKind = 5;
 const kReactionKind = 7;
 
-/// A file is encrypted and uploaded from memory, whole.
-const kMaxFileBytes = 25 * 1000 * 1000;
+/// The most that is read from the inbox servers of the user, where anyone puts
+/// files: the limit of what iolite sends, with the tag of its encryption.
+const kMaxReceivedBytes = 100 * 1000 * 1000 + 16;
 const kReportKind = 1984;
 
 /// The types of a NIP-56 report, named as they are written in its tag.

@@ -26,6 +26,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_blossom.dart';
 import 'local_chat.dart';
+import 'local_files.dart';
 import 'local_only.dart';
 import 'moody_signer.dart';
 import 'silent_pictures.dart';
@@ -606,7 +607,7 @@ void main() {
     final me = await scene.someone();
     final bob = await scene.someone();
     await scene.run(
-      () => bob.sendFile({me.me}, Uint8List(100), mimeType: 'image/png'),
+      () => bob.sendBytes({me.me}, Uint8List(100), mimeType: 'image/png'),
     );
     await scene.until(() => me.conversations.isNotEmpty);
     final conversation = me.conversations.single;
@@ -1021,7 +1022,7 @@ void main() {
     final conversation = me.conversationWith({me.me});
     scene.blossom.isDown = true;
     await scene.run(
-      () => me.sendFile({me.me}, Uint8List(4000), mimeType: 'application/pdf'),
+      () => me.sendBytes({me.me}, Uint8List(4000), mimeType: 'application/pdf'),
     );
     await scene.show(me, conversation);
     expect(find.text('PDF, 4 kB'), findsOneWidget);

@@ -10,6 +10,7 @@ import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/storage/local_store.dart';
 
 import 'chat_devices.dart';
+import 'local_files.dart';
 import 'moody_signer.dart';
 
 const _factory = Bip340SignerFactory();
@@ -570,7 +571,7 @@ void main() {
       await a.chat.send({bob.publicKey}, 'theirs');
       await until(() => contentsOf(b).isNotEmpty);
       final conversation = b.chat.conversations.single;
-      await b.chat.sendFile(
+      await b.chat.sendBytes(
         {alice.publicKey},
         Uint8List.fromList(List.generate(100, (i) => i)),
         mimeType: 'application/pdf',
@@ -605,7 +606,7 @@ void main() {
         // the same words in the same second would be the message just removed
         Future<void> sendNotes(String text) async {
           await a.chat.send({alice.publicKey}, text);
-          await a.chat.sendFile(
+          await a.chat.sendBytes(
             {alice.publicKey},
             Uint8List.fromList(List.generate(100, (i) => i)),
             mimeType: 'application/pdf',
@@ -651,34 +652,12 @@ void main() {
 }
 
 /// Writes no deletion down before the gift wrap [until] is opened.
-class _HeldDeletions implements LocalStore {
-  final LocalStore store;
+class _HeldDeletions extends ForwardingStore {
   final String until;
   final _opened = Completer<void>();
   final _writes = <String, Completer<void>>{};
 
-  _HeldDeletions(this.store, {required this.until});
-
-  @override
-  Future<void> close() => store.close();
-
-  @override
-  Future<void> delete(String table, Iterable<String> keys) =>
-      store.delete(table, keys);
-
-  @override
-  Future<void> deleteByPrefix(String table, String keyPrefix) =>
-      store.deleteByPrefix(table, keyPrefix);
-
-  @override
-  Future<String?> read(String table, String key) => store.read(table, key);
-
-  @override
-  Future<Map<String, String>> readAll(String table) => store.readAll(table);
-
-  @override
-  Future<Map<String, String>> readMany(String table, Iterable<String> keys) =>
-      store.readMany(table, keys);
+  _HeldDeletions(super.store, {required this.until});
 
   /// Completes once something is being written down in [table].
   Future<void> writing(String table) =>

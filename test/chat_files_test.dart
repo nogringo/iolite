@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -7,13 +8,15 @@ import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
-import 'package:iolite/src/chat/file_cipher.dart';
 import 'package:iolite/src/chat/file_servers.dart';
+import 'package:iolite/src/chat/file_transfer.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/storage/local_file.dart';
 import 'package:iolite/src/storage/local_store.dart';
 
 import 'chat_devices.dart';
 import 'fake_blossom.dart';
+import 'local_files.dart';
 
 const _factory = Bip340SignerFactory();
 
@@ -45,7 +48,7 @@ void main() {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: bob, dataKeys: [bobData]);
 
-      await a.chat.sendFile(
+      await a.chat.sendBytes(
         {bob.publicKey},
         photo,
         mimeType: 'image/png',
@@ -62,7 +65,7 @@ void main() {
       expect((file.width, file.height), (40, 30));
       expect(file.url, '$serverOne/${file.sha256}');
       expect(file.fallbacks, ['$serverTwo/${file.sha256}']);
-      expect(await b.chat.openFile(received), photo);
+      expect(await b.chat.openBytes(received), photo);
 
       final stored = blossom.blobs[serverOne]![file.sha256]!;
       expect(stored.length, photo.length + 16);
@@ -76,14 +79,17 @@ void main() {
 
     test('another device opens a sent file with the data key alone', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
-      expect(a.chat.openedFile(a.chat.conversations.single.last!), photo);
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+      expect(
+        await a.chat.openedBytes(a.chat.conversations.single.last!),
+        photo,
+      );
 
       final other = await open(identity: alice, dataKeys: [aliceData]);
       await until(() => other.chat.conversations.isNotEmpty);
       final copy = other.chat.conversations.single.last!;
       expect(other.chat.openedFile(copy), isNull);
-      expect(await other.chat.openFile(copy), photo);
+      expect(await other.chat.openBytes(copy), photo);
       expect(wrapsFor(relay, alice.publicKey), isEmpty);
     });
 
@@ -91,7 +97,7 @@ void main() {
       relay.publish(await serverList(alice, [serverTwo]));
       final a = await open(identity: alice, dataKeys: [aliceData]);
 
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
 
       final file = a.chat.conversations.single.last!.file!;
       expect(file.url, '$serverTwo/${file.sha256}');
@@ -104,7 +110,7 @@ void main() {
       final a = await open(identity: alice, dataKeys: [aliceData]);
 
       await expectLater(
-        a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png'),
+        a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png'),
         throwsA(
           isA<ChatFileException>()
               .having((e) => e.problem, 'problem', ChatFileProblem.notUploaded)
@@ -118,7 +124,7 @@ void main() {
     test('a file over the limit is refused before it is read', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       await expectLater(
-        a.chat.sendFile(
+        a.chat.sendBytes(
           {bob.publicKey},
           Uint8List(kMaxFileBytes + 1),
           mimeType: 'application/pdf',
@@ -134,10 +140,135 @@ void main() {
       expect(blossom.blobs[serverOne], isEmpty);
     });
 
+    test('servers that take no file this large say so before it is '
+        'uploaded', () async {
+      blossom
+        ..maxSizes[serverOne] = 1000000
+        ..maxSizes[serverTwo] = 1000000;
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+
+      await expectLater(
+        a.chat.sendBytes(
+          {bob.publicKey},
+          Uint8List(2000000),
+          mimeType: 'video/mp4',
+        ),
+        throwsA(
+          isA<ChatFileException>()
+              .having(
+                (e) => e.problem,
+                'problem',
+                ChatFileProblem.tooLargeForServers,
+              )
+              .having(
+                (e) => e.details,
+                'details',
+                'one.blossom.test, two.blossom.test',
+              ),
+        ),
+      );
+      expect(
+        blossom.requests.where((request) => request.startsWith('PUT')),
+        isEmpty,
+      );
+      expect(a.chat.conversations, isEmpty);
+    });
+
+    test('a file the user stops on its way is not sent, and leaves its '
+        'servers', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final transfer = FileTransfer();
+      blossom.holding = Completer();
+      final sending = a.chat.sendBytes(
+        {bob.publicKey},
+        photo,
+        mimeType: 'image/png',
+        transfer: transfer,
+      );
+      final isStopped = expectLater(
+        sending,
+        throwsA(
+          isA<ChatFileException>().having(
+            (e) => e.problem,
+            'problem',
+            ChatFileProblem.stopped,
+          ),
+        ),
+      );
+      await until(() => blossom.requests.any((r) => r.startsWith('PUT')));
+      final conversation = a.chat.conversations.single;
+      final pending = a.chat.pendingFilesOf(conversation).single;
+      expect(pending.transfer, same(transfer));
+
+      await a.chat.cancelFile(pending);
+      await isStopped;
+      expect(a.chat.conversations, isEmpty);
+      expect(await a.chat.store.pendingFiles(newKey: () => ''), isEmpty);
+      blossom.holding!.complete();
+      await until(
+        () => blossom.requests.any((r) => r.startsWith('DELETE $serverOne')),
+      );
+      expect(wrapsFor(relay, bob.publicKey), isEmpty);
+    });
+
+    test('a file is not downloaded by who just sent it', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final opened = <Uint8List>[];
+      // as a bubble does, as soon as the message shows
+      void openWhenShown() {
+        final message = a.chat.conversations.firstOrNull?.last;
+        if (message == null || opened.isNotEmpty) return;
+        a.chat.removeListener(openWhenShown);
+        a.chat.openBytes(message).then(opened.add);
+      }
+
+      a.chat.addListener(openWhenShown);
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+      await until(() => opened.isNotEmpty);
+      expect(opened.single, photo);
+      expect(blossom.requests.where((r) => r.startsWith('GET')), isEmpty);
+    });
+
+    test('a download says how far it is, and can be stopped then asked '
+        'again', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+      await until(() => b.chat.conversations.isNotEmpty);
+      final received = b.chat.conversations.single.last!;
+      expect(b.chat.openingOf(received), isNull);
+
+      blossom.holding = Completer();
+      final isStopped = expectLater(
+        b.chat.openFile(received),
+        throwsA(
+          isA<ChatFileException>().having(
+            (e) => e.problem,
+            'problem',
+            ChatFileProblem.stopped,
+          ),
+        ),
+      );
+      final asked = blossom.requests.length;
+      await until(() => blossom.requests.length > asked);
+      b.chat.openingOf(received)!.stop();
+      await isStopped;
+      expect(b.chat.openingOf(received), isNull);
+
+      blossom.holding!.complete();
+      blossom.holding = null;
+      final opening = b.chat.openBytes(received);
+      final values = <double?>[];
+      final transfer = b.chat.openingOf(received)!;
+      transfer.addListener(() => values.add(transfer.value));
+      expect(await opening, photo);
+      expect(values, contains(1.0));
+    });
+
     test('a file a server swapped does not open', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: bob, dataKeys: [bobData]);
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       await until(() => b.chat.conversations.isNotEmpty);
       final received = b.chat.conversations.single.last!;
 
@@ -146,7 +277,7 @@ void main() {
         blossom.blobs[server]![hash] = Uint8List(photo.length + 16);
       }
       await expectLater(
-        b.chat.openFile(received),
+        b.chat.openBytes(received),
         throwsA(isA<ChatFileException>()),
       );
       expect(b.chat.openedFile(received), isNull);
@@ -155,18 +286,18 @@ void main() {
     test('a file that left its url is read from another server', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: bob, dataKeys: [bobData]);
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       await until(() => b.chat.conversations.isNotEmpty);
       final received = b.chat.conversations.single.last!;
 
       blossom.blobs[serverOne]!.clear();
-      expect(await b.chat.openFile(received), photo);
+      expect(await b.chat.openBytes(received), photo);
     });
 
     test('a file from another client opens, its key in base64', () async {
       final key = Uint8List.fromList(List.generate(32, (i) => i));
       final nonce = Uint8List.fromList(List.generate(16, (i) => 255 - i));
-      final encrypted = await aesGcm(
+      final encrypted = referenceAesGcm(
         encrypt: true,
         data: photo,
         key: key,
@@ -201,7 +332,7 @@ void main() {
       await until(() => a.chat.conversations.isNotEmpty);
       final received = a.chat.conversations.single.last!;
       expect(received.file!.isPdf, isTrue);
-      expect(await a.chat.openFile(received), photo);
+      expect(await a.chat.openBytes(received), photo);
     });
 
     test('a file with an algorithm iolite does not have stays a link', () {
@@ -228,7 +359,7 @@ void main() {
       final conversation = a.chat.conversationWith({bob.publicKey});
       a.chat.setDisappearAfter(conversation.id, 2);
 
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       final sent = conversation.last!;
       expect(blossom.blobs[serverOne], isNotEmpty);
       expect(blossom.blobs[serverTwo], isNotEmpty);
@@ -245,7 +376,7 @@ void main() {
     test('the file of a deleted message leaves its servers', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final conversation = a.chat.conversationWith({bob.publicKey});
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       final sent = conversation.last!;
       expect(blossom.blobs[serverOne], isNotEmpty);
 
@@ -288,9 +419,9 @@ void main() {
       final store = newStore();
       final a = await open(identity: alice, dataKeys: [aliceData]);
       var b = await open(identity: bob, dataKeys: [bobData], store: store);
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       await until(() => b.chat.conversations.isNotEmpty);
-      expect(await b.chat.openFile(b.chat.conversations.single.last!), photo);
+      expect(await b.chat.openBytes(b.chat.conversations.single.last!), photo);
       await devices.removeLast().close();
 
       for (final blobs in blossom.blobs.values) {
@@ -300,12 +431,53 @@ void main() {
       b = await open(identity: bob, dataKeys: [bobData], store: store);
       final received = b.chat.conversations.single.last!;
       expect(b.chat.openedFile(received), isNull);
-      expect(await b.chat.openFile(received), photo);
+      expect(await b.chat.openBytes(received), photo);
       expect(blossom.requests, isEmpty);
 
       await a.chat.deleteMessage(a.chat.conversations.single.last!);
       await until(() => b.chat.conversations.isEmpty);
-      await until(() async => (await store.readAll(Tables.files)).isEmpty);
+      await until(
+        () async => await store.file(Tables.files, received.id) == null,
+      );
+    });
+
+    test('a file kept in the database by an earlier version opens, and moves '
+        'out of it', () async {
+      final store = newStore();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      var b = await open(identity: bob, dataKeys: [bobData], store: store);
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+      await until(() => b.chat.conversations.isNotEmpty);
+      final id = b.chat.conversations.single.last!.id;
+      await devices.removeLast().close();
+      await store.write(Tables.files, {id: base64.encode(photo)});
+      for (final blobs in blossom.blobs.values) {
+        blobs.clear();
+      }
+
+      b = await open(identity: bob, dataKeys: [bobData], store: store);
+      final received = b.chat.conversations.single.last!;
+      expect(await b.chat.openBytes(received), photo);
+      expect(await store.readAll(Tables.files), isEmpty);
+      expect(await (await store.file(Tables.files, id))!.read(), photo);
+    });
+
+    test('a launch deletes the files that no message has', () async {
+      final store = newStore();
+      var a = await open(identity: alice, dataKeys: [aliceData], store: store);
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+      final sent = a.chat.conversations.single.last!;
+      await devices.removeLast().close();
+      final orphan = 'ab' * 32;
+      for (final table in [Tables.files, Tables.pendingBlobs]) {
+        await store.putFile(table, orphan, await LocalFile.of(other));
+      }
+
+      a = await open(identity: alice, dataKeys: [aliceData], store: store);
+      for (final table in [Tables.files, Tables.pendingBlobs]) {
+        await until(() async => await store.file(table, orphan) == null);
+      }
+      expect(await (await store.file(Tables.files, sent.id))!.read(), photo);
     });
 
     test('without servers of its own, a file goes to the one of iolite, by a '
@@ -316,7 +488,7 @@ void main() {
         fileServer: _serverOfIolite,
       );
       final conversation = a.chat.conversationWith({bob.publicKey});
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       final first = conversation.last!.file!;
       expect(first.url, '$_serverOfIolite/${first.sha256}');
       expect(first.fallbacks, isEmpty);
@@ -326,7 +498,7 @@ void main() {
       );
 
       blossom.refusing.add(_serverOfIolite);
-      await a.chat.sendFile({bob.publicKey}, other, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, other, mimeType: 'image/png');
       final second = conversation.messages
           .singleWhere((m) => m.file!.sha256 != first.sha256)
           .file!;
@@ -341,8 +513,8 @@ void main() {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: bob, dataKeys: [bobData]);
 
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
-      await a.chat.sendFile({bob.publicKey}, other, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, other, mimeType: 'image/png');
       final file = a.chat.conversations.single.messages.first.file!;
       expect(file.url, '$_inboxOfBob/${file.sha256}');
       expect(blossom.blobs[serverOne], isEmpty);
@@ -353,7 +525,7 @@ void main() {
       await until(() => b.chat.conversations.firstOrNull?.messages.length == 2);
       final received = b.chat.conversations.single.messages;
       expect(
-        {for (final m in received) await b.chat.openFile(m)},
+        {for (final m in received) await b.chat.openBytes(m)},
         {photo, other},
       );
       final asBob = {
@@ -374,7 +546,7 @@ void main() {
       );
       final copies = again.chat.conversations.single.messages;
       expect(
-        {for (final m in copies) await again.chat.openFile(m)},
+        {for (final m in copies) await again.chat.openBytes(m)},
         {photo, other},
       );
     });
@@ -391,7 +563,7 @@ void main() {
         identity: carol,
         dataKeys: [_factory.createWithNewKeyPair()],
       );
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       await until(() => b.chat.conversations.isNotEmpty);
       final received = b.chat.conversations.single.last!;
       expect(received.file!.url, startsWith(_inboxOfBob));
@@ -401,12 +573,12 @@ void main() {
       expect(forwarded.file!.sha256, isNot(received.file!.sha256));
       expect(forwarded.file!.key, isNot(received.file!.key));
       expect(forwarded.file!.url, isNot(startsWith(_inboxOfBob)));
-      expect(b.chat.openedFile(forwarded), photo);
+      expect(await b.chat.openedBytes(forwarded), photo);
 
       await until(() => c.chat.conversations.isNotEmpty);
       final theirs = c.chat.conversations.single.last!;
       expect(theirs.sender, bob.publicKey);
-      expect(await c.chat.openFile(theirs), photo);
+      expect(await c.chat.openBytes(theirs), photo);
     });
 
     test('a file for a group goes by link', () async {
@@ -414,7 +586,7 @@ void main() {
       await receiveFilesOn(bob, _inboxOfBob);
       final carol = _factory.createWithNewKeyPair();
       final a = await open(identity: alice, dataKeys: [aliceData]);
-      await a.chat.sendFile(
+      await a.chat.sendBytes(
         {bob.publicKey, carol.publicKey},
         photo,
         mimeType: 'image/png',
@@ -430,7 +602,7 @@ void main() {
         dataKeys: [aliceData],
         fileServer: _serverOfIolite,
       );
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       expect(blossom.blobs[_serverOfIolite], isNotEmpty);
 
       final again = await open(identity: alice, dataKeys: [aliceData]);
@@ -451,7 +623,7 @@ void main() {
         store: store,
       );
       blossom.isDown = true;
-      await a.chat.sendFile(
+      await a.chat.sendBytes(
         {bob.publicKey},
         photo,
         mimeType: 'image/png',
@@ -481,7 +653,7 @@ void main() {
         isEmpty,
       );
       expect((sent.file!.width, sent.file!.height), (4, 3));
-      expect(await again.chat.openFile(sent), photo);
+      expect(await again.chat.openBytes(sent), photo);
       expect(await store.readAll(Tables.pendingFiles), isEmpty);
       expect(await store.readAll(Tables.pendingBlobs), isEmpty);
       await until(() => wrapsFor(relay, bob.publicKey).length == 1);
@@ -490,7 +662,7 @@ void main() {
     test('one the user gives up on is not sent', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       blossom.isDown = true;
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       final conversation = a.chat.conversations.single;
       await a.chat.cancelFile(a.chat.pendingFilesOf(conversation).single);
       expect(a.chat.conversations, isEmpty);
@@ -501,7 +673,7 @@ void main() {
         'again', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       blossom.isDown = true;
-      await a.chat.sendFile({bob.publicKey}, photo, mimeType: 'image/png');
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
       final conversation = a.chat.conversations.single;
       final waiting = a.chat.pendingFilesOf(conversation).single;
 

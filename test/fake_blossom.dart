@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -24,8 +25,15 @@ class FakeBlossom {
   /// The servers that take no upload.
   final refusing = <String>{};
 
+  /// The most each server takes, for those that say it before an upload.
+  final maxSizes = <String, int>{};
+
   /// No server answers, as without a network.
   var isDown = false;
+
+  /// While there is one, an upload or a download waits for it, once its server
+  /// has the request.
+  Completer<void>? holding;
 
   /// What was asked of the servers, such as `GET https://one.test/abc`.
   final requests = <String>[];
@@ -39,6 +47,19 @@ class FakeBlossom {
   }
 
   Future<http.StreamedResponse> _answer(
+    http.BaseRequest request,
+    http.ByteStream body,
+  ) {
+    final answer = _answerTo(request, body);
+    final abort = request is http.Abortable ? request.abortTrigger : null;
+    if (abort == null) return answer;
+    return Future.any([
+      answer,
+      abort.then((_) => throw http.RequestAbortedException(request.url)),
+    ]);
+  }
+
+  Future<http.StreamedResponse> _answerTo(
     http.BaseRequest request,
     http.ByteStream body,
   ) async {
@@ -63,7 +84,20 @@ class FakeBlossom {
         if (t.length > 1 && t[0] == 'p') t[1],
     };
     final forReaders = readers[server] ??= {};
+    final maxSize = maxSizes[server];
+    if (const {'PUT', 'GET'}.contains(request.method)) await holding?.future;
     switch ((request.method, path)) {
+      case ('OPTIONS', _):
+        const methods = 'OPTIONS, HEAD, PUT';
+        return _response(
+          maxSize == null ? 404 : 204,
+          headers: {'allow': methods, 'access-control-allow-methods': methods},
+        );
+      case ('HEAD', 'upload'):
+        final size = int.parse(request.headers['X-Content-Length']!);
+        return size > maxSize!
+            ? _response(413, reason: 'It is over 25 MB')
+            : _response(200);
       case ('PUT', 'upload' || 'mirror') when signer == null:
         return _response(401);
       case ('PUT', 'upload' || 'mirror') when refusing.contains(server):
@@ -141,10 +175,11 @@ class FakeBlossom {
     int status, {
     List<int>? body,
     String? reason,
+    Map<String, String> headers = const {},
   }) => http.StreamedResponse(
     Stream.value(body ?? const []),
     status,
     contentLength: body?.length ?? 0,
-    headers: {'x-reason': ?reason},
+    headers: {...headers, 'x-reason': ?reason},
   );
 }

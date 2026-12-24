@@ -11,12 +11,14 @@ import 'package:material_ui/material_ui.dart';
 import '../calls/calls.dart';
 import '../chat/chat_service.dart';
 import '../chat/deliveries.dart';
+import '../chat/file_transfer.dart';
 import '../chat/models.dart';
 import '../chat/pending_file.dart';
 import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
 import '../link_previews.dart';
 import '../profiles.dart';
+import '../storage/local_file.dart';
 import 'custom_emoji.dart';
 import 'emoji_choice.dart';
 import 'file_widgets.dart';
@@ -503,7 +505,9 @@ class _ChatViewState extends State<ChatView> {
   String? _newestAtOpen;
   String? _error;
   Attachment? _attachment;
-  bool _sendingFile = false;
+
+  /// Not null while [_attachment] is being sent.
+  FileTransfer? _transfer;
 
   /// The message the next one answers.
   ChatMessage? _replyTo;
@@ -529,8 +533,9 @@ class _ChatViewState extends State<ChatView> {
     _lifecycle = AppLifecycleListener(onShow: _markRead);
     unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
     _stopPastedFiles = listenForPastedFiles(
-      accepts: () => _focus.hasFocus && _chat.canWrite && !_sendingFile,
-      onFile: (name, bytes) => _attach(() => attachmentOf(name, bytes)),
+      accepts: () => _focus.hasFocus && _chat.canWrite && _transfer == null,
+      onFile: (name, bytes) =>
+          _attach(() async => attachmentOf(name, await LocalFile.of(bytes))),
     );
     _goToTarget(widget.target);
     if (_conversation.messages.length < _screenful) {
@@ -588,6 +593,8 @@ class _ChatViewState extends State<ChatView> {
     _lifecycle.dispose();
     _stopPastedFiles();
     _recorder?.dispose();
+    // what is being sent is discarded once it is
+    if (_transfer == null) _attachment?.file.discard();
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -631,10 +638,17 @@ class _ChatViewState extends State<ChatView> {
     if (message != null) _focus.requestFocus();
   }
 
+  /// Makes [attachment] the file that waits to be sent, in the place of any
+  /// other. Called where a build follows.
+  void _hold(Attachment? attachment) {
+    unawaited(_attachment?.file.discard());
+    _attachment = attachment;
+  }
+
   /// Makes what [source] gives the file that waits to be sent. False when
   /// it gave nothing.
   Future<bool> _attach(Future<Attachment?> Function() source) async {
-    if (!_chat.canWrite || _sendingFile) return false;
+    if (!_chat.canWrite || _transfer != null) return false;
     final l10n = context.l10n;
     Attachment? attachment;
     String? error;
@@ -642,12 +656,18 @@ class _ChatViewState extends State<ChatView> {
       attachment = await source();
     } on ChatFileException catch (e) {
       error = fileProblemText(l10n, e.problem, e.details);
+    } on LocalFileException catch (e) {
+      error = l10n.fileNotWritten(e.details);
     } on Exception {
       error = l10n.fileNotRead;
     }
-    if (!mounted || (attachment == null && error == null)) return false;
+    if (!mounted || _transfer != null) {
+      unawaited(attachment?.file.discard());
+      return false;
+    }
+    if (attachment == null && error == null) return false;
     setState(() {
-      _attachment = attachment ?? _attachment;
+      if (attachment != null) _hold(attachment);
       _error = error;
     });
     _focus.requestFocus();
@@ -658,47 +678,58 @@ class _ChatViewState extends State<ChatView> {
       _attach(() => pickAttachment(fromGallery: fromGallery));
 
   /// Sends the file that waits, which answers the message the user picked.
-  /// Null once the file is sent, or why it was not.
-  Future<String?> _sendAttachment(AppLocalizations l10n) async {
+  /// Gives whether the text may follow, and why the file was not sent, unless
+  /// the user stopped it.
+  Future<({bool isSent, String? error})> _sendAttachment(
+    AppLocalizations l10n,
+  ) async {
     final attachment = _attachment;
-    if (attachment == null) return null;
+    if (attachment == null) return (isSent: true, error: null);
     final replyTo = _replyTo;
+    final transfer = FileTransfer();
     _showLatest();
-    setState(() => _sendingFile = true);
+    setState(() => _transfer = transfer);
+    var isSent = false;
     String? error;
     try {
       await _chat.sendFile(
         _conversation.othersThan(_chat.me),
-        attachment.bytes,
+        attachment.file,
         mimeType: attachment.mimeType,
         width: attachment.width,
         height: attachment.height,
         replyTo: replyTo,
+        transfer: transfer,
       );
+      isSent = true;
     } on ChatFileException catch (e) {
-      error = fileProblemText(l10n, e.problem, e.details);
+      if (e.problem != ChatFileProblem.stopped) {
+        error = fileProblemText(l10n, e.problem, e.details);
+      }
     } on Exception catch (e) {
       error = l10n.notSent('$e');
     }
     if (mounted) {
       setState(() {
-        _sendingFile = false;
-        if (error != null) return;
-        _attachment = null;
+        _transfer = null;
+        if (!isSent) return;
+        _hold(null);
         if (identical(_replyTo, replyTo)) _replyTo = null;
       });
+    } else {
+      unawaited(attachment.file.discard());
     }
-    return error;
+    return (isSent: isSent, error: error);
   }
 
   Future<void> _send() async {
-    if (_sendingFile || !_chat.canReach(_conversation)) return;
+    if (_transfer != null || !_chat.canReach(_conversation)) return;
     if (_attachment == null && _input.text.trim().isEmpty) return;
     final l10n = context.l10n;
     setState(() => _error = null);
-    final fileError = await _sendAttachment(l10n);
+    final file = await _sendAttachment(l10n);
     if (!mounted) return;
-    if (fileError != null) return setState(() => _error = fileError);
+    if (!file.isSent) return setState(() => _error = file.error);
     final text = _input.text.trim();
     if (text.isEmpty) return;
     // a file sent just before already carried the answer
@@ -728,6 +759,7 @@ class _ChatViewState extends State<ChatView> {
     builder: (_) => ScheduleDialog(
       chat: _chat,
       conversation: _conversation,
+      hasFile: _attachment != null,
       at: _scheduledAt,
       onSchedule: _scheduleAt,
     ),
@@ -735,25 +767,38 @@ class _ChatViewState extends State<ChatView> {
 
   /// Leaves with the schedulers the file that waits, then what is typed. Each
   /// leaves the composer once it did.
-  Future<void> _scheduleAt(DateTime at) async {
+  Future<void> _scheduleAt(DateTime at, FileTransfer transfer) async {
     final l10n = context.l10n;
     final missing = <Scheduler>{};
     final others = _conversation.othersThan(_chat.me);
     setState(() => _error = null);
     if (_attachment case final attachment?) {
-      missing.addAll(
-        await _chat.scheduleFile(
-          others,
-          attachment.bytes,
-          mimeType: attachment.mimeType,
-          width: attachment.width,
-          height: attachment.height,
-          at: at,
-          replyTo: _replyTo,
-        ),
-      );
+      setState(() => _transfer = transfer);
+      try {
+        missing.addAll(
+          await _chat.scheduleFile(
+            others,
+            attachment.file,
+            mimeType: attachment.mimeType,
+            width: attachment.width,
+            height: attachment.height,
+            at: at,
+            replyTo: _replyTo,
+            transfer: transfer,
+          ),
+        );
+      } finally {
+        if (mounted) {
+          setState(() => _transfer = null);
+        } else {
+          unawaited(attachment.file.discard());
+        }
+      }
       if (!mounted) return;
-      setState(() => _attachment = _replyTo = null);
+      setState(() {
+        _hold(null);
+        _replyTo = null;
+      });
       // two messages of the same second are in no order
       at = at.add(const Duration(seconds: 1));
     }
@@ -790,7 +835,7 @@ class _ChatViewState extends State<ChatView> {
         // the servers drop it with the message
         attachment = Attachment(
           name: fileLabel(l10n, file),
-          bytes: await _chat.openFile(message),
+          file: await (await _chat.openFile(message)).copy(),
           mimeType: file.mimeType,
           width: file.width,
           height: file.height,
@@ -800,17 +845,21 @@ class _ChatViewState extends State<ChatView> {
         return setState(
           () => _error = fileProblemText(l10n, e.problem, e.details),
         );
+      } on LocalFileException catch (e) {
+        if (!mounted) return;
+        return setState(() => _error = l10n.fileNotWritten(e.details));
       }
     }
     final inTime = await _chat.scheduled.withdraw(
       entry.id,
       toDraft: file == null,
     );
+    if (!mounted || !inTime) unawaited(attachment?.file.discard());
     if (!mounted) return;
     if (!inTime) return setState(() => _error = l10n.scheduleTooLate);
     _input.text = _chat.draft(_conversation.id);
     setState(() {
-      _attachment = attachment ?? _attachment;
+      if (attachment != null) _hold(attachment);
       _replyTo ??= _chat.repliedTo(message);
       _scheduledAt = DateTime.fromMillisecondsSinceEpoch(entry.at * 1000);
     });
@@ -921,21 +970,31 @@ class _ChatViewState extends State<ChatView> {
     final recorder = _recorder;
     if (recorder == null) return;
     setState(() => _recorder = null);
-    final recording = await recorder.stop().catchError((_) => null);
-    unawaited(recorder.dispose());
-    if (!mounted) return;
-    setState(() {
-      if (recording == null) {
-        _error = l10n.notRecorded;
-      } else {
-        _attachment = Attachment(
+    Attachment? attachment;
+    try {
+      if (await recorder.stop() case final recording?) {
+        attachment = Attachment(
           name: l10n.voiceMessage,
-          bytes: recording.bytes,
+          file: await LocalFile.of(recording.bytes),
           mimeType: recording.mimeType,
         );
       }
+    } catch (_) {
+      // it says that nothing was recorded
+    }
+    unawaited(recorder.dispose());
+    if (!mounted) {
+      unawaited(attachment?.file.discard());
+      return;
+    }
+    setState(() {
+      if (attachment == null) {
+        _error = l10n.notRecorded;
+      } else {
+        _hold(attachment);
+      }
     });
-    if (recording != null && send) await _send();
+    if (attachment != null && send) await _send();
   }
 
   Future<void> _forward(ChatMessage message) async {
@@ -970,7 +1029,11 @@ class _ChatViewState extends State<ChatView> {
         : const <String>{};
     // the server of an image learns who reads it, so one from a stranger waits
     final accepted = _chat.isAccepted(_conversation);
-    final pending = _chat.pendingFilesOf(_conversation);
+    final pending = [
+      for (final file in _chat.pendingFilesOf(_conversation))
+        // the one of this composer shows there
+        if (_transfer == null || !identical(file.transfer, _transfer)) file,
+    ];
     final scheduled = _chat.scheduledIn(_conversation);
     bool hasBubble(ChatMessage message) => !(isGroup && message.onlyNames);
     // a message from a clock behind draws no line for a day gone by
@@ -1317,8 +1380,8 @@ class _ChatViewState extends State<ChatView> {
           if (_attachment case final attachment?)
             AttachmentBar(
               attachment: attachment,
-              sending: _sendingFile,
-              onRemove: () => setState(() => _attachment = null),
+              transfer: _transfer,
+              onRemove: () => setState(() => _hold(null)),
             ),
           if (_replyTo case final replyTo?)
             _ReplyBar(
@@ -1391,7 +1454,7 @@ class _ChatViewState extends State<ChatView> {
           defaultTargetPlatform == TargetPlatform.android);
 
   Widget _attachButton(AppLocalizations l10n) {
-    final enabled = _chat.canWrite && !_sendingFile;
+    final enabled = _chat.canWrite && _transfer == null;
     if (!_hasGallery) {
       return IconButton(
         tooltip: l10n.attachFile,
@@ -1436,7 +1499,7 @@ class _ChatViewState extends State<ChatView> {
 
   bool get _canSchedule =>
       (_attachment != null || _input.text.trim().isNotEmpty) &&
-      !_sendingFile &&
+      _transfer == null &&
       _chat.canWrite &&
       _chat.canReach(_conversation);
 
@@ -1520,7 +1583,7 @@ class _ChatViewState extends State<ChatView> {
             final canSend =
                 _chat.canWrite &&
                 _chat.canReach(_conversation) &&
-                !_sendingFile &&
+                _transfer == null &&
                 !_openingMicrophone;
             // the button that accepts a request is the one to see
             final button = isEmpty && _chat.isRequest(_conversation)

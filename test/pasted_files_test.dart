@@ -97,7 +97,7 @@ void main() {
 
       final pasted = await clipboardFile();
       expect(pasted?.name, 'contract.pdf');
-      expect(pasted?.bytes, [1, 2, 3]);
+      expect(await pasted?.file.read(), [1, 2, 3]);
     });
 
     test('gives a copied image, such as a screenshot', () async {
@@ -105,7 +105,7 @@ void main() {
 
       final pasted = await clipboardFile();
       expect(pasted?.name, 'image.png');
-      expect(pasted?.bytes, [7, 7]);
+      expect(await pasted?.file.read(), [7, 7]);
     });
 
     test('gives nothing when it holds text only', () async {

@@ -5,38 +5,42 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:path/path.dart' as p;
 import 'package:video_player/video_player.dart';
 
+import '../storage/local_file.dart';
 import 'media_types.dart';
-
-const _prefix = 'iolite_media_';
 
 /// video_player has nothing for the other platforms.
 bool get playsVideo => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 
-/// An opened file where the players of the platform read it: they take no
-/// bytes, or write them to a file they leave behind. [dispose] deletes it.
+/// An opened file where the players of the platform read it: some of them go by
+/// its extension, and it is kept without one. [dispose] leaves only that one.
 class PlayableMedia {
   final File _file;
   final String _mimeType;
 
   PlayableMedia._(this._file, this._mimeType);
 
-  static Future<PlayableMedia> of(Uint8List bytes, String mimeType) async {
-    final folder = await Directory.systemTemp.createTemp(_prefix);
-    final file = File(p.join(folder.path, 'media.${extensionOf(mimeType)}'));
-    await file.writeAsBytes(bytes);
-    return PlayableMedia._(file, mimeType);
+  static Future<PlayableMedia> of(LocalFile opened, String mimeType) async {
+    final folder = await newTemporaryFolder();
+    final path = p.join(folder.path, 'media.${extensionOf(mimeType)}');
+    try {
+      await Link(path).create(opened.path);
+    } on FileSystemException {
+      // Windows keeps links for administrators
+      await File(opened.path).copy(path);
+    }
+    return PlayableMedia._(File(path), mimeType);
   }
 
   Source get audio => DeviceFileSource(_file.path, mimeType: _mimeType);
 
   VideoPlayerController video() => VideoPlayerController.file(_file);
 
-  Future<void> dispose() => _delete(_file.parent);
+  Future<void> dispose() => deleteEntry(_file.parent);
 }
 
 /// Where a recording goes until [takeRecording].
 Future<String> newRecordingPath(String extension) async {
-  final folder = await Directory.systemTemp.createTemp(_prefix);
+  final folder = await newTemporaryFolder();
   return p.join(folder.path, 'recording.$extension');
 }
 
@@ -48,25 +52,9 @@ Future<Uint8List?> takeRecording(String path) async {
   } on FileSystemException {
     return null;
   } finally {
-    await _delete(file.parent);
+    await deleteEntry(file.parent);
   }
 }
 
 /// Deletes what an app that stopped at once left on the disk.
-Future<void> deleteMediaLeftovers() async {
-  try {
-    await for (final entry in Directory.systemTemp.list(followLinks: false)) {
-      if (p.basename(entry.path).startsWith(_prefix)) await _delete(entry);
-    }
-  } on FileSystemException {
-    // nothing is kept there
-  }
-}
-
-Future<void> _delete(FileSystemEntity entry) async {
-  try {
-    await entry.delete(recursive: true);
-  } on FileSystemException {
-    // deleted already, or of someone else
-  }
-}
+Future<void> deleteMediaLeftovers() => deleteTemporaryFiles();

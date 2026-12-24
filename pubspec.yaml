@@ -40,7 +40,7 @@ dependencies:
   html: ^0.15.8
   http: ^1.6.0
   mime: ^2.0.0
-  pointycastle: ^4.0.0
+  cryptography: ^2.9.0
   qr: ^4.0.1
   pasteboard: ^0.6.2
   url_launcher: ^6.3.3
@@ -66,6 +66,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   dostr_mock_relay: ^0.1.0
   camera_platform_interface: ^2.15.1
+  pointycastle: ^4.0.0
 
 hooks:
   user_defines:

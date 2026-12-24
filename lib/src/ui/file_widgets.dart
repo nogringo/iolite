@@ -10,9 +10,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
 import '../chat/chat_service.dart';
+import '../chat/file_transfer.dart';
 import '../chat/models.dart';
 import '../chat/pending_file.dart';
 import '../media_metadata.dart';
+import '../storage/local_file.dart';
 import 'l10n.dart';
 import 'media_player.dart';
 import 'media_types.dart';
@@ -38,10 +40,15 @@ String fileProblemText(
   String? details,
 ]) => switch (problem) {
   ChatFileProblem.tooLarge => l10n.fileTooLarge(kMaxFileBytes ~/ 1000000),
+  ChatFileProblem.tooLargeForServers => l10n.fileTooLargeForServers(
+    details ?? '',
+  ),
   ChatFileProblem.notUploaded => l10n.fileNotUploaded(details ?? ''),
   ChatFileProblem.notFound => l10n.fileNotFound,
   ChatFileProblem.gone => l10n.fileGone,
   ChatFileProblem.damaged => l10n.fileDamaged,
+  ChatFileProblem.notWritten => l10n.fileNotWritten(details ?? ''),
+  ChatFileProblem.stopped => l10n.fileStopped,
 };
 
 IconData _iconOf(String mimeType) {
@@ -53,10 +60,11 @@ IconData _iconOf(String mimeType) {
       : Icons.insert_drive_file_outlined;
 }
 
-/// A file the user picked, read and ready to send.
+/// A file the user picked, ready to send: a copy that iolite made, which whoever
+/// holds it discards.
 class Attachment {
   final String name;
-  final Uint8List bytes;
+  final LocalFile file;
   final String mimeType;
 
   /// In pixels, for an image this device can decode.
@@ -67,7 +75,7 @@ class Attachment {
 
   const Attachment({
     required this.name,
-    required this.bytes,
+    required this.file,
     required this.mimeType,
     this.width,
     this.height,
@@ -79,43 +87,74 @@ class Attachment {
 
 /// Has the user pick a file, from the gallery of a phone when [fromGallery].
 /// Null when they pick none. Throws a [ChatFileException] for a file over
-/// [kMaxFileBytes], before it is read.
+/// [kMaxFileBytes], before it is copied when the picker knows its size.
 Future<Attachment?> pickAttachment({bool fromGallery = false}) async {
   final picked = await FilePicker.pickFile(
     type: fromGallery ? FileType.image : FileType.any,
   );
   if (picked == null) return null;
-  final length = picked.lengthSync() ?? await picked.length();
-  if (length != null && length > kMaxFileBytes) {
+  final LocalFile file;
+  try {
+    final length = picked.lengthSync() ?? await picked.length();
+    if (length != null && length > kMaxFileBytes) {
+      throw const ChatFileException(ChatFileProblem.tooLarge);
+    }
+    file = await LocalFile.write(
+      picked.readAsByteStream(),
+      maxBytes: kMaxFileBytes,
+    );
+  } on FileOverLimitException {
     throw const ChatFileException(ChatFileProblem.tooLarge);
+  } finally {
+    // on a phone the picker made a copy of its own
+    await FilePicker.clearTemporaryFiles();
   }
-  return attachmentOf(picked.name, await picked.readAsBytes());
+  return attachmentOf(picked.name, file);
 }
 
 /// The image or the file in the clipboard, null when it holds neither.
 /// Throws a [ChatFileException] for a file over [kMaxFileBytes].
 Future<Attachment?> pasteAttachment() async {
   final pasted = await clipboardFile();
-  return pasted == null ? null : attachmentOf(pasted.name, pasted.bytes);
+  return pasted == null ? null : attachmentOf(pasted.name, pasted.file);
 }
 
-/// What [bytes] are goes by what they start with, then by the extension of
-/// [name]. A photo or a film loses what its camera wrote beside the picture,
-/// such as the place. Throws a [ChatFileException] over [kMaxFileBytes].
-Future<Attachment> attachmentOf(String name, Uint8List bytes) async {
-  if (bytes.length > kMaxFileBytes) {
+/// Makes an attachment of [file], a temporary one that it takes over. What it is
+/// goes by how it starts, then by the extension of [name]. A photo or a film
+/// loses what its camera wrote beside the picture, such as the place. Throws a
+/// [ChatFileException] over [kMaxFileBytes].
+Future<Attachment> attachmentOf(String name, LocalFile file) async {
+  if (file.length > kMaxFileBytes) {
+    await file.discard();
     throw const ChatFileException(ChatFileProblem.tooLarge);
   }
-  final mimeType = _mimeTypeOf(name, bytes);
-  final isImage = mimeType.startsWith('image/');
+  final mimeType = _mimeTypeOf(
+    name,
+    await file.start(defaultMagicNumbersMaxLength),
+  );
+  if (!mimeType.startsWith('image/')) {
+    final isFilm = mimeType.startsWith('video/');
+    return Attachment(
+      name: name,
+      file: file,
+      mimeType: mimeType,
+      keepsMetadata: isFilm && !await cleanFilm(file, mimeType),
+    );
+  }
+  final bytes = await file.read();
   final clean = withoutMetadata(bytes, mimeType);
   // drawn again, it has its pixels alone
-  final redrawn = clean == null && isImage ? await _redrawn(bytes) : null;
+  final redrawn = clean == null ? await _redrawn(bytes) : null;
   final sent = clean ?? redrawn ?? bytes;
-  final size = isImage ? await _imageSize(sent) : null;
+  final size = await _imageSize(sent);
+  var kept = file;
+  if (!identical(sent, bytes)) {
+    kept = await LocalFile.of(sent);
+    await file.discard();
+  }
   return Attachment(
     name: name,
-    bytes: sent,
+    file: kept,
     mimeType: redrawn == null ? mimeType : 'image/png',
     width: size?.$1,
     height: size?.$2,
@@ -123,17 +162,9 @@ Future<Attachment> attachmentOf(String name, Uint8List bytes) async {
   );
 }
 
-String _mimeTypeOf(String name, Uint8List bytes) {
+String _mimeTypeOf(String name, Uint8List start) {
   final byStart =
-      lookupMimeType(
-        name,
-        headerBytes: Uint8List.sublistView(
-          bytes,
-          0,
-          min(bytes.length, defaultMagicNumbersMaxLength),
-        ),
-      ) ??
-      'application/octet-stream';
+      lookupMimeType(name, headerBytes: start) ?? 'application/octet-stream';
   // a sound in an MP4 starts like a film
   final byName = lookupMimeType(name);
   return byStart.startsWith('video/') && (byName?.startsWith('audio/') ?? false)
@@ -197,16 +228,86 @@ class _PasteAction extends ContextAction<PasteTextIntent> {
   }
 }
 
+/// Has the user pick where to put a copy of [file].
+Future<void> _saveCopy(
+  LocalFile file, {
+  required String fileName,
+  required String mimeType,
+}) async {
+  if (FilePicker.supportsSaveFileFromStream) {
+    await FilePicker.saveFileFromStream(
+      fileName: fileName,
+      data: file.openRead(),
+      mimeType: mimeType,
+    );
+    return;
+  }
+  // the picker writes what it is given, whole in memory, where the user says
+  final isWritten = kIsWeb || defaultTargetPlatform == TargetPlatform.iOS;
+  final saved = await FilePicker.saveFile(
+    fileName: fileName,
+    bytes: isWritten ? await file.read() : Uint8List(0),
+    mimeType: mimeType,
+  );
+  if (saved != null && !isWritten) await file.writeTo(saved);
+}
+
+/// How far a file is on its way, around the button that stops it.
+class TransferButton extends StatelessWidget {
+  final FileTransfer transfer;
+
+  /// What is on its way, for a screen reader.
+  final String label;
+  final VoidCallback onStop;
+  final Color? color;
+
+  const TransferButton({
+    super.key,
+    required this.transfer,
+    required this.label,
+    required this.onStop,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    children: [
+      SizedBox.square(
+        dimension: 28,
+        child: ValueListenableBuilder(
+          valueListenable: transfer,
+          builder: (_, value, _) => CircularProgressIndicator(
+            value: value,
+            strokeWidth: 2,
+            color: color,
+            semanticsLabel: label,
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: context.l10n.stopFile,
+        color: color,
+        iconSize: 16,
+        icon: const Icon(Icons.close),
+        onPressed: onStop,
+      ),
+    ],
+  );
+}
+
 /// The file that waits above the message field to be sent.
 class AttachmentBar extends StatelessWidget {
   final Attachment attachment;
-  final bool sending;
+
+  /// Not null while it is being sent.
+  final FileTransfer? transfer;
   final VoidCallback onRemove;
 
   const AttachmentBar({
     super.key,
     required this.attachment,
-    required this.sending,
+    required this.transfer,
     required this.onRemove,
   });
 
@@ -229,10 +330,9 @@ class AttachmentBar extends StatelessWidget {
             child: SizedBox.square(
               dimension: 44,
               child: attachment.isImage
-                  ? Image.memory(
-                      attachment.bytes,
+                  ? Image(
+                      image: ResizeImage(attachment.file.image, width: 132),
                       fit: BoxFit.cover,
-                      cacheWidth: 132,
                       excludeFromSemantics: true,
                       errorBuilder: (_, _, _) => icon,
                     )
@@ -250,7 +350,7 @@ class AttachmentBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  formatBytes(l10n, attachment.bytes.length),
+                  formatBytes(l10n, attachment.file.length),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -265,16 +365,11 @@ class AttachmentBar extends StatelessWidget {
               ],
             ),
           ),
-          if (sending)
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  semanticsLabel: l10n.sendingFile,
-                ),
-              ),
+          if (transfer case final transfer?)
+            TransferButton(
+              transfer: transfer,
+              label: l10n.sendingFile,
+              onStop: transfer.stop,
             )
           else
             IconButton(
@@ -288,7 +383,8 @@ class AttachmentBar extends StatelessWidget {
   }
 }
 
-/// A file that waits for a server to answer, or that none took since.
+/// A file on its way to the servers without its composer, that waits for one to
+/// answer, or that none took since.
 class PendingFileBar extends StatelessWidget {
   final PendingFile file;
   final VoidCallback onTryAgain;
@@ -306,6 +402,7 @@ class PendingFileBar extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final refusal = file.refusal;
+    final transfer = file.transfer;
     final size = file.file.size;
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -332,6 +429,7 @@ class PendingFileBar extends StatelessWidget {
                   ),
                   Text(
                     switch (refusal) {
+                      null when transfer != null => l10n.sendingFile,
                       null => l10n.fileWaiting,
                       ChatFileException(:final problem, :final details) =>
                         fileProblemText(l10n, problem, details),
@@ -347,16 +445,24 @@ class PendingFileBar extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            tooltip: l10n.tryAgain,
-            icon: const Icon(Icons.refresh),
-            onPressed: onTryAgain,
-          ),
-          IconButton(
-            tooltip: l10n.removeAttachment,
-            icon: const Icon(Icons.close),
-            onPressed: onRemove,
-          ),
+          if (transfer != null)
+            TransferButton(
+              transfer: transfer,
+              label: l10n.sendingFile,
+              onStop: onRemove,
+            )
+          else ...[
+            IconButton(
+              tooltip: l10n.tryAgain,
+              icon: const Icon(Icons.refresh),
+              onPressed: onTryAgain,
+            ),
+            IconButton(
+              tooltip: l10n.removeAttachment,
+              icon: const Icon(Icons.close),
+              onPressed: onRemove,
+            ),
+          ],
         ],
       ),
     );
@@ -387,8 +493,8 @@ class FileContent extends StatefulWidget {
 }
 
 class _FileContentState extends State<FileContent> {
-  Uint8List? _bytes;
-  Future<Uint8List?>? _loading;
+  LocalFile? _opened;
+  Future<LocalFile?>? _loading;
   ChatFileException? _problem;
 
   /// Why the last copy or save did not happen.
@@ -399,15 +505,16 @@ class _FileContentState extends State<FileContent> {
   @override
   void initState() {
     super.initState();
-    _bytes = widget.chat.openedFile(widget.message);
-    if (_bytes == null && _file.isImage && widget.loadsImage) {
+    _opened = widget.chat.openedFile(widget.message);
+    final isOpening = widget.chat.openingOf(widget.message) != null;
+    if (_opened == null && (isOpening || _file.isImage && widget.loadsImage)) {
       _loading = _open();
     }
   }
 
-  Future<Uint8List?> _load() {
-    final bytes = _bytes;
-    if (bytes != null) return Future.value(bytes);
+  Future<LocalFile?> _load() {
+    final opened = _opened;
+    if (opened != null) return Future.value(opened);
     final loading = _loading ?? _open();
     setState(() {
       _loading = loading;
@@ -417,33 +524,33 @@ class _FileContentState extends State<FileContent> {
     return loading;
   }
 
-  Future<Uint8List?> _open() async {
-    Uint8List? bytes;
+  Future<LocalFile?> _open() async {
+    LocalFile? opened;
     ChatFileException? problem;
     try {
-      bytes = await widget.chat.openFile(widget.message);
+      opened = await widget.chat.openFile(widget.message);
     } on ChatFileException catch (e) {
-      problem = e;
+      if (e.problem != ChatFileProblem.stopped) problem = e;
     }
     if (mounted) {
       setState(() {
-        _bytes = bytes;
+        _opened = opened;
         _problem = problem;
         _loading = null;
       });
     }
-    return bytes;
+    return opened;
   }
 
   Future<void> _save() async {
-    final bytes = await _load();
-    if (bytes == null) return;
+    final opened = await _load();
+    if (opened == null) return;
     final extension = extensionOf(_file.mimeType);
     var saved = true;
     try {
-      await FilePicker.saveFile(
+      await _saveCopy(
+        opened,
         fileName: 'iolite-${widget.message.id.substring(0, 8)}.$extension',
-        bytes: bytes,
         mimeType: _file.mimeType,
       );
     } on Exception {
@@ -453,47 +560,47 @@ class _FileContentState extends State<FileContent> {
     setState(() => _notDone = saved ? null : (l10n) => l10n.fileNotSaved);
   }
 
-  Future<void> _copy(Uint8List bytes) async {
+  Future<void> _copy(LocalFile image) async {
     final l10n = context.l10n;
     final view = View.of(context);
     final direction = Directionality.of(context);
-    final copied = await _copyImage(bytes);
+    final copied = await _copyImage(image);
     if (!mounted) return;
     setState(() => _notDone = copied ? null : (l10n) => l10n.imageNotCopied);
     // nothing on the screen says so
     if (copied) SemanticsService.sendAnnouncement(view, l10n.copied, direction);
   }
 
-  void _view(Uint8List bytes) => showDialog<void>(
+  void _view(LocalFile image) => showDialog<void>(
     context: context,
-    builder: (_) => _ImageViewer(bytes: bytes, onSave: _save),
+    builder: (_) => _ImageViewer(file: image, onSave: _save),
   );
 
   Future<void> _watch() async {
-    final bytes = await _load();
-    if (bytes == null || !mounted) return;
+    final film = await _load();
+    if (film == null || !mounted) return;
     await showDialog<void>(
       context: context,
       builder: (_) =>
-          VideoViewer(bytes: bytes, mimeType: _file.mimeType, onSave: _save),
+          VideoViewer(file: film, mimeType: _file.mimeType, onSave: _save),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bytes = _bytes;
+    final opened = _opened;
     if (_file.isAudio) return _audio(context);
     if (_file.isVideo && playsVideo) return _video(context);
     if (!_file.isImage) return _tile(context);
-    return bytes == null ? _placeholder(context) : _image(context, bytes);
+    return opened == null ? _placeholder(context) : _image(context, opened);
   }
 
-  Widget _image(BuildContext context, Uint8List bytes) => Column(
+  Widget _image(BuildContext context, LocalFile image) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     children: [
       _ImageActions(
-        onCopy: () => _copy(bytes),
+        onCopy: () => _copy(image),
         onSave: _save,
         child: Semantics(
           button: true,
@@ -501,7 +608,7 @@ class _FileContentState extends State<FileContent> {
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
-              onTap: () => _view(bytes),
+              onTap: () => _view(image),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: ConstrainedBox(
@@ -509,10 +616,12 @@ class _FileContentState extends State<FileContent> {
                     maxWidth: 280,
                     maxHeight: 320,
                   ),
-                  child: Image.memory(
-                    bytes,
-                    cacheWidth: (280 * MediaQuery.devicePixelRatioOf(context))
-                        .round(),
+                  child: Image(
+                    image: ResizeImage(
+                      image.image,
+                      width: (280 * MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                    ),
                     gaplessPlayback: true,
                     excludeFromSemantics: true,
                     // a format this device does not draw can still be saved
@@ -540,7 +649,7 @@ class _FileContentState extends State<FileContent> {
         ),
       ),
       const SizedBox(width: 4),
-      _saveButton(context),
+      if (_loading == null) _saveButton(context) else _progress(),
     ],
   );
 
@@ -549,14 +658,15 @@ class _FileContentState extends State<FileContent> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          tooltip: l10n.play,
-          color: widget.foreground,
-          onPressed: _loading == null ? _watch : null,
-          icon: _loading == null
-              ? const Icon(Icons.play_circle_outline, size: 32)
-              : _progress(),
-        ),
+        if (_loading == null)
+          IconButton(
+            tooltip: l10n.play,
+            color: widget.foreground,
+            onPressed: _watch,
+            icon: const Icon(Icons.play_circle_outline, size: 32),
+          )
+        else
+          _progress(),
         const SizedBox(width: 4),
         Flexible(child: _description(context)),
         const SizedBox(width: 4),
@@ -572,10 +682,26 @@ class _FileContentState extends State<FileContent> {
     icon: const Icon(Icons.download_outlined),
   );
 
-  Widget _progress() => SizedBox.square(
-    dimension: 20,
-    child: CircularProgressIndicator(strokeWidth: 2, color: widget.foreground),
-  );
+  Widget _progress() {
+    final label = fileLabel(context.l10n, _file);
+    final transfer = widget.chat.openingOf(widget.message);
+    if (transfer != null) {
+      return TransferButton(
+        transfer: transfer,
+        label: label,
+        onStop: transfer.stop,
+        color: widget.foreground,
+      );
+    }
+    return SizedBox.square(
+      dimension: 20,
+      child: CircularProgressIndicator(
+        strokeWidth: 2,
+        color: widget.foreground,
+        semanticsLabel: label,
+      ),
+    );
+  }
 
   /// Takes the room of the image, so the messages do not move when it comes.
   Widget _placeholder(BuildContext context) {
@@ -585,14 +711,7 @@ class _FileContentState extends State<FileContent> {
     final style = TextButton.styleFrom(foregroundColor: widget.foreground);
     final Widget child;
     if (_loading != null) {
-      child = SizedBox.square(
-        dimension: 24,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: widget.foreground,
-          semanticsLabel: l10n.image,
-        ),
-      );
+      child = _progress();
     } else if (_problemIn(context.l10n) case final problem?) {
       child = Column(
         mainAxisSize: MainAxisSize.min,
@@ -667,15 +786,20 @@ class _FileContentState extends State<FileContent> {
               Icon(_iconOf(_file.mimeType), color: widget.foreground, size: 32),
               const SizedBox(width: 10),
               Flexible(child: _description(context)),
-              const SizedBox(width: 14),
-              if (_loading != null)
-                _progress()
-              else
-                Icon(
-                  Icons.download_outlined,
-                  color: widget.foreground,
-                  semanticLabel: l10n.save,
+              const SizedBox(width: 2),
+              // the same room for both, so that the message does not move
+              SizedBox.square(
+                dimension: 48,
+                child: Center(
+                  child: _loading != null
+                      ? _progress()
+                      : Icon(
+                          Icons.download_outlined,
+                          color: widget.foreground,
+                          semanticLabel: l10n.save,
+                        ),
                 ),
+              ),
             ],
           ),
         ),
@@ -722,9 +846,9 @@ Future<Uint8List> _drawnAsPng(Uint8List bytes) async {
 
 /// Puts an image in the clipboard. False when this device does not draw it
 /// or refuses the copy.
-Future<bool> _copyImage(Uint8List bytes) async {
+Future<bool> _copyImage(LocalFile image) async {
   try {
-    await copyImage(await _pngOf(bytes));
+    await copyImage(await _pngOf(await image.read()));
     return true;
   } catch (_) {
     return false;
@@ -790,10 +914,10 @@ class _ImageActions extends StatelessWidget {
 }
 
 class _ImageViewer extends StatefulWidget {
-  final Uint8List bytes;
+  final LocalFile file;
   final VoidCallback onSave;
 
-  const _ImageViewer({required this.bytes, required this.onSave});
+  const _ImageViewer({required this.file, required this.onSave});
 
   @override
   State<_ImageViewer> createState() => _ImageViewerState();
@@ -811,7 +935,7 @@ class _ImageViewerState extends State<_ImageViewer> {
   }
 
   Future<void> _copy() async {
-    final copied = await _copyImage(widget.bytes);
+    final copied = await _copyImage(widget.file);
     if (!mounted) return;
     setState(() => _copied = copied);
     _reset?.cancel();
@@ -845,8 +969,8 @@ class _ImageViewerState extends State<_ImageViewer> {
                 child: InteractiveViewer(
                   maxScale: 8,
                   child: Center(
-                    child: Image.memory(
-                      widget.bytes,
+                    child: Image(
+                      image: widget.file.image,
                       semanticLabel: l10n.image,
                     ),
                   ),

@@ -14,19 +14,21 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
-import 'package:iolite/src/chat/file_cipher.dart';
+import 'package:iolite/src/chat/file_transfer.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/media_metadata.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/local_file.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_blossom.dart';
+import 'local_files.dart';
 
 const _factory = Bip340SignerFactory();
 const _server = 'https://one.blossom.test';
@@ -120,9 +122,12 @@ void main() {
   ) async {
     final key = Uint8List.fromList(List.generate(32, (i) => i));
     final nonce = Uint8List(12);
-    final encrypted = (await tester.runAsync(
-      () => aesGcm(encrypt: true, data: bytes, key: key, nonce: nonce),
-    ))!;
+    final encrypted = referenceAesGcm(
+      encrypt: true,
+      data: bytes,
+      key: key,
+      nonce: nonce,
+    );
     final hash = '${sha256.convert(encrypted)}';
     blossom.blobs[_server]![hash] = encrypted;
     final file = ChatFile(
@@ -228,6 +233,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Save'), findsOneWidget);
     await tester.tap(find.byTooltip('Copy the image'));
+    await settle(tester, () => copied.isNotEmpty);
     await tester.pumpAndSettle();
     expect(copied, [_png]);
     expect(find.byTooltip('Copied'), findsOneWidget);
@@ -263,6 +269,7 @@ void main() {
     expect(find.byTooltip('Close'), findsNothing);
 
     await tester.tap(find.text('Copy the image'));
+    await settle(tester, () => copied.isNotEmpty);
     await tester.pumpAndSettle();
     expect(copied, [_png]);
     expect(find.text('Copy the image'), findsNothing);
@@ -304,7 +311,10 @@ void main() {
     tester,
   ) async {
     var removed = false;
-    Future<void> show({required bool sending}) => tester.pumpWidget(
+    final file = (await tester.runAsync(
+      () => LocalFile.of(Uint8List(1200000)),
+    ))!;
+    Future<void> show({FileTransfer? transfer}) => tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -312,25 +322,37 @@ void main() {
           body: AttachmentBar(
             attachment: Attachment(
               name: 'contract.pdf',
-              bytes: Uint8List(1200000),
+              file: file,
               mimeType: 'application/pdf',
             ),
-            sending: sending,
+            transfer: transfer,
             onRemove: () => removed = true,
           ),
         ),
       ),
     );
 
-    await show(sending: false);
+    await show();
     expect(find.text('contract.pdf'), findsOneWidget);
     expect(find.text('1.2 MB'), findsOneWidget);
     await tester.tap(find.byTooltip('Remove the file'));
     expect(removed, isTrue);
 
-    await show(sending: true);
+    final transfer = FileTransfer();
+    await show(transfer: transfer);
     expect(find.byTooltip('Remove the file'), findsNothing);
     expect(find.bySemanticsLabel('Sending the file'), findsOneWidget);
+    double? shown() => tester
+        .widget<CircularProgressIndicator>(
+          find.byType(CircularProgressIndicator),
+        )
+        .value;
+    expect(shown(), isNull);
+    transfer.moved(300000, 1200000);
+    await tester.pump();
+    expect(shown(), 0.25);
+    await tester.tap(find.byTooltip('Stop'));
+    expect(transfer.isStopped, isTrue);
   });
 
   testWidgets('a photo and a film lose the place they were taken at', (
@@ -342,19 +364,23 @@ void main() {
       ('film.mp4', 'video/mp4'),
     ]) {
       final bytes = File('test/fixtures/$name').readAsBytesSync();
-      final attachment = (await tester.runAsync(
-        () => attachmentOf(name, bytes),
-      ))!;
+      final (attachment, sent) = (await tester.runAsync(() async {
+        final attachment = await attachmentOf(name, await LocalFile.of(bytes));
+        return (attachment, await attachment.file.read());
+      }))!;
       expect(attachment.mimeType, mimeType);
       expect(attachment.keepsMetadata, isFalse);
-      expect(attachment.bytes, withoutMetadata(bytes, mimeType));
-      expect(attachment.bytes, isNot(bytes));
+      if (mimeType.startsWith('image/')) {
+        expect(sent, withoutMetadata(bytes, mimeType));
+      }
+      expect(latin1.decode(sent), isNot(contains('Canon')));
+      expect(sent, isNot(bytes));
     }
   });
 
   testWidgets('a film that cannot be cleaned says so', (tester) async {
     final attachment = (await tester.runAsync(
-      () => attachmentOf('film.avi', Uint8List(100)),
+      () async => attachmentOf('film.avi', await LocalFile.of(Uint8List(100))),
     ))!;
     expect(attachment.keepsMetadata, isTrue);
     await tester.pumpWidget(
@@ -364,7 +390,7 @@ void main() {
         home: Scaffold(
           body: AttachmentBar(
             attachment: attachment,
-            sending: false,
+            transfer: null,
             onRemove: () {},
           ),
         ),
@@ -378,7 +404,8 @@ void main() {
 
   test('a sound in an MP4 stays a sound', () async {
     final bytes = File('test/fixtures/film.mp4').readAsBytesSync();
-    expect((await attachmentOf('voice.m4a', bytes)).mimeType, 'audio/mp4');
+    final sound = await attachmentOf('voice.m4a', await LocalFile.of(bytes));
+    expect(sound.mimeType, 'audio/mp4');
   });
 
   testWidgets('a sound and a film wait for the user to play them', (

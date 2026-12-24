@@ -5,7 +5,6 @@ import 'dart:math';
 
 import 'package:collection/collection.dart'
     show IterableExtension, IterableIntegerExtension, ListExtensions, groupBy;
-import 'package:crypto/crypto.dart';
 import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
@@ -24,10 +23,12 @@ import '../data_keys/data_signers.dart';
 import '../delays.dart';
 import '../deletions.dart';
 import '../server_list_editor.dart';
+import '../storage/local_file.dart';
 import 'chat_store.dart';
 import 'deliveries.dart';
 import 'file_cipher.dart';
 import 'file_servers.dart';
+import 'file_transfer.dart';
 import 'models.dart';
 import 'pending_file.dart';
 import 'relay_history.dart';
@@ -44,6 +45,9 @@ enum ChatFileProblem {
   /// Over [kMaxFileBytes].
   tooLarge,
 
+  /// Over what each server takes.
+  tooLargeForServers,
+
   /// No server took the file.
   notUploaded,
 
@@ -55,12 +59,20 @@ enum ChatFileProblem {
 
   /// What came is not the file the message names, or does not decrypt.
   damaged,
+
+  /// This device did not write it, for want of room most often.
+  notWritten,
+
+  /// The user stopped it on its way.
+  stopped,
 }
+
+typedef _OpeningFile = ({Future<LocalFile> file, FileTransfer transfer});
 
 class ChatFileException implements Exception {
   final ChatFileProblem problem;
 
-  /// What the servers answered, when they did.
+  /// What the servers answered, when they did, or the device.
   final String? details;
 
   const ChatFileException(this.problem, [this.details]);
@@ -329,10 +341,11 @@ class ChatService extends ChangeNotifier {
   StateEntry? _blockedEntry;
   Set<String> _blocked = const {};
 
-  /// The files opened in this session, decrypted, by message id. The oldest
-  /// leave first once they weigh more than [_maxFilesInMemory].
-  final _files = <String, Uint8List>{};
-  final _openingFiles = <String, Future<Uint8List>>{};
+  /// The files opened in this session, decrypted, by message id. Where they are
+  /// held in memory, the oldest leave first once they weigh more than
+  /// [_maxFilesInMemory].
+  final _files = <String, LocalFile>{};
+  final _openingFiles = <String, _OpeningFile>{};
   var _filesInMemory = 0;
   static const _maxFilesInMemory = 64 * 1024 * 1024;
 
@@ -817,8 +830,20 @@ class ChatService extends ChangeNotifier {
     unawaited(_register());
     _changed();
     unawaited(_openLeftovers());
+    unawaited(_sweepFiles());
     unawaited(_sendWaitingFiles());
     await _lookUp();
+  }
+
+  Future<void> _sweepFiles() async {
+    try {
+      await store.sweepFiles(
+        hasMessage: (id) => holds(id) || scheduled.has(id),
+        isPending: _pendingFiles.containsKey,
+      );
+    } on LocalFileException {
+      // the next launch tries again
+    }
   }
 
   /// Opens the store alone, for the time of a push: no relay is asked.
@@ -2071,7 +2096,7 @@ class ChatService extends ChangeNotifier {
       _messages.remove(id);
       _quoted.remove(id);
       _forgetCopies(id);
-      _filesInMemory -= _files.remove(id)?.length ?? 0;
+      _filesInMemory -= _files.remove(id)?.inMemory ?? 0;
       if (!edited) reactions.addAll(_forgetReactionsTo(id, header.sender));
     }
     byConversation.forEach((id, ids) => _conversations[id]?.removeAll(ids));
@@ -2587,40 +2612,46 @@ class ChatService extends ChangeNotifier {
   /// Throws a [ChatFileException] when it is too large or no server takes it.
   Future<List<Scheduler>> scheduleFile(
     Set<String> others,
-    Uint8List bytes, {
+    LocalFile file, {
     required String mimeType,
     required DateTime at,
     int? width,
     int? height,
     ChatMessage? replyTo,
+    FileTransfer? transfer,
   }) async {
     if (!canWrite) {
       throw StateError('No data key of the dm scope is reachable here');
     }
     final replyTag = _replyTag(others, replyTo);
-    final (file, encrypted) = await _encryptFile(
-      bytes,
+    final (described, encrypted) = await _encryptFile(
+      file,
       mimeType: mimeType,
       width: width,
       height: height,
     );
-    final relays = await _findRelaysOf(others.difference({me}));
+    final way = _follow(transfer ?? FileTransfer());
     final key = _newFileKey();
-    final (:results, :byFileKey) = await _upload(
-      file,
-      encrypted,
-      others: others,
-      fileKey: key,
-      later: true,
-    );
-    final urls = uploadedUrls(results, file.sha256!);
-    if (urls.isEmpty) {
-      throw ChatFileException(
-        ChatFileProblem.notUploaded,
-        uploadRefusals(results),
+    final Map<String, List<RelayUrl>> relays;
+    final ({List<BlobUploadResult> results, bool byFileKey}) answers;
+    try {
+      relays = await _findRelaysOf(others.difference({me}));
+      answers = await _upload(
+        described,
+        encrypted,
+        others: others,
+        fileKey: key,
+        transfer: way,
+        later: true,
       );
+    } finally {
+      _transfers.remove(way);
+      await encrypted.discard();
     }
-    final uploaded = file.at(urls);
+    final (:results, :byFileKey) = answers;
+    final urls = uploadedUrls(results, described.sha256!);
+    if (urls.isEmpty) throw _refusedBy(results);
+    final sent = described.at(urls);
     final fileKey = byFileKey ? key : null;
     final Nip01Event rumor;
     final List<Scheduler> missing;
@@ -2629,13 +2660,13 @@ class ChatService extends ChangeNotifier {
         others,
         relays,
         kind: kFileMessageKind,
-        content: uploaded.url,
-        tags: [?replyTag, ...uploaded.toTags()],
+        content: sent.url,
+        tags: [?replyTag, ...sent.toTags()],
         at: at,
         fileKey: fileKey,
       );
     } catch (_) {
-      unawaited(_deleteFile(uploaded, fileKey: fileKey));
+      unawaited(_deleteFile(sent, fileKey: fileKey));
       rethrow;
     }
     if (!scheduled.has(rumor.id)) {
@@ -2643,7 +2674,11 @@ class ChatService extends ChangeNotifier {
       return missing;
     }
     if (fileKey != null) await store.putFileKey(rumor.id, fileKey);
-    await _keepFile(rumor.id, bytes);
+    try {
+      await _keepFile(rumor.id, file);
+    } on LocalFileException {
+      // this device downloads it to open it
+    }
     return missing;
   }
 
@@ -2848,7 +2883,7 @@ class ChatService extends ChangeNotifier {
     }
     final left = ids.whereNot(holds).toList();
     for (final id in left) {
-      _filesInMemory -= _files.remove(id)?.length ?? 0;
+      _filesInMemory -= _files.remove(id)?.inMemory ?? 0;
       _fileKeys.remove(id);
     }
     await store.deleteMessages(gone);
@@ -2875,83 +2910,113 @@ class ChatService extends ChangeNotifier {
   /// [replyTo] as a text does.
   ///
   /// When no server answers, the file waits on this device and is sent once
-  /// one does, see [pendingFilesOf].
+  /// one does, see [pendingFilesOf]. A temporary [file] moves to where the
+  /// message keeps it, once sent.
   ///
-  /// Throws a [ChatFileException] when the file is too large or every server
-  /// refused it.
+  /// Throws a [ChatFileException] when the file is too large, every server
+  /// refused it, or [transfer] was stopped.
   Future<void> sendFile(
     Set<String> others,
-    Uint8List bytes, {
+    LocalFile file, {
     required String mimeType,
     int? width,
     int? height,
     ChatMessage? replyTo,
+    FileTransfer? transfer,
   }) async {
     if (!canWrite) {
       throw StateError('No data key of the dm scope is reachable here');
     }
     final replyTag = _replyTag(others, replyTo);
-    final (encryptedFile, encrypted) = await _encryptFile(
-      bytes,
+    final way = transfer ?? FileTransfer();
+    final (described, encrypted) = await _encryptFile(
+      file,
       mimeType: mimeType,
       width: width,
       height: height,
     );
-    final file = PendingFile(
+    if (way.isStopped) {
+      await encrypted.discard();
+      throw const ChatFileException(ChatFileProblem.stopped);
+    }
+    final pending = PendingFile(
       id: hexOf(_randomBytes(16)),
       others: others,
-      file: encryptedFile,
+      file: described,
       replyTag: replyTag,
       createdAt: _now(),
       fileKey: _newFileKey(),
     );
-    _pendingFiles[file.id] = file;
-    await store.putPendingFile(file, encrypted);
+    final LocalFile kept;
+    try {
+      kept = await store.putPendingFile(pending, encrypted);
+    } on LocalFileException catch (e) {
+      await encrypted.discard();
+      throw ChatFileException(ChatFileProblem.notWritten, e.details);
+    }
+    _pendingFiles[pending.id] = pending;
+    conversationWith(others);
+    // whoever opens the message meanwhile waits, rather than download it
+    final keeping = Completer<LocalFile>()..future.ignore();
     final Nip01Event? sent;
     try {
-      sent = await _sendPending(file, encrypted);
+      sent = await _sendPending(
+        pending,
+        kept,
+        transfer: way,
+        clear: keeping.future,
+      );
+      if (sent != null) keeping.complete(await _keepFile(sent.id, file));
+    } on LocalFileException catch (e) {
+      // sent all the same: this device downloads it to open it
+      keeping.completeError(
+        ChatFileException(ChatFileProblem.notWritten, e.details),
+      );
+      return;
     } catch (_) {
-      await cancelFile(file);
+      // the next launch sends it
+      if (_closing) return;
+      await cancelFile(pending);
       rethrow;
+    } finally {
+      _openingFiles.removeWhere((_, opening) => opening.transfer == way);
     }
-    if (sent != null) return _keepFile(sent.id, bytes);
-    if (_disposed) return;
-    _waitingFiles.add(file.id);
-    conversationWith(others);
+    if (sent != null) return;
+    if (_closing) return;
+    _waitingFiles.add(pending.id);
     _changed();
     _sendWaitingLater();
   }
 
-  /// What a message says of the file [bytes], but for where it is, and the
-  /// bytes to upload.
-  Future<(ChatFile, Uint8List)> _encryptFile(
-    Uint8List bytes, {
+  /// What a message says of [file], but for where it is, and what to upload.
+  Future<(ChatFile, LocalFile)> _encryptFile(
+    LocalFile file, {
     required String mimeType,
     int? width,
     int? height,
   }) async {
-    if (bytes.length > kMaxFileBytes) {
+    if (file.length > kMaxFileBytes) {
       throw const ChatFileException(ChatFileProblem.tooLarge);
     }
     final key = _randomBytes(32);
     final nonce = _randomBytes(12);
-    final encrypted = await aesGcm(
-      encrypt: true,
-      data: bytes,
-      key: key,
-      nonce: nonce,
-    );
-    final file = ChatFile(
+    final ({LocalFile file, String hash}) encrypted;
+    try {
+      encrypted = await encryptFile(file, key: key, nonce: nonce);
+    } on LocalFileException catch (e) {
+      throw ChatFileException(ChatFileProblem.notWritten, e.details);
+    }
+    final described = ChatFile(
       url: '',
       mimeType: mimeType,
       key: key,
       nonce: nonce,
-      sha256: sha256.convert(encrypted).toString(),
+      sha256: encrypted.hash,
       width: width,
       height: height,
-      size: encrypted.length,
+      size: encrypted.file.length,
     );
-    return (file, encrypted);
+    return (described, encrypted.file);
   }
 
   String _newFileKey() => signerFactory.generateKeyPair().privateKey;
@@ -2968,40 +3033,51 @@ class ChatService extends ChangeNotifier {
   /// to [defaultFileServers] when it does not take it. A file sent [later]
   /// goes by link alone, and not to [proposedFileServer]: they may forget it
   /// before it goes out.
+  ///
+  /// Throws a [ChatFileException] once [transfer] stopped.
   Future<({List<BlobUploadResult> results, bool byFileKey})> _upload(
     ChatFile file,
-    Uint8List encrypted, {
+    LocalFile encrypted, {
     required Set<String> others,
     required String fileKey,
+    required FileTransfer transfer,
     bool later = false,
   }) async {
     final hash = file.sha256!;
+    final tried = <String>[];
+    Future<List<BlobUploadResult>> uploadTo(
+      List<String> servers,
+      NostrSigner signer, {
+      List<String>? readers,
+    }) async {
+      tried.addAll(servers);
+      try {
+        return await _uploadTo(
+          servers,
+          encrypted,
+          hash: hash,
+          signer: signer,
+          readers: readers,
+          transfer: transfer,
+        );
+      } on ChatFileException {
+        // one of them may have it already
+        if (transfer.isStopped && !_closing && tried.isNotEmpty) {
+          final urls = [for (final server in tried) '$server/$hash'];
+          unawaited(_deleteFile(file.at(urls), fileKey: fileKey));
+        }
+        rethrow;
+      }
+    }
+
     final key = signerFactory.create(fileKey);
     final results = <BlobUploadResult>[];
     final recipients = others.difference({me});
     if (!later && recipients.length == 1) {
       final readers = [recipients.single, key.publicKey];
       for (final server in await _inboxServersOf(recipients.single)) {
-        final String authorization;
-        try {
-          authorization = await blossomAuthorization(
-            key,
-            verb: 'upload',
-            server: server,
-            hash: hash,
-            readers: readers,
-          );
-        } on Exception catch (e) {
-          throw ChatFileException(ChatFileProblem.notUploaded, '$e');
-        }
-        results.add(
-          await _fileRequests.upload(
-            server,
-            encrypted,
-            hash: hash,
-            authorization: authorization,
-          ),
-        );
+        // one at a time: a token names the servers it is for
+        results.addAll(await uploadTo([server], key, readers: readers));
       }
       if (results.any((result) => result.success)) {
         return (results: results, byFileKey: true);
@@ -3009,45 +3085,69 @@ class ChatService extends ChangeNotifier {
     }
     final listed = await blossomServersFor(blossomServers, me, fallback: []);
     if (listed.isNotEmpty) {
-      results.addAll(
-        await _uploadByLink(file, encrypted, listed, writableKeys.first),
-      );
+      results.addAll(await uploadTo(listed, writableKeys.first));
       return (results: results, byFileKey: false);
     }
     if (proposedFileServer case final server? when !later) {
-      results.addAll(await _uploadByLink(file, encrypted, [server], key));
+      results.addAll(await uploadTo([server], key));
       if (results.any((result) => result.success)) {
         return (results: results, byFileKey: true);
       }
     }
-    results.addAll(
-      await _uploadByLink(file, encrypted, defaultFileServers, key),
-    );
+    results.addAll(await uploadTo(defaultFileServers, key));
     return (results: results, byFileKey: true);
   }
 
-  /// What each of [servers] answers to [encrypted] when [signer] uploads it.
-  Future<List<BlobUploadResult>> _uploadByLink(
-    ChatFile file,
-    Uint8List encrypted,
+  /// What each of [servers] answers to [encrypted] when [signer] uploads it,
+  /// for [readers] alone when there are some (BUD inbox servers). One that says
+  /// it would refuse a file of this size is not sent it (BUD-06).
+  Future<List<BlobUploadResult>> _uploadTo(
     List<String> servers,
-    NostrSigner signer,
-  ) async {
+    LocalFile encrypted, {
+    required String hash,
+    required NostrSigner signer,
+    required FileTransfer transfer,
+    List<String>? readers,
+  }) async {
+    const stopped = ChatFileException(ChatFileProblem.stopped);
+    if (transfer.isStopped) throw stopped;
     if (servers.isEmpty) return const [];
+    final upload = blossom.uploadBlobFromStream(
+      openRead: encrypted.openRead,
+      contentLength: encrypted.length,
+      serverUrls: servers,
+      contentType: 'application/octet-stream',
+      auth: AuthPolicy.require(signer),
+      precomputedSha256: hash,
+      pinFor: readers,
+      abortTrigger: transfer.stopped,
+    );
+    final following = upload.progress.listen(
+      // the servers left then copy it from the first, which says nothing
+      (progress) => transfer.value = progress.phase == UploadPhase.uploading
+          ? progress.progressPhase
+          : null,
+    );
     try {
-      return await blossom
-          .uploadBlob(
-            data: encrypted,
-            serverUrls: servers,
-            contentType: 'application/octet-stream',
-            auth: AuthPolicy.require(signer),
-            precomputedSha256: file.sha256!,
-          )
-          .done;
+      final results = await upload.done;
+      if (transfer.isStopped) throw stopped;
+      return results;
     } on Exception catch (e) {
+      if (transfer.isStopped) throw stopped;
       throw ChatFileException(ChatFileProblem.notUploaded, '$e');
+    } finally {
+      await following.cancel();
+      transfer.value = null;
     }
   }
+
+  static ChatFileException _refusedBy(List<BlobUploadResult> results) =>
+      results.isNotEmpty && results.every((r) => r.statusCode == 413)
+      ? ChatFileException(
+          ChatFileProblem.tooLargeForServers,
+          {for (final r in results) Uri.parse(r.serverUrl).host}.join(', '),
+        )
+      : ChatFileException(ChatFileProblem.notUploaded, uploadRefusals(results));
 
   /// The inbox servers [pubkey] lists, as origins: the first few.
   Future<List<String>> _inboxServersOf(String pubkey) async =>
@@ -3061,19 +3161,18 @@ class ChatService extends ChangeNotifier {
   /// Uploads to more would be a way to have the sender's device fill servers.
   static const _maxInboxServers = 3;
 
-  /// The files of [conversation] that no server answered for yet, or that
-  /// were refused since.
+  /// The files of [conversation] that are on their way to the servers, that no
+  /// server answered for yet, or that were refused since.
   List<PendingFile> pendingFilesOf(Conversation conversation) => [
-    for (final id in _waitingFiles)
-      if (_pendingFiles[id] case final file?
-          when conversationIdOf({me, ...file.others}) == conversation.id)
-        file,
+    for (final file in _pendingFiles.values)
+      if (conversationIdOf({me, ...file.others}) == conversation.id) file,
   ];
 
-  /// Gives up on [file].
+  /// Gives up on [file], and stops it when it is on its way.
   Future<void> cancelFile(PendingFile file) async {
-    _pendingFiles.remove(file.id);
-    if (_waitingFiles.remove(file.id)) _changed();
+    _waitingFiles.remove(file.id);
+    if (_pendingFiles.remove(file.id) != null) _changed();
+    file.transfer?.stop();
     await store.deletePendingFile(file.id);
   }
 
@@ -3124,139 +3223,214 @@ class ChatService extends ChangeNotifier {
   }
 
   /// Uploads [encrypted] and sends the message that names it. Null when no
-  /// server answered, or when the user gave up on [pending] meanwhile. Throws
-  /// a [ChatFileException] when every server refused.
+  /// server answered. Throws a [ChatFileException] when every server refused, or
+  /// when the user gave up on [pending] meanwhile. [clear] is what the message
+  /// opens to, when this device has it.
   Future<Nip01Event?> _sendPending(
     PendingFile pending,
-    Uint8List encrypted,
-  ) async {
-    final (:results, :byFileKey) = await _upload(
-      pending.file,
-      encrypted,
-      others: pending.others,
-      fileKey: pending.fileKey,
-    );
-    if (_disposed || !_pendingFiles.containsKey(pending.id)) return null;
-    final urls = uploadedUrls(results, pending.file.sha256!);
-    if (urls.isEmpty) {
-      if (results.any(mayTakeLater)) return null;
-      throw ChatFileException(
-        ChatFileProblem.notUploaded,
-        uploadRefusals(results),
+    LocalFile encrypted, {
+    FileTransfer? transfer,
+    Future<LocalFile>? clear,
+  }) async {
+    final way = pending.transfer = _follow(transfer ?? FileTransfer());
+    _changed();
+    try {
+      final (:results, :byFileKey) = await _upload(
+        pending.file,
+        encrypted,
+        others: pending.others,
+        fileKey: pending.fileKey,
+        transfer: way,
       );
+      final urls = uploadedUrls(results, pending.file.sha256!);
+      final file = urls.isEmpty ? null : pending.file.at(urls);
+      final fileKey = byFileKey ? pending.fileKey : null;
+      if (file == null) {
+        if (results.any(mayTakeLater)) return null;
+        throw _refusedBy(results);
+      }
+      final sent = await _sendMessage(
+        pending.others,
+        kind: kFileMessageKind,
+        content: file.url,
+        tags: [?pending.replyTag, ...file.toTags()],
+        fileKey: fileKey,
+        opening: clear == null ? null : (file: clear, transfer: way),
+      );
+      _pendingFiles.remove(pending.id);
+      _waitingFiles.remove(pending.id);
+      await store.deletePendingFile(pending.id);
+      return sent;
+    } finally {
+      _transfers.remove(way);
+      pending.transfer = null;
+      _changed();
     }
-    final file = pending.file.at(urls);
-    final sent = await _sendMessage(
-      pending.others,
-      kind: kFileMessageKind,
-      content: file.url,
-      tags: [?pending.replyTag, ...file.toTags()],
-      fileKey: byFileKey ? pending.fileKey : null,
-    );
-    _pendingFiles.remove(pending.id);
-    _waitingFiles.remove(pending.id);
-    await store.deletePendingFile(pending.id);
-    return sent;
+  }
+
+  /// Those under way, which [close] stops.
+  final _transfers = <FileTransfer>{};
+
+  FileTransfer _follow(FileTransfer transfer) {
+    _transfers.add(transfer);
+    if (_closing) transfer.stop();
+    return transfer;
   }
 
   /// The file of [message] when this session already opened it.
-  Uint8List? openedFile(ChatMessage message) => _files[message.id];
+  LocalFile? openedFile(ChatMessage message) => _files[message.id];
+
+  /// How far the file of [message] is, null when it is not being opened.
+  FileTransfer? openingOf(ChatMessage message) =>
+      _openingFiles[message.id]?.transfer;
 
   /// The file of [message], from this device when it was opened or sent
   /// here, or else downloaded and decrypted, then kept. Throws a
-  /// [ChatFileException] when no server has it or it is not what the message
-  /// names.
-  Future<Uint8List> openFile(ChatMessage message) {
+  /// [ChatFileException] when no server has it, it is not what the message
+  /// names, or the transfer of [openingOf] was stopped.
+  Future<LocalFile> openFile(ChatMessage message) {
     final opened = _files[message.id];
     if (opened != null) return Future.value(opened);
+    if (_openingFiles[message.id] case final opening?) return opening.file;
+    final transfer = _follow(FileTransfer());
     // a block: whenComplete would wait for the future that remove returns
-    return _openingFiles[message.id] ??= _openFile(message).whenComplete(() {
+    final file = _openFile(message, transfer).whenComplete(() {
+      _transfers.remove(transfer);
       _openingFiles.remove(message.id);
     });
+    _openingFiles[message.id] = (file: file, transfer: transfer);
+    return file;
   }
 
-  Future<Uint8List> _openFile(ChatMessage message) async {
+  Future<LocalFile> _openFile(
+    ChatMessage message,
+    FileTransfer transfer,
+  ) async {
     final file = message.file;
     if (file == null) throw const ChatFileException(ChatFileProblem.damaged);
-    final kept = await store.file(message.id);
-    if (kept != null) {
-      _keepInMemory(message.id, kept);
-      return kept;
-    }
-    final Uint8List encrypted;
     try {
-      encrypted = await _download(message.id, file, message.sender);
+      if (await store.file(message.id) case final kept?) {
+        _remember(message.id, kept);
+        return kept;
+      }
+      final clear = await _download(message.id, file, message.sender, transfer);
+      return holds(message.id) ? await _keepFile(message.id, clear) : clear;
+    } on LocalFileException catch (e) {
+      throw ChatFileException(ChatFileProblem.notWritten, e.details);
     } on ChatFileException catch (e) {
       final isOld = message.createdAt < _now() - _filesKeptFor.inSeconds;
       if (e.problem != ChatFileProblem.notFound || !isOld) rethrow;
       throw const ChatFileException(ChatFileProblem.gone);
     }
-    final Uint8List bytes;
-    try {
-      bytes = await aesGcm(
-        encrypt: false,
-        data: encrypted,
-        key: file.key,
-        nonce: file.nonce,
-      );
-    } catch (_) {
-      throw const ChatFileException(ChatFileProblem.damaged);
-    }
-    if (holds(message.id)) await _keepFile(message.id, bytes);
-    return bytes;
   }
 
   /// By the file server of iolite-server, and other inbox servers.
   static const _filesKeptFor = Duration(days: 28);
 
-  /// The file of the message [id], from its addresses then from the servers
-  /// of its [sender] (BUD-03). An address that does not serve it to anyone
-  /// may serve it to one of its readers, see [_downloadAsReader].
-  Future<Uint8List> _download(String id, ChatFile file, String sender) async {
+  /// The file of the message [id], decrypted, from its addresses then from the
+  /// servers of its [sender] (BUD-03). An address that does not serve it to
+  /// anyone may serve it to one of its readers, see [_downloadAsReader].
+  Future<LocalFile> _download(
+    String id,
+    ChatFile file,
+    String sender,
+    FileTransfer transfer,
+  ) async {
     var problem = ChatFileProblem.notFound;
     final hash = file.sha256;
-    bool isFile(Uint8List data, String url) =>
-        hash == null ||
-        // dostr already checked a Blossom url against the hash it names
-        Blossom.sha256Regex.firstMatch(url)?.group(1) == hash ||
-        '${sha256.convert(data)}' == hash;
-    for (final url in [file.url, ...file.fallbacks]) {
-      Uint8List? data;
+
+    Future<LocalFile?> openFrom(Future<LocalFile?> download) async {
+      LocalFile? encrypted;
       try {
-        data = (await Files(blossom).download(url: url)).data;
+        encrypted = await download;
+      } on LocalFileException {
+        rethrow;
       } on Exception {
-        try {
-          data = await _downloadAsReader(id, url, hash);
-        } on Exception {
-          // the next address may have it
-        }
+        // the next address may have it
       }
-      if (data == null) continue;
-      if (isFile(data, url)) return data;
-      problem = ChatFileProblem.damaged;
+      try {
+        if (transfer.isStopped) {
+          throw const ChatFileException(ChatFileProblem.stopped);
+        }
+        if (encrypted == null) return null;
+        transfer.value = null;
+        return await decryptFile(
+          encrypted,
+          key: file.key,
+          nonce: file.nonce,
+          hash: hash,
+        );
+      } on DamagedFileException {
+        problem = ChatFileProblem.damaged;
+        return null;
+      } finally {
+        await encrypted?.discard();
+      }
+    }
+
+    for (final url in [file.url, ...file.fallbacks]) {
+      final opened =
+          await openFrom(_downloadByLink(url, transfer)) ??
+          await openFrom(_downloadAsReader(id, url, hash, transfer));
+      if (opened != null) return opened;
     }
     // BUD-03: a blob that left its url may be on the servers of its sender
     if (hash != null) {
-      try {
-        final blob = await blossom.getBlob(
-          sha256: hash,
-          pubkeyToFetchUserServerList: sender,
-        );
-        return blob.data;
-      } on Exception {
-        // not there either
+      for (final server in await blossomServersFor(
+        blossomServers,
+        sender,
+        fallback: const [],
+      )) {
+        final opened = await openFrom(_downloadBlob(server, hash, transfer));
+        if (opened != null) return opened;
       }
     }
     throw ChatFileException(problem);
   }
 
+  /// The file at [url], as anyone downloads it.
+  Future<LocalFile?> _downloadByLink(String url, FileTransfer transfer) async {
+    if (Blossom.sha256MatchIn(url) case final named?) {
+      try {
+        return await _downloadBlob(
+          url.substring(0, named.start),
+          named[1]!.toLowerCase(),
+          transfer,
+        );
+      } on LocalFileException {
+        rethrow;
+      } on Exception {
+        // the hash of the url may name something else
+        if (transfer.isStopped) rethrow;
+      }
+    }
+    return _fileRequests.download(url, transfer: transfer);
+  }
+
+  Future<LocalFile> _downloadBlob(
+    String server,
+    String hash,
+    FileTransfer transfer,
+  ) async {
+    final blob = await blossom.getBlobStream(
+      sha256: hash,
+      serverUrls: [server],
+      abortTrigger: transfer.stopped,
+    );
+    return LocalFile.write(
+      blob.data,
+      onWritten: (length) => transfer.moved(length, blob.contentLength),
+    );
+  }
+
   /// The file at [url] when it was uploaded for its readers alone: the key
   /// made for it reads what the user sent, and the identity what was sent to
   /// its inbox servers. Null when neither is one of them.
-  Future<Uint8List?> _downloadAsReader(
+  Future<LocalFile?> _downloadAsReader(
     String id,
     String url,
     String? hash,
+    FileTransfer transfer,
   ) async {
     final origin = Uri.parse(url).origin;
     final String authorization;
@@ -3275,7 +3449,8 @@ class ChatService extends ChangeNotifier {
     return _fileRequests.download(
       url,
       authorization: authorization,
-      maxBytes: kMaxFileBytes + 16,
+      maxBytes: kMaxReceivedBytes,
+      transfer: transfer,
     );
   }
 
@@ -3312,21 +3487,28 @@ class ChatService extends ChangeNotifier {
     return header;
   }
 
-  void _keepInMemory(String id, Uint8List bytes) {
-    _filesInMemory += bytes.length - (_files.remove(id)?.length ?? 0);
-    _files[id] = bytes;
+  void _remember(String id, LocalFile file) {
+    _filesInMemory += file.inMemory - (_files.remove(id)?.inMemory ?? 0);
+    _files[id] = file;
     while (_filesInMemory > _maxFilesInMemory && _files.length > 1) {
-      _filesInMemory -= _files.remove(_files.keys.first)!.length;
+      _filesInMemory -= _files.remove(_files.keys.first)!.inMemory;
     }
   }
 
   /// Keeps the file of the message [id] on this device, until the message
-  /// leaves it.
-  Future<void> _keepFile(String id, Uint8List bytes) async {
-    _keepInMemory(id, bytes);
-    await _writing(store.putFile(id, bytes));
+  /// leaves it, and gives it where it is kept.
+  Future<LocalFile> _keepFile(String id, LocalFile file) async {
+    final writing = store.putFile(id, file);
+    // [close] waits for it, whatever comes of it
+    unawaited(_writing(writing.then((_) {}, onError: (_) {})));
+    final kept = await writing;
     // it may have left meanwhile
-    if (!holds(id) && !scheduled.has(id)) await store.deleteFiles([id]);
+    if (holds(id) || scheduled.has(id)) {
+      _remember(id, kept);
+    } else {
+      await store.deleteFiles([id]);
+    }
+    return kept;
   }
 
   /// Has the servers drop the files of those of [messages] the user sent.
@@ -3376,7 +3558,8 @@ class ChatService extends ChangeNotifier {
   /// Sends a message of the identity to [others] and keeps it. Unless it
   /// [stays], it expires with the timer of the conversation.
   ///
-  /// The copies keep [fileKey], which uploaded the file it names.
+  /// The copies keep [fileKey], which uploaded the file it names, and which
+  /// [opening] gives.
   Future<Nip01Event> _sendMessage(
     Set<String> others, {
     required int kind,
@@ -3384,6 +3567,7 @@ class ChatService extends ChangeNotifier {
     List<List<String>> tags = const [],
     bool stays = false,
     String? fileKey,
+    _OpeningFile? opening,
   }) async {
     final conversationId = conversationIdOf({me, ...others});
     final conversation = _conversations[conversationId];
@@ -3412,6 +3596,7 @@ class ChatService extends ChangeNotifier {
       rethrow;
     }
     if (fileKey != null) await store.putFileKey(rumor.id, fileKey);
+    if (opening != null) _openingFiles[rumor.id] = opening;
     await _keepMessage(rumor, expiresAt: expiresAt, copies: copies);
     return rumor;
   }
@@ -3871,6 +4056,9 @@ class ChatService extends ChangeNotifier {
   Future<void> close() async {
     _closing = true;
     if (!_closeAsked.isCompleted) _closeAsked.complete();
+    for (final transfer in _transfers.toList()) {
+      transfer.stop();
+    }
     await _opening.catchError((_) {});
     await _announcing;
     _stateTimer?.cancel();

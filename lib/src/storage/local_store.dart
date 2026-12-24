@@ -1,6 +1,8 @@
+import 'local_file.dart';
+
 /// Where iolite keeps its data on a device: text records under text keys, in
 /// a few named tables. Everything is read by key or whole, so nothing here
-/// needs a query.
+/// needs a query. The files are apart, since they weigh too much for a record.
 abstract interface class LocalStore {
   Future<String?> read(String table, String key);
 
@@ -14,6 +16,19 @@ abstract interface class LocalStore {
   Future<void> delete(String table, Iterable<String> keys);
 
   Future<void> deleteByPrefix(String table, String keyPrefix);
+
+  /// The file [key] of [table], null when there is none.
+  Future<LocalFile?> file(String table, String key);
+
+  /// Keeps [file] as the one [key] of [table], and gives it where it is kept. A
+  /// temporary one moves there, any other is copied.
+  Future<LocalFile> putFile(String table, String key, LocalFile file);
+
+  Future<void> deleteFiles(String table, Iterable<String> keys);
+
+  /// Deletes the files of [table] whose key [isKept] refuses, and what a write
+  /// that was cut short left.
+  Future<void> sweepFiles(String table, bool Function(String key) isKept);
 
   Future<void> close();
 }

@@ -1,12 +1,15 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
-/// [bytes] without what a camera or an editor wrote next to the pixels, the
-/// place a photo was taken first of all. The pixels are not encoded again, and
-/// a photo its camera turned still shows upright.
+import 'storage/local_file.dart';
+
+/// The image [bytes] without what a camera or an editor wrote next to the
+/// pixels, the place it was taken first of all. The pixels are not encoded
+/// again, and a photo its camera turned still shows upright.
 ///
 /// The same bytes for a format that carries nothing of the sort, and null for
-/// an image or a video this cannot clean.
+/// an image this cannot clean. A film goes through [cleanFilm].
 Uint8List? withoutMetadata(Uint8List bytes, String mimeType) {
   try {
     return switch (mimeType) {
@@ -18,11 +21,6 @@ Uint8List? withoutMetadata(Uint8List bytes, String mimeType) {
       'image/heic-sequence' ||
       'image/heif-sequence' ||
       'image/avif' => _cleanHeif(bytes),
-      'video/mp4' ||
-      'video/quicktime' ||
-      'video/x-m4v' ||
-      'video/3gpp' ||
-      'video/3gpp2' => _cleanMovie(bytes),
       'image/gif' ||
       'image/bmp' ||
       'image/svg+xml' ||
@@ -198,50 +196,86 @@ Uint8List _uint32(int value, Endian endian) =>
 /// where it ends.
 typedef _Box = ({String type, int start, int body, int end});
 
-List<_Box> _boxesIn(Uint8List bytes, int start, int end) {
-  final data = ByteData.sublistView(bytes);
+List<_Box> _boxesIn(Uint8List bytes, int start, int end) => _boxes(
+  (at) => Uint8List.sublistView(bytes, at, min(at + 16, bytes.length)),
+  start,
+  end,
+);
+
+List<_Box> _boxesOf(FileBytes film, int start, int end) =>
+    _boxes((at) => film.read(at, 16), start, end);
+
+/// [headAt] gives the 16 bytes from a place on, or fewer at the end.
+List<_Box> _boxes(Uint8List Function(int at) headAt, int start, int end) {
   final boxes = <_Box>[];
   var at = start;
   while (at + 8 <= end) {
-    var size = data.getUint32(at);
+    final head = headAt(at);
+    final data = ByteData.sublistView(head);
+    var size = data.getUint32(0);
     var body = at + 8;
     if (size == 1) {
+      if (head.length < 16) throw const FormatException();
       // dart2js has no 64-bit integers
-      size = data.getUint32(at + 8) * 0x100000000 + data.getUint32(at + 12);
+      size = data.getUint32(8) * 0x100000000 + data.getUint32(12);
       body += 8;
     } else if (size == 0) {
       size = end - at;
     }
     if (size < body - at || at + size > end) throw const FormatException();
-    final type = latin1.decode(Uint8List.sublistView(bytes, at + 4, at + 8));
+    final type = latin1.decode(Uint8List.sublistView(head, 4, 8));
     boxes.add((type: type, start: at, body: body, end: at + size));
     at += size;
   }
   return boxes;
 }
 
-/// Empties the boxes of a film that say where and with what it was shot. They
-/// stay as free space of the same size, since the film names its frames by
-/// their place in the file.
-Uint8List _cleanMovie(Uint8List bytes) {
-  final out = Uint8List.fromList(bytes);
-  void clean(int start, int end) {
-    for (final box in _boxesIn(out, start, end)) {
+const _filmTypes = {
+  'video/mp4',
+  'video/quicktime',
+  'video/x-m4v',
+  'video/3gpp',
+  'video/3gpp2',
+};
+
+/// Empties, in [film] itself, the boxes that say where and with what it was
+/// shot. They stay as free space of the same size, since a film names its frames
+/// by their place in the file. False, and [film] as it was, when this cannot
+/// clean it.
+Future<bool> cleanFilm(LocalFile film, String mimeType) async =>
+    _filmTypes.contains(mimeType) && await film.edit(_cleanMovie);
+
+bool _cleanMovie(FileBytes film) {
+  final emptied = <_Box>[];
+  void look(List<_Box> boxes) {
+    for (final box in boxes) {
       switch (box.type) {
         case 'moov' || 'trak' || 'moof' || 'traf':
-          clean(box.body, box.end);
+          look(_boxesOf(film, box.body, box.end));
         case 'udta' || 'meta' || 'uuid':
-          out
-            ..setRange(box.start + 4, box.start + 8, ascii.encode('free'))
-            ..fillRange(box.body, box.end, 0);
+          emptied.add(box);
       }
     }
   }
 
-  final boxes = _boxesIn(out, 0, out.length);
-  if (!boxes.any((box) => box.type == 'moov')) throw const FormatException();
-  clean(0, out.length);
-  return out;
+  try {
+    final boxes = _boxesOf(film, 0, film.length);
+    if (!boxes.any((box) => box.type == 'moov')) return false;
+    look(boxes);
+  } on FormatException {
+    return false;
+  }
+  final zeros = Uint8List(64 * 1024);
+  for (final box in emptied) {
+    film.write(box.start + 4, ascii.encode('free'));
+    for (var at = box.body; at < box.end; at += zeros.length) {
+      film.write(
+        at,
+        Uint8List.sublistView(zeros, 0, min(zeros.length, box.end - at)),
+      );
+    }
+  }
+  return true;
 }
 
 /// Empties the Exif and XMP items of a HEIF image where they are. Its

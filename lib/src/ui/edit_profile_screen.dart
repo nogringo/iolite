@@ -14,8 +14,12 @@ import 'l10n.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
-Future<Uint8List?> _pickImage() async =>
-    (await pickAttachment(fromGallery: true))?.bytes;
+Future<Uint8List?> _pickImage() async {
+  final file = (await pickAttachment(fromGallery: true))?.file;
+  final bytes = await file?.read();
+  await file?.discard();
+  return bytes;
+}
 
 void openProfile(BuildContext context, ProfileEditor editor) =>
     Navigator.of(context).push(

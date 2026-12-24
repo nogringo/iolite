@@ -1,6 +1,7 @@
+import 'file_transfer.dart';
 import 'models.dart';
 
-/// A file the user sent that no server has yet, encrypted already.
+/// A file the user sends that no server has yet, encrypted already.
 class PendingFile {
   final String id;
   final Set<String> others;
@@ -19,6 +20,9 @@ class PendingFile {
   /// signer answered. Null while it waits for a server to answer.
   Object? refusal;
 
+  /// Not null while it is on its way to the servers.
+  FileTransfer? transfer;
+
   PendingFile({
     required this.id,
     required this.others,
@@ -26,6 +30,7 @@ class PendingFile {
     required this.createdAt,
     required this.fileKey,
     this.replyTag,
+    this.transfer,
   });
 
   Map<String, Object?> toMap() => {

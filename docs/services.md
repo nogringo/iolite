@@ -249,7 +249,7 @@ By link, whoever has the address already has the message, and the file is useles
 | Rule | Value |
 |---|---|
 | Type | `application/octet-stream` alone, which is what iolite already sends |
-| Size | 25 MB, the limit of iolite, plus the 16 bytes of the encryption tag |
+| Size | 100 MB, the limit of iolite, plus the 16 bytes of the encryption tag |
 | Content | refused when it starts as a known format, or when its first 512 bytes are all text: an encrypted file looks like noise |
 | Authorization | a kind 24242 (BUD-11), from any key, with the hash of the file in an `x` tag and 50 recipients at most |
 | Quota per address, or IPv6 /64 network | 1 GB a day, then `429`, which iolite takes as "later" |

@@ -417,6 +417,12 @@
       "megabytes": {"type": "int"}
     }
   },
+  "fileTooLargeForServers": "No file server takes a file this large: {servers}",
+  "@fileTooLargeForServers": {
+    "placeholders": {
+      "servers": {"type": "String", "example": "files.example.com, media.example.com"}
+    }
+  },
   "fileNotUploaded": "No file server took the file: {details}",
   "@fileNotUploaded": {
     "placeholders": {
@@ -428,6 +434,18 @@
   "fileDamaged": "This file is damaged and cannot be opened.",
   "fileNotRead": "This file could not be read.",
   "fileNotSaved": "This file could not be saved.",
+  "fileNotWritten": "This device could not write the file: {details}",
+  "@fileNotWritten": {
+    "description": "Most often because it has no room left, which the details say in the language of the system",
+    "placeholders": {
+      "details": {"type": "String"}
+    }
+  },
+  "fileStopped": "This file was stopped on its way.",
+  "stopFile": "Stop",
+  "@stopFile": {
+    "description": "Button that stops a file being sent or downloaded"
+  },
   "kilobytes": "{count} kB",
   "@kilobytes": {
     "placeholders": {

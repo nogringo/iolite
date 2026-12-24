@@ -5,6 +5,8 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:video_player/video_player.dart';
 import 'package:web/web.dart' as web;
 
+import '../storage/local_file.dart';
+
 bool get playsVideo => true;
 
 /// An opened file where the players of the browser read it. [dispose] frees
@@ -15,7 +17,8 @@ class PlayableMedia {
 
   PlayableMedia._(this._url, this._mimeType);
 
-  static Future<PlayableMedia> of(Uint8List bytes, String mimeType) async {
+  static Future<PlayableMedia> of(LocalFile opened, String mimeType) async {
+    final bytes = await opened.read();
     final blob = web.Blob(
       [bytes.toJS].toJS,
       web.BlobPropertyBag(type: mimeType),

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import '../storage/local_file.dart';
 import 'l10n.dart';
 import 'media_types.dart';
 import 'playable_media.dart';
@@ -15,7 +15,7 @@ class AudioPlayerBar extends StatefulWidget {
   final String mimeType;
 
   /// Null when the sound could not be opened, which the caller explains.
-  final Future<Uint8List?> Function() load;
+  final Future<LocalFile?> Function() load;
   final Color foreground;
 
   /// What stands in the place of the position before it plays.
@@ -99,9 +99,9 @@ class _AudioPlayerBarState extends State<AudioPlayerBar>
 
   Future<void> _open() async {
     setState(() => _opening = true);
-    final bytes = await widget.load();
-    if (bytes == null || !mounted || !identical(_playing, this)) return;
-    final media = _media = await PlayableMedia.of(bytes, widget.mimeType);
+    final file = await widget.load();
+    if (file == null || !mounted || !identical(_playing, this)) return;
+    final media = _media = await PlayableMedia.of(file, widget.mimeType);
     final player = _player = AudioPlayer();
     // left the screen meanwhile
     if (!mounted) return _release();
@@ -235,13 +235,13 @@ class PlaybackPosition extends StatelessWidget {
 /// A film on the whole screen. It starts by itself, since the user asked for
 /// it.
 class VideoViewer extends StatefulWidget {
-  final Uint8List bytes;
+  final LocalFile file;
   final String mimeType;
   final VoidCallback onSave;
 
   const VideoViewer({
     super.key,
-    required this.bytes,
+    required this.file,
     required this.mimeType,
     required this.onSave,
   });
@@ -278,7 +278,7 @@ class _VideoViewerState extends State<VideoViewer> {
   Future<void> _open() async {
     try {
       final media = _media = await PlayableMedia.of(
-        widget.bytes,
+        widget.file,
         widget.mimeType,
       );
       if (!mounted) {
