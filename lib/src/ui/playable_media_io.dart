@@ -7,9 +7,10 @@ import 'package:video_player/video_player.dart';
 
 import '../storage/local_file.dart';
 import 'media_types.dart';
+import 'mpv_video_player.dart';
 
-/// video_player has nothing for the other platforms.
-bool get playsVideo => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+final bool playsVideo =
+    !(Platform.isLinux || Platform.isWindows) || MpvVideoPlayer.register();
 
 /// An opened file where the players of the platform read it: some of them go by
 /// its extension, and it is kept without one. [dispose] leaves only that one.

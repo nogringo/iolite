@@ -52,7 +52,7 @@ flutter run \
 
 `SCHEDULER` is the `nprofile` the server logs at its start, since its key is made there.
 
-Building for Linux needs GStreamer, which plays the sounds and films the QR codes (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian), and the X11 and Xi files of the tray (`libx11-dev` and `libxi-dev`). Recording a voice message there needs `parecord`, `pactl` and `ffmpeg` on the machine that runs iolite.
+Building for Linux needs GStreamer, which plays the sounds and films the QR codes (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian), libmpv, which plays the films (`libmpv-dev`), and the X11 and Xi files of the tray (`libx11-dev` and `libxi-dev`). iolite does not start on a machine without libmpv (`libmpv2`). Recording a voice message there needs `parecord`, `pactl` and `ffmpeg` on the machine that runs iolite.
 
 iOS and macOS take the Swift package of [apple/](apple/), which the app and its notification service extension share. Its tests run with `swift test --build-system native` in that folder: the default build system of Xcode 27 does not link them. A build for a device, and any build for macOS, needs a provisioning profile with Push Notifications and App Groups, which Xcode makes once signed in to the team.
 
@@ -105,6 +105,6 @@ Voice and video calls between two people follow [NIP-AC](https://github.com/nost
 - [apple/](apple/): what iOS and macOS add. The notification service extension opens what a push brings and words it as [message_notifications.dart](lib/src/push/message_notifications.dart) would, from what iolite writes for it, and has a call ring on an iPhone ([IncomingCall.swift](apple/Sources/IoliteNotifications/IncomingCall.swift)). [apple/Runner/ApplePush.swift](apple/Runner/ApplePush.swift) is the side of the app.
 - [lib/src/desktop_tray.dart](lib/src/desktop_tray.dart): the tray of Linux and Windows, where iolite stays once its window is closed. A second launch shows the window of the first.
 - [lib/src/links.dart](lib/src/links.dart): the `nostr:` links the system gives iolite on Android, iOS and macOS. Those of a person open the conversation with them.
-- [lib/src/ui/](lib/src/ui/): the screens.
+- [lib/src/ui/](lib/src/ui/): the screens. [mpv_video_player.dart](lib/src/ui/mpv_video_player.dart) plays the films on Linux and Windows, where `video_player` has nothing.
 - [lib/l10n/](lib/l10n/): the texts of the screens, in English ([app_en.arb](lib/l10n/app_en.arb), the template) and French. `flutter pub get` generates the Dart classes from them.
 - [lib/src/language.dart](lib/src/language.dart): the language picked on this device, from the settings, the login screen, or the account menu while the account is being set up. Without one, iolite follows the system. A new `.arb` file is enough to add a language to the choice.

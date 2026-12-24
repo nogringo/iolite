@@ -70,6 +70,10 @@ set_target_properties(${BINARY_NAME}
 )
 
 
+# media_kit_video plays nothing without it. media_kit_libs_linux sets it too, but
+# downloads and builds an allocator besides.
+set(MEDIA_KIT_LIBS_AVAILABLE ON)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)

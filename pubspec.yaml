@@ -45,6 +45,18 @@ dependencies:
   pasteboard: ^0.6.2
   url_launcher: ^6.3.3
   video_player: ^2.14.1
+  video_player_platform_interface: ^6.9.0
+  media_kit: ^1.2.6
+  media_kit_video:
+    git:
+      url: https://github.com/media-kit/media-kit.git
+      ref: 16ea5564266ae7e6a53df62c6cff4ba69e9288d9
+      path: media_kit_video
+  media_kit_libs_windows_video:
+    git:
+      url: https://github.com/media-kit/media-kit.git
+      ref: 16ea5564266ae7e6a53df62c6cff4ba69e9288d9
+      path: libs/windows/media_kit_libs_windows_video
   audioplayers: ^6.8.1
   record: ^7.2.0
   collection: ^1.19.1
@@ -67,6 +79,15 @@ dev_dependencies:
   dostr_mock_relay: ^0.1.0
   camera_platform_interface: ^2.15.1
   pointycastle: ^4.0.0
+
+# The releases of media_kit bring CocoaPods back to iOS and macOS:
+# https://github.com/media-kit/media-kit/issues/1473
+dependency_overrides:
+  media_kit:
+    git:
+      url: https://github.com/media-kit/media-kit.git
+      ref: 16ea5564266ae7e6a53df62c6cff4ba69e9288d9
+      path: media_kit
 
 hooks:
   user_defines:
