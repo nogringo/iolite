@@ -20,6 +20,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../l10n/app_localizations.dart';
+import 'allowlist.dart';
 import 'calls/call_alerts.dart';
 import 'calls/call_relays.dart';
 import 'calls/call_sounds.dart';
@@ -94,6 +95,9 @@ class Services {
   final GiftWrap giftWrap;
   final Language language;
   final HiddenAddress hiddenAddress;
+
+  /// Null when this build reads none.
+  final Allowlist? allowlist;
 
   /// The relay lists found since the app started.
   final MemoryEventCache lists;
@@ -187,6 +191,7 @@ class Services {
     required this.giftWrap,
     required this.language,
     required this.hiddenAddress,
+    required this.allowlist,
     required this.lists,
     required this._verifier,
   });
@@ -311,6 +316,13 @@ class Services {
       ),
       language: language,
       hiddenAddress: hiddenAddress,
+      allowlist: allowlistSource == ''
+          ? null
+          : Allowlist(
+              store: settings,
+              client: http.Client(),
+              source: Uri.parse(allowlistSource),
+            ),
       lists: cache,
       verifier: verifier,
     );
@@ -460,6 +472,7 @@ class Services {
     unawaited(_notifications?.openLaunching());
     if (_callAlerts.answered case final call?) unawaited(switchTo(call.me));
     unawaited(_keepPushUp());
+    unawaited(allowlist?.keepUp());
   }
 
   /// Runs [action] with the chat of [pubkey]: the one of the session, or one
@@ -585,6 +598,7 @@ class Services {
     unawaited(_notifications?.openLaunching());
     unawaited(_keepPushUp());
     unawaited(_clearSeen());
+    unawaited(allowlist?.keepUp());
   }
 
   /// Takes away what the system showed for the session while iolite was away,

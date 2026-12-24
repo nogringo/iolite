@@ -167,6 +167,13 @@ Scheduler? schedulerIn(String nprofile) =>
       _ => null,
     };
 
+/// The pubkeys whose message requests come before the others, in hex, one per
+/// line (https://github.com/nogringo/nostr-allowlist). None do when it is empty.
+const allowlistSource = String.fromEnvironment(
+  'ALLOWLIST',
+  defaultValue: 'https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt',
+);
+
 /// How someone runs a scheduler of their own.
 const schedulerGuide =
     'https://github.com/nogringo/scheduler-dvm#a-dvm-for-yourself';

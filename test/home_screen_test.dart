@@ -9,10 +9,14 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:iolite/src/allowlist.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
@@ -287,6 +291,101 @@ void main() {
       unawaited(close().whenComplete(() => closed = true));
       await until(() => closed);
     }
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('the requests of people on the allowlist come first', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final (bob, closeBob) = (await tester.runAsync(() => openChat(relay)))!;
+    final (carol, closeCarol) = (await tester.runAsync(() => openChat(relay)))!;
+    await tester.runAsync(() async {
+      for (final someone in [chat, bob, carol]) {
+        await someone.start();
+        await someone.publishDmRelays([relay.url]);
+      }
+      await bob.send({chat.me}, 'from bob');
+    });
+    await until(() => chat.conversations.length == 1);
+    // the time of a message has no more than the second
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await carol.send({chat.me}, 'from carol');
+      await carol.send({chat.me, bob.me}, 'from carol, who names bob');
+    });
+    await until(() => chat.conversations.length == 3);
+
+    final store = SqliteLocalStore.inMemory();
+    final allowlist = Allowlist(
+      store: store,
+      client: MockClient((_) async => http.Response('${bob.me}\n', 200)),
+      source: Uri.parse('https://list.test/pubkeys.txt'),
+    );
+    final session = Session(_Services(Profiles(NoProfile())), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(
+          session: session,
+          links: NostrLinks(),
+          allowlist: allowlist,
+        ),
+      ),
+    );
+    await tester.pump();
+    double topOf(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(topOf('from bob'), greaterThan(topOf('from carol')));
+    expect(find.text('On nostr-allowlist'), findsNothing);
+
+    await tester.runAsync(allowlist.keepUp);
+    await tester.pump();
+    expect(topOf('from bob'), lessThan(topOf('from carol')));
+    expect(topOf('from bob'), lessThan(topOf('from carol, who names bob')));
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'from bob'),
+        matching: find.text('On nostr-allowlist'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('On nostr-allowlist'), findsOneWidget);
+
+    // still a stranger until the user accepts them
+    expect(chat.isStranger(bob.me), isTrue);
+    expect(chat.known, isNot(contains(bob.me)));
+    chat.accept(chat.conversationWith({bob.me}));
+    await until(() => find.text('2 requests').evaluate().isNotEmpty);
+    expect(find.text('from bob'), findsOneWidget);
+    expect(find.text('On nostr-allowlist'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    for (final close in [close, closeBob, closeCarol]) {
+      var closed = false;
+      unawaited(close().whenComplete(() => closed = true));
+      await until(() => closed);
+    }
+    await tester.runAsync(store.close);
     await tester.runAsync(relay.stop);
   });
 

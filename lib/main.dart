@@ -150,6 +150,7 @@ class _Root extends StatelessWidget {
             push: services.push,
             toOpen: services.toOpen,
             calls: services.calls,
+            allowlist: services.allowlist,
           ),
         },
       );

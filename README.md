@@ -58,6 +58,16 @@ iOS and macOS take the Swift package of [apple/](apple/), which the app and its 
 
 The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_devices.dart) run two accounts against a local relay and check where each wrap lands: [chat_service_test.dart](test/chat_service_test.dart) for the messages, [chat_relays_test.dart](test/chat_relays_test.dart), [chat_changes_test.dart](test/chat_changes_test.dart) for what is edited or leaves, and [chat_files_test.dart](test/chat_files_test.dart). [calls_test.dart](test/calls_test.dart) does the same for the calls, with a stand-in for WebRTC. They wait less than the app does, see [test/quick_delays.dart](test/quick_delays.dart).
 
+## Message requests
+
+What comes from someone the user neither follows, wrote to nor accepted waits among the message requests. Those from people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), a public list of keys that take part in good faith, come first and say so.
+
+- The list changes nothing else. Someone on it is still a stranger: their call does not ring, and their picture, the images they send and their link previews wait until the user accepts them.
+- Someone who is not on the list is unknown, not bad: a friend who just arrived on Nostr is not on it. Their request is shown and notified as before.
+- In a group, only those who wrote there count, since anyone can name someone on the list in a group.
+- The device downloads the whole list from GitHub, at most once a day, and keeps the last copy. GitHub learns the IP address of the device, and nothing of who writes to the user.
+- `ALLOWLIST` names another list, by the address of a file with one key in hex per line. An empty one leaves the list out.
+
 ## Calls
 
 Voice and video calls between two people follow [NIP-AC](https://github.com/nostr-protocol/nips/pull/2301), a draft. The relays carry what sets up the call, and WebRTC carries the sound and the picture, encrypted from one device to the other.
@@ -83,6 +93,7 @@ Voice and video calls between two people follow [NIP-AC](https://github.com/nost
 - [lib/src/calls/](lib/src/calls/): the calls. [calls.dart](lib/src/calls/calls.dart) follows a call from its offer to its end, [call_signals.dart](lib/src/calls/call_signals.dart) has the events of NIP-AC, and [webrtc_link.dart](lib/src/calls/webrtc_link.dart) the connection between the two devices. [call_relays.dart](lib/src/calls/call_relays.dart) finds the server that carries it when needed. [call_network.dart](lib/src/calls/call_network.dart) keeps that connection to the VPN of the user, with [CallNetworks.kt](android/app/src/main/kotlin/com/nogringo/iolite/CallNetworks.kt) and [CallNetworks.swift](apple/Runner/CallNetworks.swift). [call_alerts.dart](lib/src/calls/call_alerts.dart) rings and notifies, on Android through [SystemCalls.kt](android/app/src/main/kotlin/com/nogringo/iolite/SystemCalls.kt), which shows a call over the lock screen and keeps it when the user leaves.
 - [lib/src/media_metadata.dart](lib/src/media_metadata.dart): takes out of a photo or a film what its camera wrote beside it.
 - [lib/src/link_previews.dart](lib/src/link_previews.dart): the preview of the first page a message names, which the device reads from the page itself (Open Graph). Its site learns who reads it, as the server of an image does, so it is shown under the same conditions: for the messages of the user and of the conversations they accepted. Only an address of the internet is asked, never one of the device or of its network. Not on the web, where few sites let another page read theirs.
+- [lib/src/allowlist.dart](lib/src/allowlist.dart): the list whose keys have their message requests first (see [Message requests](#message-requests)).
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web.
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.

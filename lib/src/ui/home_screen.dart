@@ -5,6 +5,7 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../allowlist.dart';
 import '../calls/calls.dart';
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
@@ -52,6 +53,9 @@ class HomeScreen extends StatefulWidget {
   /// Null where the user cannot call.
   final Calls? calls;
 
+  /// Whose requests come first, null where none do.
+  final Allowlist? allowlist;
+
   const HomeScreen({
     super.key,
     required this.session,
@@ -59,6 +63,7 @@ class HomeScreen extends StatefulWidget {
     this.push,
     this.toOpen,
     this.calls,
+    this.allowlist,
   });
 
   @override
@@ -261,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= _wideFrom;
       return ListenableBuilder(
-        listenable: Listenable.merge([_chat, widget.push]),
+        listenable: Listenable.merge([_chat, widget.push, widget.allowlist]),
         builder: (context, _) {
           final list = _list(wide);
           if (!wide) return list;
@@ -302,9 +307,22 @@ class _HomeScreenState extends State<HomeScreen> {
     },
   );
 
+  /// Whether [conversation] is a request from someone on the allowlist. Being
+  /// named in a group is not enough: anyone can name them there.
+  bool _isListedRequest(Conversation conversation) {
+    final allowlist = widget.allowlist;
+    return allowlist != null &&
+        conversation.senders.whereNot(_chat.isBlocked).any(allowlist.has) &&
+        _chat.isRequest(conversation);
+  }
+
   Widget _list(bool wide) {
     final conversations = _chat.conversations;
-    final requests = conversations.where(_chat.isRequest).toList();
+    final (listed, unlisted) = (<Conversation>[], <Conversation>[]);
+    for (final request in conversations.where(_chat.isRequest)) {
+      (_isListedRequest(request) ? listed : unlisted).add(request);
+    }
+    final requests = [...listed, ...unlisted];
     final archived = <Conversation>[];
     final pinned = <Conversation>[];
     final unpinned = <Conversation>[];
@@ -531,6 +549,7 @@ class _HomeScreenState extends State<HomeScreen> {
     chat: _chat,
     profiles: _profiles,
     conversation: conversation,
+    isListed: _isListedRequest(conversation),
     selected: wide && conversation.id == _openId,
     onTap: () => _open(conversation, wide: wide),
     onRemoved: () {
@@ -827,6 +846,9 @@ class _ConversationTile extends StatelessWidget {
   final ChatService chat;
   final Profiles profiles;
   final Conversation conversation;
+
+  /// Whether it is a request from someone on the allowlist.
+  final bool isListed;
   final bool selected;
   final VoidCallback onTap;
 
@@ -837,6 +859,7 @@ class _ConversationTile extends StatelessWidget {
     required this.chat,
     required this.profiles,
     required this.conversation,
+    required this.isListed,
     required this.selected,
     required this.onTap,
     required this.onRemoved,
@@ -1013,6 +1036,7 @@ class _ConversationTile extends StatelessWidget {
           ),
           if (others.length == 1 && subject == null)
             _Homonym(chat: chat, profiles: profiles, pubkey: others[0]),
+          if (isListed) Text(l10n.onAllowlist, style: _timeStyle(theme)),
         ],
       ),
       subtitle: Row(

@@ -381,6 +381,7 @@
   "linkNamesNobody": "iolite n'ouvre que les liens Nostr vers des personnes.",
   "messageRequests": "Demandes de message",
   "requests": "Demandes",
+  "onAllowlist": "Sur nostr-allowlist",
   "requestCount": "{count, plural, one{{count} demande} other{{count} demandes}}",
   "deleteRequests": "Tout supprimer",
   "notifications": "Notifications",

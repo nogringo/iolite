@@ -919,6 +919,10 @@
   "@requests": {
     "description": "Title of the list of message requests, where a longer one does not fit"
   },
+  "onAllowlist": "On nostr-allowlist",
+  "@onAllowlist": {
+    "description": "Under the name of who sent a message request, when they are on the public list nostr-allowlist of those that take part in good faith. It does not say that their identity was verified."
+  },
   "requestCount": "{count, plural, =1{1 request} other{{count} requests}}",
   "@requestCount": {
     "placeholders": {
