@@ -169,7 +169,7 @@ void main() {
     // a new version of iolite
     device.ringsForCalls = true;
     signer.signed.clear();
-    await push.keepUp(signer, now: true);
+    await push.keepUp(signer);
     expect(kinds(), [1059, 21059]);
     await push.keepUp(signer, now: true);
     expect(signer.signed.where((event) => event.kind == 30390), hasLength(1));

@@ -452,7 +452,7 @@ Incoming messages cost the identity two decryptions each, once per device: the s
 
 The store holds each message twice over: the whole rumor, and a header with its conversation, its author and its dates. All the headers are read at launch, so the list, the unread counts and the order are right at once. The content is read for the 500 latest messages and for the last one of each conversation, then 50 at a time as the user scrolls up. A search, or the quote of an old message, reads further back.
 
-The store is not encrypted. On Android it is left out of the backups and of the copy to a new phone, and on iOS out of the backups, in iCloud or on a computer. The keys are not in it: iOS keeps them in its keychain, which its backups encrypt.
+The store is not encrypted. On Android it is left out of the backups and of the copy to a new phone, and on iOS out of the backups, in iCloud or on a computer. The keys are not in it: iOS keeps them in its keychain, which its backups encrypt. An iPhone can read them once the user unlocked it after it started, and not only while it is unlocked, so that a call rings on a locked phone.
 
 On both, the screen is covered as soon as another app takes over, so the app switcher and the picture it keeps show no message. In split screen on Android, the messages stay readable.
 

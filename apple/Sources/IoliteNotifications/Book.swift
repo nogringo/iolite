@@ -13,6 +13,8 @@ public struct Book: Decodable, Sendable {
         /// With `{name}` where the name of the group goes.
         var groupNamed = "Group named \"{name}\""
         var groupNameRemoved = "Group name removed"
+        var voiceCall = "Voice call"
+        var videoCall = "Video call"
 
         init() {}
 
@@ -30,10 +32,13 @@ public struct Book: Decodable, Sendable {
             file = text(.file, defaults.file)
             groupNamed = text(.groupNamed, defaults.groupNamed)
             groupNameRemoved = text(.groupNameRemoved, defaults.groupNameRemoved)
+            voiceCall = text(.voiceCall, defaults.voiceCall)
+            videoCall = text(.videoCall, defaults.videoCall)
         }
 
         enum CodingKeys: String, CodingKey {
             case newMessage, messageRequests, image, video, audio, file, groupNamed, groupNameRemoved
+            case voiceCall, videoCall
         }
     }
 
@@ -51,6 +56,8 @@ public struct Book: Decodable, Sendable {
         /// When each muted conversation rings again, in seconds, 0 for never.
         var muted: [String: Int] = [:]
         var blocked: Set<String> = []
+        /// Where it receives messages and calls.
+        var relays: [String] = []
 
         init() {}
 
@@ -63,10 +70,18 @@ public struct Book: Decodable, Sendable {
             subjects = try values.decodeIfPresent([String: String].self, forKey: .subjects) ?? [:]
             muted = try values.decodeIfPresent([String: Int].self, forKey: .muted) ?? [:]
             blocked = try values.decodeIfPresent(Set<String>.self, forKey: .blocked) ?? []
+            relays = try values.decodeIfPresent([String].self, forKey: .relays) ?? []
         }
 
+        func isMuted(_ conversation: String, now: Int) -> Bool {
+            guard let until = muted[conversation] else { return false }
+            return until == 0 || until > now
+        }
+
+        func name(of pubkey: String) -> String { names[pubkey] ?? Notice.shortNpub(pubkey) }
+
         enum CodingKeys: String, CodingKey {
-            case name, known, accepted, names, subjects, muted, blocked
+            case name, known, accepted, names, subjects, muted, blocked, relays
         }
     }
 

@@ -22,6 +22,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		B67CD5D7934A4E1FE2F0C267 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 23A4DC72B3633B85E1D5836D /* Localizable.strings */; };
 		ED42896B40E4FAA341AAD454 /* ApplePush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57D8A5729A01FF0DE1442B2E /* ApplePush.swift */; };
+		5AC3E1D07B9244F8A1C60E31 /* SystemCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AC3E1D17B9244F8A1C60E31 /* SystemCalls.swift */; };
 		54D89D08321B58A96DB21CC6 /* CallNetworks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C29ED35425A9303A4DAB4C6 /* CallNetworks.swift */; };
 		FEA54E8797AB7CD93733FB79 /* IoliteShared in Frameworks */ = {isa = PBXBuildFile; productRef = D9B6D5AA4C1CC050551110E2 /* IoliteShared */; };
 /* End PBXBuildFile section */
@@ -77,6 +78,7 @@
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
 		52FB3680FF33112B70A322DE /* fr */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		57D8A5729A01FF0DE1442B2E /* ApplePush.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApplePush.swift; sourceTree = "<group>"; };
+		5AC3E1D17B9244F8A1C60E31 /* SystemCalls.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SystemCalls.swift; sourceTree = "<group>"; };
 		8C29ED35425A9303A4DAB4C6 /* CallNetworks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CallNetworks.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -202,6 +204,7 @@
 				97C147021CF9000F007C117D /* Info.plist */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
+				5AC3E1D17B9244F8A1C60E31 /* SystemCalls.swift */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -425,6 +428,7 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				ED42896B40E4FAA341AAD454 /* ApplePush.swift in Sources */,
+				5AC3E1D07B9244F8A1C60E31 /* SystemCalls.swift in Sources */,
 				54D89D08321B58A96DB21CC6 /* CallNetworks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

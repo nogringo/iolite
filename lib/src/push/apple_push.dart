@@ -20,7 +20,11 @@ class ApplePush implements PushDevice, NotificationShelf {
   void Function(PushDeviceEvent event)? _onEvent;
   void Function(String? payload)? _onTap;
 
-  ApplePush() {
+  /// Whether a call to an identity can ring. The extension has to open the
+  /// offer, so the key has to be on this device.
+  final bool Function(String pubkey) mayRing;
+
+  ApplePush({required this.mayRing}) {
     _channel.setMethodCallHandler(_answer);
   }
 
@@ -74,9 +78,10 @@ class ApplePush implements PushDevice, NotificationShelf {
   @override
   bool get isBrowser => false;
 
-  // the extension would have to hand the offers to CallKit first
+  // the extension has no way to CallKit on a Mac
   @override
-  bool get ringsForCalls => false;
+  bool ringsFor(String pubkey) =>
+      defaultTargetPlatform == TargetPlatform.iOS && mayRing(pubkey);
 
   @override
   Future<void> listen(void Function(PushDeviceEvent event) onEvent) async =>
@@ -257,6 +262,8 @@ class NotificationBook {
             'file': l10n.file,
             'groupNamed': l10n.groupNamed('{name}'),
             'groupNameRemoved': l10n.groupNameRemoved,
+            'voiceCall': l10n.voiceCall,
+            'videoCall': l10n.videoCall,
           },
           'identities': {
             for (final pubkey in wanted)
@@ -316,6 +323,7 @@ class NotificationBook {
             conversation.id: chat.mutedUntil(conversation.id) ?? 0,
       },
       'blocked': chat.blocked.toList(),
+      'relays': [for (final relay in chat.identityRelays) relay.toString()],
     };
   }
 

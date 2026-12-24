@@ -117,9 +117,10 @@ abstract interface class PushDevice {
   /// tap, and has no settings an app can open.
   bool get isBrowser;
 
-  /// Whether a push may ring for a call. The others show a notification for
-  /// each push, and most of those of a call have nothing to show.
-  bool get ringsForCalls;
+  /// Whether a push may ring for a call to [pubkey]. The others show a
+  /// notification for each push, and most of those of a call have nothing to
+  /// show.
+  bool ringsFor(String pubkey);
 
   /// Also gives what came while nothing listened.
   Future<void> listen(void Function(PushDeviceEvent event) onEvent);
@@ -156,7 +157,7 @@ class UnifiedPushDevice implements PushDevice {
   bool get isBrowser => false;
 
   @override
-  bool get ringsForCalls => true;
+  bool ringsFor(String pubkey) => true;
 
   @override
   Future<void> listen(void Function(PushDeviceEvent event) onEvent) =>

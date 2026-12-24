@@ -62,7 +62,7 @@ class BrowserPushDevice implements PushDevice {
   bool get isBrowser => true;
 
   @override
-  bool get ringsForCalls => false;
+  bool ringsFor(String pubkey) => false;
 
   @override
   Future<void> listen(void Function(PushDeviceEvent event) onEvent) async {

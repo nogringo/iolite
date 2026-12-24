@@ -41,7 +41,7 @@ final class NoticeTests: XCTestCase {
     }
 
     private func notice(_ name: String, in book: Book, hasKey: Bool = true) -> Notice {
-        Notice.of(push: push(name), in: book, secret: { $0 == self.me && hasKey ? self.secret : nil }, now: 1_800_000_000)
+        Notice.of(push: Push(push(name)), in: book, secret: { $0 == self.me && hasKey ? self.secret : nil }, now: 1_800_000_000)
     }
 
     private func shown(_ notice: Notice) throws -> Notice.Shown {
@@ -129,7 +129,7 @@ final class NoticeTests: XCTestCase {
         XCTAssertEqual(shown.body, "")
         XCTAssertEqual(shown.thread, "\(me):unopened")
 
-        let sync = Notice.of(push: ["sync": true], in: book(), secret: { _ in nil }, now: 0)
+        let sync = Notice.of(push: Push(["sync": true]), in: book(), secret: { _ in nil }, now: 0)
         XCTAssertEqual(try self.shown(sync).pubkey, me)
     }
 

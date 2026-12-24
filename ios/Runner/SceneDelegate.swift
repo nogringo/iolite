@@ -19,4 +19,9 @@ class SceneDelegate: FlutterSceneDelegate {
     super.sceneDidBecomeActive(scene)
     cover.removeFromSuperview()
   }
+
+  override func sceneDidDisconnect(_ scene: UIScene) {
+    super.sceneDidDisconnect(scene)
+    (UIApplication.shared.delegate as? AppDelegate)?.flutterStopped()
+  }
 }

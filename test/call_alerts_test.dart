@@ -1,3 +1,4 @@
+import 'package:dostr_core/dostr_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/l10n/app_localizations.dart';
 import 'package:iolite/src/calls/call_alerts.dart';
@@ -37,11 +38,18 @@ class _Shelf implements NotificationShelf {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Android, as the app sees it.
+/// Android, as the app sees it, or iOS when it [leads].
 class _System implements SystemCalls {
   final said = <String>[];
   late Future<void> Function(CallNote note) answer;
   late Future<void> Function(CallNote note) hangUp;
+  late void Function(CallNote note, bool isOn) microphone;
+  late void Function(CallNote note, bool isOn) speaker;
+
+  @override
+  final bool leads;
+
+  _System({this.leads = false});
 
   /// The call whose notification outlived iolite.
   CallNote? leftRinging;
@@ -50,9 +58,14 @@ class _System implements SystemCalls {
   void listen({
     required Future<void> Function(CallNote note) onAnswer,
     required Future<void> Function(CallNote note) onHangUp,
+    required Future<bool> Function(CallNote note, Nip01Event? wrap) onRing,
+    required void Function(CallNote note, bool isOn) onMicrophone,
+    required void Function(CallNote note, bool isOn) onSpeaker,
   }) {
     answer = onAnswer;
     hangUp = onHangUp;
+    microphone = onMicrophone;
+    speaker = onSpeaker;
   }
 
   @override
@@ -66,7 +79,7 @@ class _System implements SystemCalls {
   }) async => said.add('ring $name: $text');
 
   @override
-  Future<void> settle() async {
+  Future<void> settle(CallNote note) async {
     leftRinging = null;
     said.add('settle');
   }
@@ -82,13 +95,21 @@ class _System implements SystemCalls {
     required String channelName,
     required bool hasCamera,
     required bool atEar,
+    required bool microphoneOn,
+    required bool speakerOn,
+    required bool ringsBack,
     DateTime? connectedAt,
   }) async => said.add(
-    '${atEar ? 'at ear' : 'away'}, ${connectedAt == null ? 'waits' : 'talks'}',
+    [
+      atEar ? 'at ear' : 'away',
+      connectedAt == null ? 'waits' : 'talks',
+      if (leads && !microphoneOn) 'muted',
+      if (leads && ringsBack) 'rings back',
+    ].join(', '),
   );
 
   @override
-  Future<void> clear() async => said.add('clear');
+  Future<void> clear(CallNote note) async => said.add('clear');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -136,6 +157,7 @@ void main() {
       notifications: () => notifications,
       isInFront: () => isInFront,
       onAnswer: calls.accept,
+      onRing: (_, _) async => false,
     );
     addTearDown(calls.dispose);
   }
@@ -222,6 +244,43 @@ void main() {
     await system.hangUp(noteOf('one'));
     expect(system.said, ['clear']);
     expect(calls.current!.end, CallEnd.hungUp);
+  });
+
+  test('CallKit rings in front of iolite too, and iolite never does', () async {
+    final system = _System(leads: true);
+    launch(system: system);
+    await tellFrom(chat, calls, CallSignalKind.offer, callId: 'one');
+    await pumpEventQueue();
+    expect(system.said, ['ring Alice: Voice call']);
+    expect(sounds.playing, isNull);
+
+    system.said.clear();
+    await calls.accept(calls.current!);
+    expect(system.said.first, 'at ear, waits', reason: 'to have the sound');
+    expect(system.said.last, 'at ear, talks');
+
+    system.said.clear();
+    system.microphone(noteOf('one'), false);
+    expect(links.last.microphone, isFalse);
+    system.speaker(noteOf('one'), true);
+    expect(calls.current!.speakerOn, isTrue);
+    expect(system.said, ['at ear, talks, muted', 'away, talks, muted']);
+    system.microphone(noteOf('other'), true);
+    expect(calls.current!.microphoneOn, isFalse);
+
+    system.said.clear();
+    await tellFrom(chat, calls, CallSignalKind.hangup, callId: 'one');
+    expect(system.said, everyElement('clear'));
+    expect(system.said, isNotEmpty);
+  });
+
+  test('CallKit is told that a call it rings for is over', () async {
+    final system = _System(leads: true);
+    launch(system: system);
+    await tellFrom(chat, calls, CallSignalKind.offer, callId: 'one');
+    // before iolite knows the name, and so before it asks to ring
+    await calls.hangUp(calls.current!);
+    expect(system.said, contains('clear'));
   });
 
   test('an answer given before iolite knows of the call is kept', () async {

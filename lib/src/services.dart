@@ -162,7 +162,14 @@ class Services {
     notifications: () => _notifications,
     isInFront: () => systemCalls != null ? _isInFront : _hasFocus,
     onAnswer: answer,
+    onRing: _takeRinging,
   );
+
+  /// Whether iolite has its keys while the device is locked.
+  var _ringsWhileLocked = false;
+
+  /// Ends the wait of [_takeRinging].
+  Completer<void>? _ringing;
 
   late final _saved = SavedIdentities(storage: secureStorage, codec: codec);
   NostrSigner? _restored;
@@ -242,6 +249,8 @@ class Services {
         accountName: 'com.nogringo.iolite',
         usesDataProtectionKeychain: false,
       ),
+      // a call may come while the device is locked
+      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
       webOptions: WebOptions(dbName: 'iolite', publicKey: 'iolite'),
     );
 
@@ -326,13 +335,14 @@ class Services {
       lists: cache,
       verifier: verifier,
     );
+    services._ringsWhileLocked = await services.systemCalls?.mayRing() ?? false;
     services._restored = await services._saved.restore();
     // hears at once what the user did with a call, and signs for it
     services._callAlerts.update();
     if (pushServer != '' && UnifiedPushDevice.isSupported) {
       await services._openPush(verifier, UnifiedPushDevice());
     } else if (pushServer != '' && ApplePush.isSupported) {
-      final apple = ApplePush();
+      final apple = ApplePush(mayRing: services._holdsKey);
       await services._openPush(verifier, apple, shelf: apple);
       await services._openBook(apple);
     } else if (pushServer != '' && kIsWeb && BrowserPushDevice.isSupported) {
@@ -344,8 +354,13 @@ class Services {
     } else if (DesktopShelf.isSupported) {
       await services._openNotifications(DesktopShelf(services._l10n));
     }
+    await services.systemCalls?.open();
     return services;
   }
+
+  bool _holdsKey(String pubkey) =>
+      _ringsWhileLocked &&
+      SignerCodec.privateKeyOf(_saved.signerOf(pubkey)) != null;
 
   AppLocalizations _l10n() => lookupAppLocalizations(
     language.value ??
@@ -533,6 +548,29 @@ class Services {
     }
   }
 
+  /// Takes the call [note] the system rings for. A push of iOS only reaches the
+  /// extension, so the relays say what follows: whether the other gives up, or
+  /// the user settles it on another device.
+  Future<bool> _takeRinging(CallNote note, Nip01Event? wrap) async {
+    unawaited(relayManager.reconnectClosedConnections());
+    final isTaken = Completer<bool>();
+    Future<void> follow(ChatService chat) async {
+      final ringing = _ringing = Completer();
+      isTaken.complete(await calls.take(chat, note.id, wrap));
+      if (identical(chat, session.value?.chat)) return;
+      await Future.any([ringing.future, calls.settled(note.id)]);
+      final current = session.value?.chat;
+      current == null ? calls.unfollow() : calls.follow(current);
+    }
+
+    unawaited(
+      withChat(note.me, follow).whenComplete(() {
+        if (!isTaken.isCompleted) isTaken.complete(false);
+      }),
+    );
+    return isTaken.future;
+  }
+
   /// Answers [call], as the identity it is for.
   Future<void> answer(Call call, {bool withCamera = true}) async {
     await switchTo(call.me);
@@ -704,6 +742,10 @@ class Services {
     bool erases = false,
   }) {
     final previous = session.value;
+    // the chat of a call that rings would hold this one back
+    if (_ringing case final ringing? when !ringing.isCompleted) {
+      ringing.complete();
+    }
     calls.unfollow();
     final next = session.value = signer == null
         ? null

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dostr_core/dostr_core.dart';
+
 import '../../l10n/app_localizations.dart';
 import '../chat/chat_service.dart';
 import '../profiles.dart';
@@ -26,6 +28,9 @@ class CallAlerts {
   final bool Function() isInFront;
   final Future<void> Function(Call call) onAnswer;
 
+  /// Takes a call the system rings for, see [SystemCalls.listen].
+  final Future<bool> Function(CallNote note, Nip01Event? wrap) onRing;
+
   CallAlerts({
     required this.calls,
     required this.profiles,
@@ -35,6 +40,7 @@ class CallAlerts {
     required this.notifications,
     required this.isInFront,
     required this.onAnswer,
+    required this.onRing,
   }) {
     calls.addListener(update);
     system?.listen(
@@ -45,8 +51,20 @@ class CallAlerts {
             ? calls.hangUp(call!)
             : calls.refuse(note.me, note.peer, note.id);
       },
+      onRing: onRing,
+      onMicrophone: (note, isOn) {
+        final call = _currentOf(note);
+        if (call != null) calls.setMicrophone(call, isOn);
+      },
+      onSpeaker: (note, isOn) {
+        final call = _currentOf(note);
+        if (call != null) unawaited(calls.setSpeaker(call, isOn));
+      },
     );
   }
+
+  Call? _currentOf(CallNote note) =>
+      calls.current?.id == note.id ? calls.current : null;
 
   Call? _call;
 
@@ -59,7 +77,7 @@ class CallAlerts {
   var _isNotified = false;
 
   /// What [system] was last told.
-  String? _held;
+  Object? _held;
 
   /// The call the user answered in a notification that outlived iolite. It
   /// rings again once the relay gives it back.
@@ -102,7 +120,7 @@ class CallAlerts {
     if (ringing == null || ringing.id != callId || ringing.me != chat.me) {
       return;
     }
-    await system!.settle();
+    await system!.settle(ringing);
     final notifications = this.notifications();
     if (missedFrom != ringing.peer || notifications == null) return;
     await notifications.showMissedCall(
@@ -138,6 +156,7 @@ class CallAlerts {
   }
 
   CallSound? _soundOf(Call? call) => switch (call) {
+    _ when system?.leads ?? false => null,
     // a notification of Android rings by itself
     Call(phase: CallPhase.ringing, isSilent: false)
         when system == null || isInFront() && !_isNotified =>
@@ -158,7 +177,8 @@ class CallAlerts {
 
   void _notify(Call call) {
     final name = _name;
-    if (_isNotified || name == null || call.isSilent || isInFront()) return;
+    if (_isNotified || name == null || call.isSilent) return;
+    if (isInFront() && !(system?.leads ?? false)) return;
     _isNotified = true;
     final l10n = this.l10n();
     if (system case final system?) {
@@ -195,15 +215,19 @@ class CallAlerts {
   void _hold(Call call) {
     final system = this.system;
     if (system == null) return;
-    if (!call.isOpen) {
-      if (_held == null) unawaited(system.settle());
+    if (!call.isOpen && !system.leads) {
+      if (_held == null) unawaited(system.settle(_noteOf(call)));
       _held ??= '';
       return;
     }
     final l10n = this.l10n();
     final name = _name ?? shortNpub(call.peer);
     final atEar = !call.speakerOn && !call.cameraOn && !call.peerSendsVideo;
-    final state = '$name ${call.cameraOn} $atEar ${call.connectedAt}';
+    final ringsBack = call.phase == CallPhase.offering && call.isDelivered;
+    final state = (
+      (name, call.cameraOn, atEar, call.connectedAt),
+      system.leads ? (call.microphoneOn, call.speakerOn, ringsBack) : null,
+    );
     if (state == _held) return;
     _held = state;
     unawaited(
@@ -214,6 +238,9 @@ class CallAlerts {
         channelName: l10n.calls,
         hasCamera: call.cameraOn,
         atEar: atEar,
+        microphoneOn: call.microphoneOn,
+        speakerOn: call.speakerOn,
+        ringsBack: ringsBack,
         connectedAt: call.connectedAt,
       ),
     );
@@ -222,7 +249,10 @@ class CallAlerts {
   void _clear() {
     final call = _call;
     if (call == null) return;
-    if (_isNotified || _held != null) unawaited(system?.clear());
+    // CallKit may ring before iolite says so
+    if (_isNotified || _held != null || (system?.leads ?? false)) {
+      unawaited(system?.clear(_noteOf(call)));
+    }
     _stopNotifying(call);
     _held = null;
   }

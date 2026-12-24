@@ -28,6 +28,7 @@ enum CallNetworks {
           options.ignoreCellularNetworkAdapter = addresses != nil
           options.ignoreEthernetNetworkAdapter = addresses != nil
           FlutterWebRTCPlugin.sharedSingleton()?.peerConnectionFactory?.setOptions(options)
+          SystemCalls.shared.applySound()
         #endif
         result(addresses)
       }

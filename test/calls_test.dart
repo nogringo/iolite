@@ -526,6 +526,71 @@ Future<void> main() async {
     expect(b.phase, CallPhase.ringing);
   });
 
+  group('a call the system already rings for', () {
+    const late = Duration(seconds: 25);
+
+    test('is taken however old, and followed', () async {
+      final b = await phoneOf(bob, follows: {alice.publicKey});
+      b.calls.unfollow();
+      final wrap = await send(
+        alice,
+        bob.publicKey,
+        CallSignalKind.offer,
+        age: late,
+      );
+      expect(await b.calls.take(b.chat, 'call', wrap), isTrue);
+      expect(b.phase, CallPhase.ringing);
+      expect(b.rang, ['call']);
+      expect(await b.calls.take(b.chat, 'call', wrap), isTrue);
+      expect(b.rang, ['call'], reason: 'once');
+
+      var isSettled = false;
+      unawaited(b.calls.settled('call').then((_) => isSettled = true));
+      await settle();
+      expect(isSettled, isFalse);
+      await send(alice, bob.publicKey, CallSignalKind.hangup);
+      await until(() => isSettled);
+      expect(b.end, CallEnd.missed);
+      expect(await b.calls.take(b.chat, 'call', wrap), isFalse);
+    });
+
+    test('comes from the relays without its offer', () async {
+      final b = await phoneOf(bob, follows: {alice.publicKey});
+      final taken = b.calls.take(b.chat, 'call', null);
+      await settle();
+      await send(alice, bob.publicKey, CallSignalKind.offer, age: late);
+      expect(await taken, isTrue);
+      expect(b.phase, CallPhase.ringing);
+    });
+
+    test('does not ring once it is settled', () async {
+      final b = await phoneOf(
+        bob,
+        follows: {alice.publicKey},
+        delays: const CallDelays(arrival: Duration(milliseconds: 200)),
+      );
+      expect(await b.calls.take(b.chat, 'nowhere', null), isFalse);
+
+      final given = b.calls.take(b.chat, 'call', null);
+      await settle();
+      expect(await given, isFalse);
+
+      await b.calls.refuse(bob.publicKey, alice.publicKey, 'call');
+      final wrap = await send(alice, bob.publicKey, CallSignalKind.offer);
+      expect(await b.calls.take(b.chat, 'call', wrap), isFalse);
+      expect(b.rang, isEmpty);
+    });
+
+    test('waits for another to end', () async {
+      final b = await phoneOf(bob, follows: {alice.publicKey});
+      await send(alice, bob.publicKey, CallSignalKind.offer, callId: 'first');
+      await until(() => b.phase == CallPhase.ringing);
+      final wrap = await send(alice, bob.publicKey, CallSignalKind.offer);
+      expect(await b.calls.take(b.chat, 'call', wrap), isFalse);
+      expect(b.call!.id, 'first');
+    });
+  });
+
   test('a call can be declined without its offer', () async {
     final (a, b) = await friends();
     await a.calls.start(a.chat, bob.publicKey, isVideo: false);

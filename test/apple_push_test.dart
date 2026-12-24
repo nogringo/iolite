@@ -6,6 +6,7 @@ import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -194,7 +195,7 @@ void main() {
     relay = MockRelay();
     await relay.start();
     apple = _Apple();
-    device = ApplePush();
+    device = ApplePush(mayRing: (_) => true);
     relayManager = RelayManager(
       nostrTransportFactory: webSocketTransportFactory(),
     );
@@ -224,6 +225,16 @@ void main() {
       subscription.getFirstTag('callback'),
       'https://iolite.example/push/n/1',
     );
+  });
+
+  test('calls ring on an iPhone that holds the key, not on a Mac', () {
+    final held = ApplePush(mayRing: (pubkey) => pubkey == 'held');
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    expect(held.ringsFor('held'), isTrue);
+    expect(held.ringsFor('in a bunker'), isFalse);
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    expect(held.ringsFor('held'), isFalse);
   });
 
   test('what is kept of an Apple device reads back', () {
@@ -308,6 +319,8 @@ void main() {
     test('says what iolite would show, in the language of the app', () async {
       final (chat, close) = await openChat(relay, identity: me);
       addTearDown(close);
+      await list(me);
+      await chat.store.putMessageRelays(relay.events.last);
       await chat.openQuietly();
       final wrap =
           await GiftWrap(
@@ -343,6 +356,8 @@ void main() {
       expect(identity['known'], [alice.publicKey]);
       expect(identity['muted'], {conversation.id: 0});
       expect(identity['name'], isNull, reason: 'the only identity');
+      expect(identity['relays'], [relay.url]);
+      expect((written()['strings'] as Map)['voiceCall'], 'Appel vocal');
       expect(
         (written()['strings'] as Map)['groupNamed'],
         'Groupe nommé "{name}"',

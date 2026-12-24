@@ -3,18 +3,44 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var isFlutterUp = false
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     keepDataOutOfBackups()
+    SystemCalls.shared.start { [weak self] in self?.wakeFlutter() }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    ApplePush.shared.attach(to: engineBridge.applicationRegistrar.messenger())
-    CallNetworks.attach(to: engineBridge.applicationRegistrar.messenger())
+    // the screen takes the engine that a call started
+    if isFlutterUp { return }
+    attach(
+      to: engineBridge.pluginRegistry, messenger: engineBridge.applicationRegistrar.messenger())
+  }
+
+  /// Starts Flutter without a screen, for a call that came while iolite was
+  /// closed. FlutterAppDelegate makes the engine when it is first asked for a
+  /// plugin, and has none to give once a screen took it.
+  private func wakeFlutter() {
+    guard !isFlutterUp, let registrar = registrar(forPlugin: "iolite") else { return }
+    attach(to: self, messenger: registrar.messenger())
+  }
+
+  private func attach(to registry: FlutterPluginRegistry, messenger: FlutterBinaryMessenger) {
+    isFlutterUp = true
+    GeneratedPluginRegistrant.register(with: registry)
+    ApplePush.shared.attach(to: messenger)
+    CallNetworks.attach(to: messenger)
+    SystemCalls.shared.attach(to: messenger)
+  }
+
+  /// Flutter stops its engine with its screen.
+  func flutterStopped() {
+    isFlutterUp = false
+    SystemCalls.shared.detach()
   }
 
   override func application(

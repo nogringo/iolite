@@ -83,6 +83,9 @@ class CallDelays {
   /// The same, when the call cannot do without them.
   final Duration neededRelays;
 
+  /// For the relays to give a call that the system already rings for.
+  final Duration arrival;
+
   const CallDelays({
     this.ringing = const Duration(seconds: 60),
     this.connecting = const Duration(seconds: 30),
@@ -91,6 +94,7 @@ class CallDelays {
     this.delivery = const Duration(seconds: 8),
     this.relays = const Duration(seconds: 6),
     this.neededRelays = const Duration(seconds: 25),
+    this.arrival = const Duration(seconds: 15),
   });
 }
 
@@ -315,6 +319,43 @@ class Calls extends ChangeNotifier {
     if (_chat case final chat?) follow(chat);
   }
 
+  /// Takes the call [callId] to the identity of [chat], which the system
+  /// already rings for, and listens for what follows. Without [wrap], its
+  /// relays have the offer. False when nothing has to ring.
+  Future<bool> take(ChatService chat, String callId, Nip01Event? wrap) async {
+    bool isHere() => _current?.id == callId;
+    if (!isHere() && !isBusy) {
+      if (!identical(chat, _chat)) unfollow();
+      expect(callId);
+      if (_chat == null) follow(chat);
+    }
+    if (wrap != null) await receive(chat, wrap);
+    if (!isHere() && !isBusy) {
+      bool isKnown() =>
+          isHere() || _over.any((name) => name.endsWith(':$callId'));
+      await _until(isKnown).timeout(delays.arrival, onTimeout: () {});
+    }
+    return isHere() && !_current!.isOver;
+  }
+
+  /// Completes once the user answered the call [callId], or it is over.
+  Future<void> settled(String callId) => _until(
+    () => _current?.id != callId || _current!.phase != CallPhase.ringing,
+  );
+
+  Future<void> _until(bool Function() isSo) {
+    if (isSo()) return Future.value();
+    final done = Completer<void>();
+    void look() {
+      if (!isSo()) return;
+      removeListener(look);
+      done.complete();
+    }
+
+    addListener(look);
+    return done.future;
+  }
+
   /// The network may be back.
   void wake() => _watch?.retryNow();
 
@@ -396,6 +437,7 @@ class Calls extends ChangeNotifier {
     final CallSignal(:kind, :callId) = signal;
     if (kind != CallSignalKind.answer && kind != CallSignalKind.reject) return;
     _remember(_over, _nameOf(chat.me, chat.me, callId));
+    notifyListeners();
     await onGone?.call(chat, callId);
   }
 
@@ -408,6 +450,7 @@ class Calls extends ChangeNotifier {
       case CallSignalKind.hangup:
         _early.remove(name);
         _remember(_over, name);
+        notifyListeners();
         await onGone?.call(chat, callId, missedFrom: sender);
       case CallSignalKind.candidate:
         final candidate = CallCandidate.tryParse(content);
@@ -542,6 +585,7 @@ class Calls extends ChangeNotifier {
   /// last stopped.
   Future<void> refuse(String me, String peer, String callId) async {
     _remember(_over, _nameOf(me, peer, callId));
+    notifyListeners();
     await withChat(
       me,
       (chat) => Future.wait([

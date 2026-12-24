@@ -238,7 +238,11 @@ class PushSubscriptions extends ChangeNotifier {
       await device.register(registration.instance, vapid: registration.vapid);
     }
     final isDue = _now() - registration.checkedAt >= _checkedEvery.inSeconds;
-    if (!isDue && !now && registration.holds(registration.subscription)) {
+    final subscription = registration.subscription;
+    if (!isDue &&
+        !now &&
+        registration.holds(subscription) &&
+        _filterIn(subscription!) == _filterFor(registration.pubkey)) {
       return;
     }
     if (registration.callback case final callback? when isDue) {
@@ -425,7 +429,7 @@ class PushSubscriptions extends ChangeNotifier {
     Filter(
       kinds: [
         GiftWrap.kGiftWrapEventKind,
-        if (device.ringsForCalls) kCallWrapKind,
+        if (device.ringsFor(pubkey)) kCallWrapKind,
       ],
       pTags: [pubkey],
     ).toJson(),

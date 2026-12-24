@@ -45,7 +45,7 @@ public enum Notice: Equatable, Sendable {
 
         let participants = Set([sender] + rumor.values(of: "p"))
         let conversation = conversationId(of: participants)
-        if let until = identity.muted[conversation], until == 0 || until > now { return .hidden }
+        if identity.isMuted(conversation, now: now) { return .hidden }
 
         let isRequest = !identity.accepted.contains(conversation) && !identity.known.contains(sender)
         if isRequest {
@@ -58,7 +58,6 @@ public enum Notice: Equatable, Sendable {
                 conversation: nil))
         }
 
-        func name(_ pubkey: String) -> String { identity.names[pubkey] ?? shortNpub(pubkey) }
         let others = participants.subtracting([me]).sorted()
         let isGroup = others.count > 1
         let subject = rumor.values(of: "subject").first.map(cleanSubject)
@@ -75,14 +74,14 @@ public enum Notice: Equatable, Sendable {
         let title: String
         if isGroup {
             let named = subject.flatMap { $0.isEmpty ? nil : $0 } ?? identity.subjects[conversation]
-            title = named ?? members(others.map(name))
+            title = named ?? members(others.map(identity.name(of:)))
         } else {
-            title = name(sender)
+            title = identity.name(of: sender)
         }
         return .shown(Shown(
             title: title,
             subtitle: identity.name,
-            body: isGroup ? "\(name(sender)): \(text)" : text,
+            body: isGroup ? "\(identity.name(of: sender)): \(text)" : text,
             thread: "\(me):\(conversation)",
             pubkey: me,
             conversation: conversation))

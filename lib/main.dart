@@ -59,9 +59,13 @@ void _follow(DesktopTray tray, Services services) {
   });
 }
 
-/// On Android, a push starts the app without a screen.
+/// On Android, a push starts the app without a screen, and on iOS a call does.
 Future<void> _untilShown() async {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  final mayBeHidden = switch (defaultTargetPlatform) {
+    TargetPlatform.android || TargetPlatform.iOS => true,
+    _ => false,
+  };
+  if (kIsWeb || !mayBeHidden) return;
   bool isShown() => switch (WidgetsBinding.instance.lifecycleState) {
     null || AppLifecycleState.detached => false,
     _ => true,
