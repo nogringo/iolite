@@ -814,13 +814,11 @@ class _Homonym extends StatelessWidget {
     listenable: profiles,
     builder: (context, _) => !_isShared
         ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: Text(
-              shortNpub(pubkey),
-              style: _timeStyle(Theme.of(context)),
-              maxLines: 1,
-            ),
+        : Text(
+            shortNpub(pubkey),
+            style: _timeStyle(Theme.of(context)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
   );
 }
@@ -974,41 +972,47 @@ class _ConversationTile extends StatelessWidget {
         conversationId: conversation.id,
         others: others,
       ),
-      // the time and the count sit in the two lines, which grow with the
+      // the time and the count sit in the lines of text, which grow with the
       // text size where a trailing column would overflow
-      title: Row(
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: ConversationTitle(
-                    profiles: profiles,
-                    others: others,
-                    subject: subject,
-                    style: TextStyle(
-                      fontWeight: unread > 0
-                          ? FontWeight.w700
-                          : FontWeight.w500,
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: ConversationTitle(
+                        profiles: profiles,
+                        others: others,
+                        subject: subject,
+                        style: TextStyle(
+                          fontWeight: unread > 0
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (muted)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: MutedMark(
+                          chat: chat,
+                          conversationId: conversation.id,
+                        ),
+                      ),
+                  ],
                 ),
-                if (others.length == 1 && subject == null)
-                  _Homonym(chat: chat, profiles: profiles, pubkey: others[0]),
-                if (muted)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: MutedMark(
-                      chat: chat,
-                      conversationId: conversation.id,
-                    ),
-                  ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              if (at != null)
+                Text(formatTime(context, at), style: _timeStyle(theme)),
+            ],
           ),
-          const SizedBox(width: 8),
-          if (at != null)
-            Text(formatTime(context, at), style: _timeStyle(theme)),
+          if (others.length == 1 && subject == null)
+            _Homonym(chat: chat, profiles: profiles, pubkey: others[0]),
         ],
       ),
       subtitle: Row(

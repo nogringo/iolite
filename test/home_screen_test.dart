@@ -445,6 +445,23 @@ void main() {
     expect(find.text(shortNpub(chat.me)), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    tester.view.physicalSize = const Size(340, 700);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    for (final pubkey in [bob.me, chat.me]) {
+      final npub = find.text(shortNpub(pubkey));
+      final name = find.descendant(
+        of: find.ancestor(of: npub, matching: find.byType(ListTile)),
+        matching: find.text('Zoé'),
+      );
+      expect(
+        tester.getTopLeft(npub).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
+      );
+    }
+
     for (final close in [close, closeBob]) {
       var closed = false;
       unawaited(close().whenComplete(() => closed = true));
