@@ -224,6 +224,7 @@ void main() {
         '${l10n.backupIdentityLine(Nsec(identity.privateKey).encode())}\n'
         '${l10n.backupDataKeyLine(Nsec(data.privateKey).encode())}',
       );
+      await tester.pump();
       await tester.tap(find.text('Use this key'));
       await tester.pumpAndSettle();
 

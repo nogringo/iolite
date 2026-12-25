@@ -49,8 +49,6 @@
   "getStartedHint": "Crée un compte tout de suite. Rien à remplir.",
   "haveKey": "J'ai déjà une clé Nostr",
   "notCreated": "Non créé : {error}",
-  "loginIdentityRole": "Votre identité signe ce que les autres lisent.",
-  "loginDataRole": "Une clé séparée garde vos brouillons et une copie de vos messages.",
   "logIn": "Se connecter",
   "whatASignerIs": "Un signeur est l'application qui détient votre clé Nostr.",
 
@@ -346,6 +344,8 @@
   "notTheListedKey": "Ce n'est pas la clé que votre liste nomme. Choisissez le compte correspondant.",
   "signerDidNotAnswer": "Le signeur n'a pas répondu à la demande : {error}",
   "wrongPassword": "Mot de passe incorrect, ou ncryptsec endommagé.",
+  "notABunkerAddress": "Ce n'est pas une adresse bunker:// complète. Copiez-la à nouveau depuis votre signeur.",
+  "notAPrivateKey": "Ce n'est ni un nsec, ni un ncryptsec, ni une sauvegarde d'iolite. Vérifiez que vous avez tout copié.",
   "createKeyOnDevice": "Créer une clé sur cet appareil",
   "createKeyOnDeviceHint": "Le plus rapide. Vous sauvegardez son nsec dans votre gestionnaire de mots de passe.",
   "createKeyBackUpLaterHint": "Le plus rapide. Vous la sauvegarderez plus tard.",

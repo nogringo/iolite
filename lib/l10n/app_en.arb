@@ -119,8 +119,6 @@
       "error": {"type": "String"}
     }
   },
-  "loginIdentityRole": "Your identity signs what others read.",
-  "loginDataRole": "A separate key keeps your drafts and a copy of your messages.",
   "logIn": "Log in",
   "whatASignerIs": "A signer is the app that holds your Nostr key.",
 
@@ -907,6 +905,8 @@
     }
   },
   "wrongPassword": "Wrong password, or a damaged ncryptsec.",
+  "notABunkerAddress": "This is not a complete bunker:// address. Copy it again from your signer.",
+  "notAPrivateKey": "This is not an nsec, an ncryptsec or a backup of iolite. Check that you copied all of it.",
   "createKeyOnDevice": "Create a key on this device",
   "createKeyOnDeviceHint": "Fastest. You save its nsec in your password manager.",
   "createKeyBackUpLaterHint": "Fastest. You back it up later.",
