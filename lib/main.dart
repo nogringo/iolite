@@ -14,6 +14,7 @@ import 'src/ui/call_layer.dart';
 import 'src/ui/data_relays_screen.dart';
 import 'src/ui/home_screen.dart';
 import 'src/ui/identity_menu.dart';
+import 'src/ui/keyring_screen.dart';
 import 'src/ui/l10n.dart';
 import 'src/ui/login_screen.dart';
 import 'src/ui/pending_requests.dart';
@@ -25,7 +26,11 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // before the stores open: a second launch only shows the window of the first
   final tray = await DesktopTray.start(args);
+  if (tray != null) _label(tray, null);
   unawaited(deleteMediaLeftovers());
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+    await untilKeyringOpens();
+  }
   final services = await Services.create();
   if (tray != null) _follow(tray, services);
   await _untilShown();
@@ -36,20 +41,7 @@ Future<void> main(List<String> args) async {
 }
 
 void _follow(DesktopTray tray, Services services) {
-  void label() {
-    final l10n = lookupAppLocalizations(
-      services.language.value ??
-          basicLocaleListResolution(
-            WidgetsBinding.instance.platformDispatcher.locales,
-            AppLocalizations.supportedLocales,
-          ),
-    );
-    tray.labels = (
-      open: l10n.trayOpen,
-      startAtLogin: l10n.trayStartAtLogin,
-      quit: l10n.trayQuit,
-    );
-  }
+  void label() => _label(tray, services.language.value);
 
   label();
   services.language.addListener(label);
@@ -57,6 +49,21 @@ void _follow(DesktopTray tray, Services services) {
   services.toOpen.addListener(() {
     if (services.toOpen.value != null) tray.showWindow();
   });
+}
+
+void _label(DesktopTray tray, Locale? language) {
+  final l10n = lookupAppLocalizations(
+    language ??
+        basicLocaleListResolution(
+          WidgetsBinding.instance.platformDispatcher.locales,
+          AppLocalizations.supportedLocales,
+        ),
+  );
+  tray.labels = (
+    open: l10n.trayOpen,
+    startAtLogin: l10n.trayStartAtLogin,
+    quit: l10n.trayQuit,
+  );
 }
 
 /// On Android, a push starts the app without a screen, and on iOS a call does.

@@ -7,6 +7,8 @@
   "edit": "Modifier",
   "save": "Enregistrer",
   "tryAgain": "Réessayer",
+  "keyringClosed": "Votre trousseau n'est pas ouvert",
+  "keyringClosedBody": "iolite garde vos clés dans le trousseau de votre système, qui est verrouillé ou absent. Déverrouillez-le, ou installez-en un comme GNOME Keyring ou KWallet, puis réessayez.",
   "loading": "Chargement",
   "working": "En cours",
   "copied": "Copié",

@@ -7,6 +7,11 @@
   "edit": "Edit",
   "save": "Save",
   "tryAgain": "Try again",
+  "keyringClosed": "Your keyring is not open",
+  "@keyringClosed": {
+    "description": "Title of the only screen of iolite on a Linux whose keyring is missing or locked"
+  },
+  "keyringClosedBody": "iolite keeps your keys in the keyring of your system, which is locked or missing. Unlock it, or install one such as GNOME Keyring or KWallet, then try again.",
   "loading": "Loading",
   "@loading": {
     "description": "Screen reader label of the spinner shown while a session opens"
