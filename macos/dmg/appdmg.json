@@ -1,0 +1,12 @@
+{
+  "title": "iolite",
+  "icon": "../../build/macos/release/app/iolite.app/Contents/Resources/AppIcon.icns",
+  "background": "background.png",
+  "icon-size": 128,
+  "window": { "size": { "width": 600, "height": 400 } },
+  "format": "ULFO",
+  "contents": [
+    { "x": 160, "y": 172, "type": "file", "path": "../../build/macos/release/app/iolite.app" },
+    { "x": 440, "y": 172, "type": "link", "path": "/Applications" }
+  ]
+}

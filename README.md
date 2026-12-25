@@ -67,7 +67,7 @@ The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_
 
 1. Raise the version and the build number in [pubspec.yaml](pubspec.yaml), and give the version its section in [CHANGELOG.md](CHANGELOG.md), which becomes the text of the release.
 2. Push the tag `v<version>`. [release.yml](.github/workflows/release.yml) runs the tests, makes the packages of Android, Linux and Windows, starts those of Linux and Windows, and puts them all in a draft release. Started by hand, it does the same without a release.
-3. On a Mac whose Xcode is signed in to the team, run `tool/release_macos.sh`, which has Apple notarize the app, then add the disk image to the draft: `gh release upload v<version> build/macos/release/*.dmg`.
+3. On a Mac whose Xcode is signed in to the team and that has [appdmg](https://github.com/LinusU/node-appdmg) (`npm install -g appdmg`), run `tool/release_macos.sh`, which has Apple notarize the app and lays out the disk image from [macos/dmg/](macos/dmg/), then add the disk image to the draft: `gh release upload v<version> build/macos/release/*.dmg`.
 4. Publish the draft.
 
 The packages of Android are signed with the key in the secrets `ANDROID_KEYSTORE_BASE64` (a PKCS #12 file, whose key is named `iolite`) and `ANDROID_KEYSTORE_PASSWORD`. Android only updates iolite with a package signed by that same key. A build from source takes the debug key, unless `android/key.properties` names another.
