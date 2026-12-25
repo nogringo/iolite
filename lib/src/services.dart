@@ -72,7 +72,11 @@ import 'storage/local_store.dart';
 import 'storage/open_local_store.dart';
 import 'vanish.dart';
 
-const clientMetadata = Nip46ClientMetadata(name: appName);
+const clientMetadata = Nip46ClientMetadata(
+  name: appName,
+  url: appUrl,
+  image: '$appUrl/icons/Icon-192.png',
+);
 
 /// What lives as long as the app: relays, the publish queue, the identities
 /// this device keeps and the session of the one that is logged in.

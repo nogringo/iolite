@@ -6,6 +6,7 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'chat/scheduler_client.dart';
 
 const appName = 'iolite';
+const appUrl = 'https://iolite.uid.ovh';
 
 /// Those of a new identity, for its profile and its lists, and what is used
 /// when an account has no relay list to go by. None keeps the data of the data
