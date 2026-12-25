@@ -1,0 +1,23 @@
+repository: https://github.com/nogringo/iolite
+match: '-android-arm64\.apk$'
+
+name: iolite
+summary: Private messages, files and calls on Nostr
+description: |
+  iolite is a messenger for the private messages of Nostr (NIP-17), with no email and no phone number.
+
+  Your identity key signs and opens only what involves other people. Data keys keep the rest: the copies of your messages, your drafts, what you read, who you blocked.
+
+  - **Messages**, to one person or to a group: replies, reactions, edits, deletions, search, and messages that disappear or go out at a later date.
+  - **Files**, pictures, films and voice messages, encrypted, up to 100 MB each. What a camera writes beside a picture, such as where it was taken, is taken out.
+  - **Voice and video calls** between two people, encrypted from one device to the other. A setting hides your IP address from the other.
+  - **Requests** of strangers wait apart, and nothing they send loads by itself until you accept them.
+  - **Notifications without Google**, through UnifiedPush, or a connection iolite keeps itself.
+  - **Your keys**: a new account in one tap, or your own with a signer app (NIP-55), a bunker (NIP-46) or an nsec.
+
+  The keys stay on the device, and Android does not back them up. Back them up from the settings: uninstalling iolite erases them.
+license: MIT
+website: https://iolite.uid.ovh
+tags: [nostr, messenger, chat, dm, calls, privacy]
+supported_nips: ["05", "09", "11", "17", "19", "21", "25", "30", "37", "40", "42", "44", "46", "49", "55", "56", "59", "62", "65", "78"]
+metadata_sources: [github]
