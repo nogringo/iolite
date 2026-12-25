@@ -117,17 +117,22 @@ public enum IdentityKeys {
 /// Which service of Apple reaches this build.
 public enum PushEnvironment {
     /// A development build, which Apple reaches from its sandbox: its
-    /// provisioning profile says so. One from the App Store has none.
+    /// provisioning profile says so. One from the App Store has none. The
+    /// simulator has none either, and is always reached from the sandbox.
     public static var isSandbox: Bool {
-        #if os(macOS)
-            let profile = Bundle.main.bundleURL.appendingPathComponent("Contents/embedded.provisionprofile")
+        #if targetEnvironment(simulator)
+            return true
         #else
-            let profile = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+            #if os(macOS)
+                let profile = Bundle.main.bundleURL.appendingPathComponent("Contents/embedded.provisionprofile")
+            #else
+                let profile = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+            #endif
+            guard let data = try? Data(contentsOf: profile) else { return false }
+            // the property list sits in clear inside its signature
+            let text = String(decoding: data, as: UTF8.self)
+            guard let key = text.range(of: "aps-environment</key>") else { return false }
+            return text[key.upperBound...].prefix(64).contains("<string>development</string>")
         #endif
-        guard let data = try? Data(contentsOf: profile) else { return false }
-        // the property list sits in clear inside its signature
-        let text = String(decoding: data, as: UTF8.self)
-        guard let key = text.range(of: "aps-environment</key>") else { return false }
-        return text[key.upperBound...].prefix(64).contains("<string>development</string>")
     }
 }
