@@ -253,7 +253,10 @@ class Services {
     // entitlement ad-hoc signing can't grant.
     const secureStorage = FlutterSecureStorage(
       mOptions: MacOsOptions(
-        accountName: 'com.nogringo.iolite',
+        // the bundle identifier, which a debug build has of its own
+        accountName: kDebugMode
+            ? 'com.nogringo.iolite.dev'
+            : 'com.nogringo.iolite',
         usesDataProtectionKeychain: false,
       ),
       // a call may come while the device is locked

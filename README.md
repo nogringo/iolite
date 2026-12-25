@@ -61,6 +61,8 @@ Building for Linux needs GStreamer, which plays the sounds and films the QR code
 
 iOS and macOS take the Swift package of [apple/](apple/), which the app and its extensions share. Its tests run with `swift test --build-system native` in that folder: the default build system of Xcode 27 does not link them. A build for a device, and any build for macOS, needs a provisioning profile with Push Notifications and App Groups, and one with App Groups for the share extension of iOS, which Xcode makes once signed in to the team.
 
+On macOS, a debug build is an app of its own, `com.nogringo.iolite.dev`: it shares neither the accounts nor the files of an iolite installed on the same Mac. Flutter does not ask Xcode for the profiles of macOS, so build it once from Xcode on a new Mac. Its extension goes without the filtering of notifications, which Apple grants to one identifier: what iolite would hide shows as "New message". Its pushes need `com.nogringo.iolite.dev` in the `topics` of the push server.
+
 The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_devices.dart) run two accounts against a local relay and check where each wrap lands: [chat_service_test.dart](test/chat_service_test.dart) for the messages, [chat_relays_test.dart](test/chat_relays_test.dart), [chat_changes_test.dart](test/chat_changes_test.dart) for what is edited or leaves, and [chat_files_test.dart](test/chat_files_test.dart). [calls_test.dart](test/calls_test.dart) does the same for the calls, with a stand-in for WebRTC. They wait less than the app does, see [test/quick_delays.dart](test/quick_delays.dart).
 
 ## Release
