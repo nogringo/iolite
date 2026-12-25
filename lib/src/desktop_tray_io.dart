@@ -72,11 +72,15 @@ class DesktopTray {
     final launch = LaunchAtLogin.createWithIdAndDisplayName(
       'com.nogringo.iolite',
       'iolite',
-    )?..setProgram(Platform.resolvedExecutable, [_hidden]);
+    )?..setProgram(_program, [_hidden]);
     return _running = DesktopTray._(window, icon, launch);
   }
 
   static DesktopTray? _running;
+
+  /// An AppImage runs from a folder that is gone once it quits.
+  static String get _program =>
+      Platform.environment['APPIMAGE'] ?? Platform.resolvedExecutable;
 
   /// Whether an iolite that runs answered at the port [address] names.
   static Future<bool> _wakeRunning(File address) async {
