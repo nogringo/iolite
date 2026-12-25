@@ -1198,6 +1198,10 @@
     "description": "Title of the dialog that picks the conversation a message is forwarded to"
   },
   "nowhereToForward": "No other conversation to send it to.",
+  "shareWith": "Share with",
+  "@shareWith": {
+    "description": "Title of the dialog that picks the conversation for what another app shared with iolite. Nothing is sent yet"
+  },
   "pin": "Pin",
   "@pin": {
     "description": "Entry of the menu of a conversation, which keeps it at the top of the list"

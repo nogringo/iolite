@@ -478,7 +478,7 @@ class ChatView extends StatefulWidget {
   /// Null where the user cannot call.
   final Calls? calls;
 
-  /// Files that wait to be sent from the start.
+  /// What waits to be sent from the start, or as soon as it comes.
   final GivenFiles? given;
 
   const ChatView({
@@ -558,9 +558,7 @@ class _ChatViewState extends State<ChatView> {
       accepts: () => _focus.hasFocus && _canAttach,
       onFiles: _attach,
     );
-    if (widget.given case final given?) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _attach(given));
-    }
+    if (widget.given case final given?) _attachLater(given);
     _goToTarget(widget.target);
     if (_conversation.messages.length < _screenful) {
       unawaited(_chat.readOlder(_conversation));
@@ -584,9 +582,15 @@ class _ChatViewState extends State<ChatView> {
   @override
   void didUpdateWidget(ChatView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.given case final given? when given != oldWidget.given) {
+      _attachLater(given);
+    }
     if (identical(widget.target, oldWidget.target)) return;
     _goToTarget(widget.target);
   }
+
+  void _attachLater(GivenFiles given) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _attach(given));
 
   /// Shows [target], or the latest message when it is null. Called where a
   /// build follows.
@@ -680,10 +684,25 @@ class _ChatViewState extends State<ChatView> {
   /// [setState], for what may end once the user left the conversation.
   void _update(VoidCallback change) => mounted ? setState(change) : change();
 
+  /// Puts [text] in the message field, under what is typed there.
+  void _addText(String text) {
+    final typed = _input.text;
+    final all = typed.trim().isEmpty ? text : '$typed\n$text';
+    _input.value = TextEditingValue(
+      text: all,
+      selection: TextSelection.collapsed(offset: all.length),
+    );
+    _chat.setDraft(_conversation.id, all);
+    _focus.requestFocus();
+  }
+
   /// Has the files of [given] wait to be sent, after those that do, and says why
   /// the others do not.
   Future<void> _attach(GivenFiles given) async {
     final files = given.files;
+    if (mounted && _chat.canWrite && given.text.isNotEmpty) {
+      _addText(given.text);
+    }
     if (!mounted || !_canAttach || files.isEmpty) return given.discard();
     final l10n = context.l10n;
     final taken = files.take(max(0, _room)).toList();

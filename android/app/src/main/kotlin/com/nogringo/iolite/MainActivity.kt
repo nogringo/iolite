@@ -35,11 +35,14 @@ class MainActivity : SharedEngineActivity() {
         SystemCalls.showsIn(this)
         followCall()
         answerCall(intent)
+        // an activity made again gets the same intent
+        if (savedInstanceState == null) Shares.hold(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         answerCall(intent)
+        Shares.hold(intent)
     }
 
     private fun answerCall(intent: Intent) {

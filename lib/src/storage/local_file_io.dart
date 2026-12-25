@@ -100,6 +100,21 @@ class LocalFile {
     return LocalFile._(path, length);
   });
 
+  /// A temporary file that [fill] writes at the path it gets. Leaves nothing
+  /// when it throws.
+  static Future<LocalFile> filled(
+    Future<void> Function(String path) fill,
+  ) async {
+    final path = await newPath();
+    try {
+      await fill(path);
+      return await LocalFile.at(path);
+    } catch (_) {
+      await deleteEntry(File(path).parent);
+      rethrow;
+    }
+  }
+
   /// A temporary file that takes the place of the one at [path].
   static Future<LocalFile> take(String path) => onDisk(() async {
     final to = await newPath();

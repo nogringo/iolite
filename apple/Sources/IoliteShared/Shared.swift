@@ -1,8 +1,8 @@
 import Foundation
 import Security
 
-/// Where the app leaves what its notification service extension reads. Both
-/// name their App Group in their Info.plist, under `IoliteAppGroup`.
+/// Where the app and its extensions leave what the others read. Each names the
+/// App Group in its Info.plist, under `IoliteAppGroup`.
 public enum SharedPlaces {
     public static var appGroup: String? {
         Bundle.main.object(forInfoDictionaryKey: "IoliteAppGroup") as? String
@@ -13,13 +13,19 @@ public enum SharedPlaces {
     /// flutter_secure_storage keeps where the extension can read them.
     public static var keychainGroup: String? { appGroup }
 
-    /// What the extension needs to word a notification, see `Book`.
-    public static var bookURL: URL? {
+    private static func place(_ name: String) -> URL? {
         guard let appGroup else { return nil }
         return FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
-            .appendingPathComponent("notifications.json")
+            .appendingPathComponent(name)
     }
+
+    /// What the notification service extension needs to word a notification, see
+    /// `Book`.
+    public static var bookURL: URL? { place("notifications.json") }
+
+    /// What the share extension leaves for the app, see `Share`.
+    public static var shareURL: URL? { place("share") }
 }
 
 /// The keys of the identities the extension opens messages for. Only those

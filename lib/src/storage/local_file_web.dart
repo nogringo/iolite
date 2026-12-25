@@ -34,6 +34,10 @@ class LocalFile {
     return LocalFile._(bytes.takeBytes());
   }
 
+  /// A page writes to no path.
+  static Future<LocalFile> filled(Future<void> Function(String path) fill) =>
+      throw UnsupportedError('No disk');
+
   /// A page reads no path.
   static Future<LocalFile> take(String path) =>
       throw UnsupportedError('No disk');

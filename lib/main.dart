@@ -151,6 +151,7 @@ class _Root extends StatelessWidget {
           SessionStatus.ready => HomeScreen(
             session: session,
             links: services.links,
+            shares: services.shares,
             push: services.push,
             toOpen: services.toOpen,
             calls: services.calls,

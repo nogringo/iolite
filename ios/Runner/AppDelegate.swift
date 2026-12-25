@@ -34,6 +34,7 @@ import UIKit
     GeneratedPluginRegistrant.register(with: registry)
     ApplePush.shared.attach(to: messenger)
     CallNetworks.attach(to: messenger)
+    Shares.attach(to: messenger)
     SystemCalls.shared.attach(to: messenger)
   }
 

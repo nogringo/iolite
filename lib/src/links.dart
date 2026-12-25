@@ -11,10 +11,10 @@ class NostrLinks extends ValueNotifier<String?> {
     if (kIsWeb) return;
     switch (defaultTargetPlatform) {
       case TargetPlatform.android || TargetPlatform.iOS || TargetPlatform.macOS:
-        AppLinks().stringLinkStream.listen(
-          (link) => value = link,
-          onError: (_) {},
-        );
+        AppLinks().stringLinkStream
+            // the share extension of iOS has a link of its own, see Shares
+            .where((link) => link.toLowerCase().startsWith('nostr:'))
+            .listen((link) => value = link, onError: (_) {});
       default:
     }
   }

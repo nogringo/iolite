@@ -18,10 +18,12 @@ import '../profiles.dart';
 import '../push/message_notifications.dart' show NotificationTarget;
 import '../push/push_subscriptions.dart';
 import '../services.dart';
+import '../shares.dart';
 import '../storage/asked_files.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
+import 'conversation_dialog.dart';
 import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
 import 'given_file.dart';
@@ -47,6 +49,9 @@ class HomeScreen extends StatefulWidget {
   final Session session;
   final NostrLinks links;
 
+  /// Null where iolite is not in the share menu.
+  final Shares? shares;
+
   /// Null where iolite cannot be woken for new messages.
   final PushSubscriptions? push;
 
@@ -63,6 +68,7 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.session,
     required this.links,
+    this.shares,
     this.push,
     this.toOpen,
     this.calls,
@@ -82,6 +88,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// What waits to be sent in the open conversation from the start.
   GivenFiles? _given;
+
+  /// Whether the user is picking a conversation for what another app shared.
+  bool _isSharing = false;
 
   /// Whether the list shows what strangers wrote, instead of the rest.
   bool _inRequests = false;
@@ -104,10 +113,14 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     widget.links.addListener(_openLink);
     widget.toOpen?.addListener(_openTarget);
-    if (widget.links.value != null || widget.toOpen?.value != null) {
+    widget.shares?.addListener(_openShared);
+    if (widget.links.value != null ||
+        widget.toOpen?.value != null ||
+        widget.shares?.value != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _openLink();
         _openTarget();
+        _openShared();
       });
     }
     if (mayLoseFiles) unawaited(_openLostFiles());
@@ -117,6 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     widget.links.removeListener(_openLink);
     widget.toOpen?.removeListener(_openTarget);
+    widget.shares?.removeListener(_openShared);
     _searching?.cancel();
     _search.dispose();
     super.dispose();
@@ -200,10 +214,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Opens [conversation] in place of any other.
-  void _openAbove(Conversation conversation) {
+  /// Opens [conversation] in place of any other, with [given] to be sent.
+  void _openAbove(Conversation conversation, {GivenFiles? given}) {
     Navigator.of(context).popUntil((route) => route.isFirst);
-    _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
+    _open(
+      conversation,
+      wide: MediaQuery.sizeOf(context).width >= _wideFrom,
+      given: given,
+    );
   }
 
   /// Opens the conversation with whom the link names.
@@ -238,6 +256,30 @@ class _HomeScreenState extends State<HomeScreen> {
     _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
   }
 
+  /// Has the user pick the conversation for what another app shared, and opens
+  /// it with that ready to be sent.
+  Future<void> _openShared() async {
+    if (widget.shares?.value == null || _isSharing) return;
+    _isSharing = true;
+    await _chat.opened;
+    if (!mounted) return;
+    final to = await showDialog<Conversation>(
+      context: context,
+      builder: (context) => ConversationDialog(
+        chat: _chat,
+        profiles: _profiles,
+        title: context.l10n.shareWith,
+        onNew: () => _pickPeople(context),
+      ),
+    );
+    _isSharing = false;
+    if (!mounted) return;
+    // the last of what came while the user was picking
+    final given = widget.shares!.take();
+    if (to == null) return given?.discard();
+    _openAbove(to, given: given);
+  }
+
   /// Opens the conversation or the profile the user was picking files or taking
   /// a photo for when Android ended iolite, with what they gave.
   Future<void> _openLostFiles() async {
@@ -264,13 +306,15 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<Set<String>?> _pickPeople(BuildContext context) => showNewChatDialog(
+    context,
+    chat: _chat,
+    profiles: _profiles,
+    nip05: widget.session.services.nip05,
+  );
+
   Future<void> _newChat({required bool wide}) async {
-    final others = await showNewChatDialog(
-      context,
-      chat: _chat,
-      profiles: _profiles,
-      nip05: widget.session.services.nip05,
-    );
+    final others = await _pickPeople(context);
     if (others == null || !mounted) return;
     _open(_chat.conversationWith(others), wide: wide);
   }

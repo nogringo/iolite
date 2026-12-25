@@ -61,6 +61,7 @@ import 'push/push_subscriptions.dart';
 import 'relay_list_editor.dart';
 import 'self_list.dart';
 import 'server_list_editor.dart';
+import 'shares.dart';
 import 'signers/saved_identities.dart';
 import 'signers/signer_codec.dart';
 import 'storage/local_decryption_cache.dart';
@@ -108,6 +109,8 @@ class Services {
   final _bunkerAuthUrls = StreamController<String>.broadcast();
 
   final links = NostrLinks();
+
+  final shares = Shares();
 
   /// Null on the web, where few sites let another page read theirs.
   late final LinkPreviews? linkPreviews = kIsWeb
@@ -504,6 +507,7 @@ class Services {
       },
     );
     links.listen();
+    shares.listen();
     unawaited(_notifications?.openLaunching());
     if (_callAlerts.answered case final call?) unawaited(switchTo(call.me));
     unawaited(_keepPushUp());

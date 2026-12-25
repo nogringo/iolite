@@ -39,6 +39,17 @@
 				<string>nostr</string>
 			</array>
 		</dict>
+		<!-- the share extension opens iolite with it -->
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.nogringo.iolite.share</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.nogringo.iolite</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>

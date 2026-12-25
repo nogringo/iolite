@@ -62,6 +62,13 @@
                 <data android:scheme="nostr" android:sspPrefix="npub1"/>
                 <data android:scheme="nostr" android:sspPrefix="nprofile1"/>
             </intent-filter>
+            <!-- What other apps share, see Shares.kt. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
         <!-- Takes the place of the one of the UnifiedPush plugin, see PushService.kt. -->

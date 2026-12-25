@@ -16,9 +16,14 @@ class GivenFile {
 /// What the user gave at once, in order.
 class GivenFiles {
   final List<GivenFile> files;
+
+  /// What goes to the message field with them.
+  final String text;
   final Future<void> Function()? _discard;
 
-  const GivenFiles(this.files, {this._discard});
+  const GivenFiles(this.files, {this.text = '', this._discard});
+
+  bool get isEmpty => files.isEmpty && text.isEmpty;
 
   /// Deletes what the system or a plugin wrote to give them, once iolite is done
   /// with them.

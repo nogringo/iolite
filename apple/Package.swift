@@ -6,7 +6,7 @@ let package = Package(
     name: "IoliteApple",
     platforms: [.iOS(.v15), .macOS(.v12)],
     products: [
-        // What the app and its notification service extension share.
+        // What the app and its extensions share.
         .library(name: "IoliteShared", targets: ["IoliteShared"]),
         .library(name: "IoliteNotifications", targets: ["IoliteNotifications"]),
     ],
@@ -27,5 +27,6 @@ let package = Package(
             dependencies: ["IoliteNotifications"],
             resources: [.copy("Fixtures")]
         ),
+        .testTarget(name: "IoliteSharedTests", dependencies: ["IoliteShared"]),
     ]
 )
