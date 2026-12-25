@@ -19,6 +19,7 @@ jobs:
     name: Test (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         shard: [1, 2, 3]
     steps:
@@ -47,8 +48,18 @@ jobs:
         run: flutter test --total-shards 3 --shard-index $((${{ matrix.shard }} - 1))
 
   android:
-    name: Android
+    name: Android (${{ matrix.package }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - package: android
+            apk: app-release.apk
+          # Splitting drops the other ABIs of the plugins too. The flag keeps the
+          # versionCode of the universal APK, so that one updates the other.
+          - package: android-arm64
+            apk: app-arm64-v8a-release.apk
+            options: --split-per-abi --target-platform android-arm64 -P force-version-code-ignoring-abi=true
     steps:
       - uses: actions/checkout@v7
 
@@ -83,20 +94,16 @@ jobs:
           keyPassword=$KEYSTORE_PASSWORD
           PROPERTIES
 
-      # Splitting drops the other ABIs of the plugins too. The flag keeps the
-      # versionCode of the universal APK, so that one updates the other.
       - name: Build
         run: |
           version=$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)
           mkdir dist
-          flutter build apk --release
-          mv build/app/outputs/flutter-apk/app-release.apk "dist/iolite-$version-android.apk"
-          flutter build apk --release --split-per-abi --target-platform android-arm64 -P force-version-code-ignoring-abi=true
-          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/iolite-$version-android-arm64.apk"
+          flutter build apk --release ${{ matrix.options }}
+          mv build/app/outputs/flutter-apk/${{ matrix.apk }} "dist/iolite-$version-${{ matrix.package }}.apk"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: iolite-android
+          name: iolite-${{ matrix.package }}
           path: dist/*
           if-no-files-found: error
 
@@ -180,7 +187,9 @@ jobs:
           path: packages
 
       - name: Start iolite
-        run: docker run --rm -v "$PWD:/work" -w /work ${{ matrix.image }} sh .github/scripts/try-linux.sh
+        run: |
+          chmod +x packages/*.AppImage
+          docker run --rm --cap-add IPC_LOCK -v "$PWD:/work" -w /work ${{ matrix.image }} sh .github/scripts/try-linux.sh
 
       - uses: actions/upload-artifact@v7
         if: always()

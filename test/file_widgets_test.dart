@@ -25,6 +25,7 @@ import 'package:iolite/src/storage/local_file.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/pasted_files.dart' show canCopyImages;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_blossom.dart';
@@ -243,7 +244,7 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Copy the image'), findsNothing);
-  });
+  }, skip: !canCopyImages);
 
   testWidgets('a right click on an image offers to copy it', (tester) async {
     final copied = <Object?>[];
@@ -274,7 +275,7 @@ void main() {
     expect(copied, [_png]);
     expect(find.text('Copy the image'), findsNothing);
     expect(find.text('The image could not be copied.'), findsNothing);
-  });
+  }, skip: !canCopyImages);
 
   testWidgets('a PDF says what it is and waits to be saved', (tester) async {
     final message = await fileMessage(

@@ -23,14 +23,18 @@ dependencies:
   - libsecret-1-0
   - libmpv2
   - libepoxy0
+  - libegl1
+  - libgles2
+  - libpulse0
   - libx11-6
   - libxi6
   - libgstreamer1.0-0
   - libgstreamer-plugins-base1.0-0
   - gstreamer1.0-plugins-base
   - gstreamer1.0-plugins-good
-# To play and record the voice messages.
+# A keyring, which holds the keys, and what plays and records voice messages.
 recommended_dependencies:
+  - gnome-keyring | kwallet6 | libkf5wallet-bin | keepassxc
   - gstreamer1.0-libav
   - ffmpeg
   - pulseaudio-utils

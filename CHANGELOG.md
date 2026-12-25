@@ -25,8 +25,10 @@ Good to know:
 | --- | --- |
 | Android 7 or newer | `android-arm64.apk` for almost every phone, `android.apk` for the others |
 | Ubuntu 24.04, Debian 13 or newer | `linux-x64.deb` |
-| Other Linux | `linux-x64.AppImage`, which needs GTK 3 and GStreamer with its base and good plugins |
+| Other Linux, of 2024 or newer | `linux-x64.AppImage`, which needs GTK 3, and GStreamer with its base and good plugins |
 | macOS 12 or newer | `macos.dmg`, for Apple and Intel processors |
 | Windows 10 or newer | `windows-x64-setup.exe`, or `windows-x64.zip` to run it without installing |
+
+On Linux, iolite keeps your keys in the keyring of the desktop, such as GNOME Keyring or KWallet, and does not open without one.
 
 Windows does not know the publisher of iolite yet: at the first start, SmartScreen asks to confirm with "More info", then "Run anyway".
