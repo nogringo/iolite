@@ -1145,6 +1145,7 @@ class Session extends ChangeNotifier {
     if (_closed) return;
     try {
       if (event.kind == kPrivateRelaysKind) {
+        if (status == SessionStatus.needsDataKey) return;
         final state = await _privateRelaysList!.take(event);
         if (state != null && !_closed) _takeDataRelays(state);
         return;
@@ -1192,6 +1193,8 @@ class Session extends ChangeNotifier {
       case SelfListUnknown():
         _set(SessionStatus.unknown, problem: state);
     }
+    // the signer is not asked for them before a data key can use them
+    if (status == SessionStatus.needsDataKey) return;
     // after the list, for a signer that asks the user
     await refreshDataRelays();
   }
@@ -1252,6 +1255,7 @@ class Session extends ChangeNotifier {
       _set(SessionStatus.needsDataKey);
       return;
     }
+    final wasWaiting = status == SessionStatus.needsDataKey;
     final current = chat;
     if (current != null) {
       current.updateList(list);
@@ -1261,6 +1265,9 @@ class Session extends ChangeNotifier {
       onChat?.call(this, started);
     }
     _set(_statusWithKeys);
+    if (wasWaiting && status == SessionStatus.loading) {
+      await refreshDataRelays();
+    }
   }
 
   /// Names [signer] as the first data key of the identity. When the identity

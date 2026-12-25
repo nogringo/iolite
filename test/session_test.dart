@@ -206,6 +206,23 @@ void main() {
     ),
   );
 
+  /// The data key list of Alice, as another device writes it.
+  Future<Nip01Event> keyList(String dataPubkey, {int? createdAt}) async =>
+      alice.sign(
+        Nip01Event(
+          pubkey: alice.publicKey,
+          kind: kDataKeyListKind,
+          tags: const [],
+          content: await alice.encryptNip44(
+            plaintext: DataKeyList(
+              keys: [DataKey(pubkey: dataPubkey, scope: kDmScope)],
+            ).toJsonString(),
+            recipientPubkey: alice.publicKey,
+          ),
+          createdAt: createdAt,
+        ),
+      );
+
   Nip01Event? published() => relay
       .matchingEvents(
         Filter(kinds: [kPrivateRelaysKind], authors: [alice.publicKey]),
@@ -449,17 +466,48 @@ void main() {
     final signer = MoodySigner(
       _factory.create((alice as Bip340Signer).privateKey!),
     )..refuses = true;
+    relay.publish(await keyList(aliceData.publicKey));
+    final session = await open(identity: signer);
+    await _until(() => session.status == SessionStatus.unknown);
+    expect(signer.asked, 1);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(signer.asked, 1);
+    expect(session.problem!.problem, SelfListProblem.notDecrypted);
+  });
+
+  test('an identity is asked for nothing before its first data key is '
+      'chosen', () async {
+    final signer = MoodySigner(
+      _factory.create((alice as Bip340Signer).privateKey!),
+    );
     relay.publish(
       await privateRelays([
         ['relay', data.url],
       ]),
     );
     final session = await open(identity: signer);
-    await _until(() => session.relaysProblem != null);
-    expect(signer.asked, 1);
+    await _until(() => session.status == SessionStatus.needsDataKey);
     await Future<void>.delayed(const Duration(seconds: 1));
-    expect(signer.asked, 1);
-    expect(session.relaysProblem!.problem, SelfListProblem.notDecrypted);
+    expect(signer.asked, 0);
+
+    await session.setUpDataKey(aliceData);
+    expect(session.status, SessionStatus.ready);
+    expect(session.chat!.dataRelays, [data.url]);
+  });
+
+  test('a first data key another device names meanwhile opens iolite '
+      'here', () async {
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ]),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+
+    relay.publish(await keyList(aliceData.publicKey));
+    await _until(() => session.status == SessionStatus.ready);
+    expect(session.chat!.dataRelays, [data.url]);
   });
 
   test('a data key another device replaces meanwhile is not written to any '
@@ -477,22 +525,7 @@ void main() {
     expect(session.chat!.canWrite, isTrue);
 
     final next = _factory.createWithNewKeyPair();
-    relay.publish(
-      await alice.sign(
-        Nip01Event(
-          pubkey: alice.publicKey,
-          kind: kDataKeyListKind,
-          tags: const [],
-          content: await alice.encryptNip44(
-            plaintext: DataKeyList(
-              keys: [DataKey(pubkey: next.publicKey, scope: kDmScope)],
-            ).toJsonString(),
-            recipientPubkey: alice.publicKey,
-          ),
-          createdAt: now + 5,
-        ),
-      ),
-    );
+    relay.publish(await keyList(next.publicKey, createdAt: now + 5));
     await _until(() => !session.chat!.canWrite);
     expect(session.chat!.unreachableKeys.single.pubkey, next.publicKey);
 

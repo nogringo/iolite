@@ -383,7 +383,7 @@ The backup is one text with the nsec of the identity on its first line, then one
 1. Log in with the identity.
 2. Fetch and decrypt the list: one identity decryption.
 3. No list, or no `dm` key: one tap makes a data key on this device. The user may pick a signer type for it instead.
-4. Fetch and decrypt the private relays: one identity decryption. No list: iolite publishes the recommended relays, before the data key list so that no screen asks for them. One identity encryption and one signature.
+4. Fetch and decrypt the private relays: one identity decryption, which waits for that choice, so that the signer asks nothing the user did not start. No list: iolite publishes the recommended relays, before the data key list so that no screen asks for them. One identity encryption and one signature.
 5. Publish the data key list: one identity encryption and one signature. A key made in one tap is to be backed up, as for a new account. Logging out asks nothing, since the data keys stay on the device.
 6. From here the data keys work alone.
 
