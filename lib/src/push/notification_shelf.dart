@@ -220,6 +220,8 @@ class DesktopShelf implements NotificationShelf {
 
   @override
   Future<String?> launchPayload() async {
+    // the plugin throws there
+    if (defaultTargetPlatform == TargetPlatform.linux) return null;
     final launch = await _plugin.getNotificationAppLaunchDetails();
     if (launch == null || !launch.didNotificationLaunchApp) return null;
     return launch.notificationResponse?.payload;
