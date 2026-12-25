@@ -1,0 +1,36 @@
+display_name: iolite
+package_name: iolite
+maintainer:
+  name: Russell
+  email: npub1kg4sdvz3l4fr99n2jdz2vdxe2mpacva87hkdetv76ywacsfq5leqquw5te@uid.ovh
+priority: optional
+section: net
+installed_size: 130000
+icon: linux/icon.png
+generic_name: Nostr private messages
+categories:
+  - Network
+  - InstantMessaging
+keywords:
+  - nostr
+  - chat
+  - messages
+startup_notify: true
+# Matches the GTK app id, which is the window class under Wayland.
+startup_wm_class: com.nogringo.iolite
+dependencies:
+  - libgtk-3-0t64 | libgtk-3-0
+  - libsecret-1-0
+  - libmpv2
+  - libepoxy0
+  - libx11-6
+  - libxi6
+  - libgstreamer1.0-0
+  - libgstreamer-plugins-base1.0-0
+  - gstreamer1.0-plugins-base
+  - gstreamer1.0-plugins-good
+# To play and record the voice messages.
+recommended_dependencies:
+  - gstreamer1.0-libav
+  - ffmpeg
+  - pulseaudio-utils

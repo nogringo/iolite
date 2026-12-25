@@ -1,0 +1,11 @@
+display_name: iolite
+icon: linux/icon.png
+generic_name: Nostr private messages
+categories:
+  - Network
+  - InstantMessaging
+keywords:
+  - nostr
+  - chat
+  - messages
+startup_notify: true

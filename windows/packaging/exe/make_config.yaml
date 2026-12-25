@@ -1,0 +1,13 @@
+script_template: setup.iss
+app_id: com.nogringo.iolite
+display_name: iolite
+executable_name: iolite.exe
+publisher_name: Nogringo
+publisher_url: https://github.com/nogringo/iolite
+install_dir_name: '{autopf}\iolite'
+setup_icon_file: windows/runner/resources/app_icon.ico
+# For the user alone: no administrator is asked.
+privileges_required: lowest
+locales:
+  - en
+  - fr

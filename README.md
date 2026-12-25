@@ -6,6 +6,10 @@ The web version runs at https://iolite.uid.ovh/. Each push to `main` [builds and
 
 [docs/data-keys.md](docs/data-keys.md) is the protocol: the event that lists the data keys, the relays that hold their data, what is stored under them, and how each signer type reaches them.
 
+## Install
+
+The [latest release](https://github.com/nogringo/iolite/releases/latest) has the packages for Android, Linux, macOS and Windows, and says which file is for which system. On an iPhone or an iPad, add https://iolite.uid.ovh/ to the home screen.
+
 ## What the identity is asked
 
 - One encryption and one signature per recipient of a message, as much again to take it back, and twice as much to edit it.
@@ -58,6 +62,15 @@ Building for Linux needs GStreamer, which plays the sounds and films the QR code
 iOS and macOS take the Swift package of [apple/](apple/), which the app and its extensions share. Its tests run with `swift test --build-system native` in that folder: the default build system of Xcode 27 does not link them. A build for a device, and any build for macOS, needs a provisioning profile with Push Notifications and App Groups, and one with App Groups for the share extension of iOS, which Xcode makes once signed in to the team.
 
 The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_devices.dart) run two accounts against a local relay and check where each wrap lands: [chat_service_test.dart](test/chat_service_test.dart) for the messages, [chat_relays_test.dart](test/chat_relays_test.dart), [chat_changes_test.dart](test/chat_changes_test.dart) for what is edited or leaves, and [chat_files_test.dart](test/chat_files_test.dart). [calls_test.dart](test/calls_test.dart) does the same for the calls, with a stand-in for WebRTC. They wait less than the app does, see [test/quick_delays.dart](test/quick_delays.dart).
+
+## Release
+
+1. Raise the version and the build number in [pubspec.yaml](pubspec.yaml), and give the version its section in [CHANGELOG.md](CHANGELOG.md), which becomes the text of the release.
+2. Push the tag `v<version>`. [release.yml](.github/workflows/release.yml) runs the tests, makes the packages of Android, Linux and Windows, starts those of Linux and Windows, and puts them all in a draft release. Started by hand, it does the same without a release.
+3. On a Mac whose Xcode is signed in to the team, run `tool/release_macos.sh`, which has Apple notarize the app, then add the disk image to the draft: `gh release upload v<version> build/macos/release/*.dmg`.
+4. Publish the draft.
+
+The packages of Android are signed with the key in the secrets `ANDROID_KEYSTORE_BASE64` (a PKCS #12 file, whose key is named `iolite`) and `ANDROID_KEYSTORE_PASSWORD`. Android only updates iolite with a package signed by that same key. A build from source takes the debug key, unless `android/key.properties` names another.
 
 ## Message requests
 
