@@ -60,7 +60,7 @@
   "yourIdentityRole": "Signe ce que les autres lisent, et ouvre les messages que vous recevez.",
   "yourDataKey": "Votre clé de données",
   "yourDataKeyRole": "Garde une copie des messages que vous envoyez et recevez, vos brouillons et ce que vous avez lu. Elle ne peut pas parler en votre nom.",
-  "identitySignsKeyList": "Une fois votre choix fait, votre identité chiffre et signe la liste qui nomme cette clé. Si elle n'a pas encore de relais privés, elle nomme de même ceux qu'iolite recommande, que vous pourrez changer.",
+  "signerAsksToApproveKey": "Votre signeur vous demandera d'approuver ce choix.",
 
   "messages": "Messages",
   "newConversation": "Nouvelle conversation",
@@ -339,8 +339,8 @@
 
   "bunkerAsksApproval": "Votre bunker vous demande d'approuver à l'adresse :",
   "dismiss": "Ignorer",
-  "identitySignerWaiting": "{count, plural, =1{Le signeur de votre identité a 1 demande en attente} other{Le signeur de votre identité a {count} demandes en attente}}",
-  "dataSignerWaiting": "{count, plural, =1{Le signeur de votre clé de données a 1 demande en attente} other{Le signeur de votre clé de données a {count} demandes en attente}}",
+  "identitySignerWaiting": "{count, plural, =1{Approuvez la demande dans le signeur de votre identité} other{Approuvez les {count} demandes dans le signeur de votre identité}}",
+  "dataSignerWaiting": "{count, plural, =1{Approuvez la demande dans le signeur de votre clé de données} other{Approuvez les {count} demandes dans le signeur de votre clé de données}}",
 
   "isYourIdentity": "C'est votre identité. Dans votre signeur, passez au compte que vous réservez aux données, puis réessayez.",
   "notTheListedKey": "Ce n'est pas la clé que votre liste nomme. Choisissez le compte correspondant.",

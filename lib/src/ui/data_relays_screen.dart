@@ -7,6 +7,7 @@ import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'identity_menu.dart';
 import 'l10n.dart';
+import 'pending_requests.dart';
 import 'relay_note.dart';
 import 'relay_tile.dart';
 import 'relays_dialog.dart';
@@ -72,62 +73,64 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
     return Scaffold(
       appBar: AppBar(actions: [IdentityMenu(session: _session)]),
       body: SafeArea(
-        child: CenteredScroll(
-          maxWidth: 480,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const KeyMark(KeyAxis.data),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        l10n.chooseDataRelays,
-                        style: theme.textTheme.headlineMedium,
+        child: BelowRequests(
+          child: CenteredScroll(
+            maxWidth: 480,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const KeyMark(KeyAxis.data),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          l10n.chooseDataRelays,
+                          style: theme.textTheme.headlineMedium,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(l10n.chooseDataRelaysBody),
-              const SizedBox(height: 12),
-              Text(l10n.recommendedDataRelaysBody),
-              const SizedBox(height: 12),
-              for (final relay in recommendedDataRelays)
-                RelayTile(services: _session.services, relay: relay),
-              const SizedBox(height: 20),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton(
-                    onPressed: _busy ? null : _useRecommended,
-                    child: Text(l10n.useTheseRelays),
-                  ),
-                  TextButton(
-                    onPressed: _busy ? null : _chooseOthers,
-                    child: Text(l10n.chooseOtherRelays),
-                  ),
-                ],
-              ),
-              if (_failure case final failure?) ...[
-                const SizedBox(height: 12),
-                ErrorText(failure),
-              ],
-              if (_busy) ...[
+                  ],
+                ),
                 const SizedBox(height: 16),
-                LinearProgressIndicator(semanticsLabel: l10n.working),
+                Text(l10n.chooseDataRelaysBody),
+                const SizedBox(height: 12),
+                Text(l10n.recommendedDataRelaysBody),
+                const SizedBox(height: 12),
+                for (final relay in recommendedDataRelays)
+                  RelayTile(services: _session.services, relay: relay),
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton(
+                      onPressed: _busy ? null : _useRecommended,
+                      child: Text(l10n.useTheseRelays),
+                    ),
+                    TextButton(
+                      onPressed: _busy ? null : _chooseOthers,
+                      child: Text(l10n.chooseOtherRelays),
+                    ),
+                  ],
+                ),
+                if (_failure case final failure?) ...[
+                  const SizedBox(height: 12),
+                  ErrorText(failure),
+                ],
+                if (_busy) ...[
+                  const SizedBox(height: 16),
+                  LinearProgressIndicator(semanticsLabel: l10n.working),
+                ],
+                const SizedBox(height: 16),
+                Text(
+                  l10n.identityPublishesDataRelays,
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
-              const SizedBox(height: 16),
-              Text(
-                l10n.identityPublishesDataRelays,
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
+            ),
           ),
         ),
       ),

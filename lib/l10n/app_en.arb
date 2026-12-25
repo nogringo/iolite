@@ -130,7 +130,7 @@
   "yourIdentityRole": "Signs what others read, and opens the messages you receive.",
   "yourDataKey": "Your data key",
   "yourDataKeyRole": "Keeps a copy of the messages you send and receive, your drafts and what you have read. It cannot speak for you.",
-  "identitySignsKeyList": "Once you have chosen, your identity encrypts and signs the list that names this key. If it has no private relays yet, it names those iolite recommends the same way, and you can change them later.",
+  "signerAsksToApproveKey": "Your signer will ask you to approve this choice.",
 
   "messages": "Messages",
   "newConversation": "New conversation",
@@ -885,13 +885,13 @@
     "description": "Followed by the address of the page where the bunker asks for approval"
   },
   "dismiss": "Dismiss",
-  "identitySignerWaiting": "{count, plural, =1{Your identity signer has 1 request waiting} other{Your identity signer has {count} requests waiting}}",
+  "identitySignerWaiting": "{count, plural, =1{Approve the request in your identity signer} other{Approve the {count} requests in your identity signer}}",
   "@identitySignerWaiting": {
     "placeholders": {
       "count": { "type": "int" }
     }
   },
-  "dataSignerWaiting": "{count, plural, =1{Your data key signer has 1 request waiting} other{Your data key signer has {count} requests waiting}}",
+  "dataSignerWaiting": "{count, plural, =1{Approve the request in your data key signer} other{Approve the {count} requests in your data key signer}}",
   "@dataSignerWaiting": {
     "placeholders": {
       "count": { "type": "int" }

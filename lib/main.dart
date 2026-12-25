@@ -104,20 +104,18 @@ class IoliteApp extends StatelessWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       theme: IoliteTheme.light,
       darkTheme: IoliteTheme.dark,
-      builder: (context, child) => Stack(
-        children: [
-          CallLayer(
-            calls: services.calls,
-            profiles: services.profiles,
-            hasSeveralIdentities: () => services.identities.length > 1,
-            onAnswer: (call, {required withCamera}) =>
-                unawaited(services.answer(call, withCamera: withCamera)),
-            mayLeave: () async => await services.systemCalls?.unlock() ?? true,
-            isPhone: WebRtcLink.hasEarpiece,
-            child: child ?? const SizedBox.shrink(),
-          ),
-          PendingRequests(services: services),
-        ],
+      builder: (context, child) => PendingRequests(
+        services: services,
+        child: CallLayer(
+          calls: services.calls,
+          profiles: services.profiles,
+          hasSeveralIdentities: () => services.identities.length > 1,
+          onAnswer: (call, {required withCamera}) =>
+              unawaited(services.answer(call, withCamera: withCamera)),
+          mayLeave: () async => await services.systemCalls?.unlock() ?? true,
+          isPhone: WebRtcLink.hasEarpiece,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       home: _Root(services: services),
     ),
