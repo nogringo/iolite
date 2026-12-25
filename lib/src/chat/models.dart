@@ -617,6 +617,9 @@ class Conversation {
 
 String readMarkerOf(String conversationId) => 'iolite:read:$conversationId';
 String draftOf(String conversationId) => 'iolite:draft:$conversationId';
+
+/// The id of the message the draft answers.
+String draftReplyOf(String conversationId) => 'iolite:reply:$conversationId';
 String settingsOf(String conversationId) =>
     'iolite:conversation:$conversationId';
 const kBlockedState = 'iolite:blocked';

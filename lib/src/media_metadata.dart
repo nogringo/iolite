@@ -238,18 +238,26 @@ const _filmTypes = {
   'video/3gpp2',
 };
 
-/// Empties, in [film] itself, the boxes that say where and with what it was
-/// shot. They stay as free space of the same size, since a film names its frames
-/// by their place in the file. False, and [film] as it was, when this cannot
-/// clean it.
+/// The handlers of the tracks that are neither seen, heard nor read: what an
+/// action camera or a phone measured all along, its position first of all.
+const _measures = {'meta', 'camm', 'data', 'fdsc', 'nrtm', 'priv', 'psmd'};
+
+/// Empties, in [film] itself, the boxes and the tracks that say where and with
+/// what it was shot. They stay as free space of the same size, since a film
+/// names its frames by their place in the file. False, and [film] as it was,
+/// when this cannot clean it.
 Future<bool> cleanFilm(LocalFile film, String mimeType) async =>
     _filmTypes.contains(mimeType) && await film.edit(_cleanMovie);
 
 bool _cleanMovie(FileBytes film) {
   final emptied = <_Box>[];
+  final wiped = <_Range>[];
   void look(List<_Box> boxes) {
     for (final box in boxes) {
       switch (box.type) {
+        case 'trak' when _measures.contains(_handlerOf(film, box)):
+          wiped.addAll(_samplesOf(film, box));
+          emptied.add(box);
         case 'moov' || 'trak' || 'moof' || 'traf':
           look(_boxesOf(film, box.body, box.end));
         case 'udta' || 'meta' || 'uuid':
@@ -262,20 +270,101 @@ bool _cleanMovie(FileBytes film) {
     final boxes = _boxesOf(film, 0, film.length);
     if (!boxes.any((box) => box.type == 'moov')) return false;
     look(boxes);
+    final media = boxes.where((box) => box.type == 'mdat');
+    bool isMedia(_Range range) =>
+        media.any((box) => range.start >= box.body && range.end <= box.end);
+    if (!wiped.every(isMedia)) return false;
+    // the pieces of a film in fragments say themselves where their samples are
+    final hasMeasures = emptied.any((box) => box.type == 'trak');
+    if (hasMeasures && boxes.any((box) => box.type == 'moof')) return false;
   } on FormatException {
+    return false;
+  } on RangeError {
     return false;
   }
   final zeros = Uint8List(64 * 1024);
-  for (final box in emptied) {
-    film.write(box.start + 4, ascii.encode('free'));
-    for (var at = box.body; at < box.end; at += zeros.length) {
+  void wipe(int start, int end) {
+    for (var at = start; at < end; at += zeros.length) {
       film.write(
         at,
-        Uint8List.sublistView(zeros, 0, min(zeros.length, box.end - at)),
+        Uint8List.sublistView(zeros, 0, min(zeros.length, end - at)),
       );
     }
   }
+
+  for (final box in emptied) {
+    film.write(box.start + 4, ascii.encode('free'));
+    wipe(box.body, box.end);
+  }
+  for (final (:start, :end) in wiped) {
+    wipe(start, end);
+  }
   return true;
+}
+
+typedef _Range = ({int start, int end});
+
+/// The box down the [path] in [box], null without one.
+_Box? _boxAt(FileBytes film, _Box box, List<String> path) {
+  _Box? found = box;
+  for (final type in path) {
+    if (found == null) return null;
+    found = _boxesOf(
+      film,
+      found.body,
+      found.end,
+    ).where((box) => box.type == type).firstOrNull;
+  }
+  return found;
+}
+
+String? _handlerOf(FileBytes film, _Box track) =>
+    switch (_boxAt(film, track, const ['mdia', 'hdlr'])) {
+      final handler? => latin1.decode(film.read(handler.body + 8, 4)),
+      null => null,
+    };
+
+/// Where the samples of [track] are in [film], a chunk at a time.
+List<_Range> _samplesOf(FileBytes film, _Box track) {
+  final table = _boxAt(film, track, const ['mdia', 'minf', 'stbl']);
+  if (table == null) throw const FormatException();
+  final boxes = {
+    for (final box in _boxesOf(film, table.body, table.end)) box.type: box,
+  };
+  ByteData read(_Box? box) => box == null
+      ? throw const FormatException()
+      : ByteData.sublistView(film.read(box.body, box.end - box.body));
+
+  final sizes = read(boxes['stsz']), runs = read(boxes['stsc']);
+  final isWide = boxes['stco'] == null;
+  final places = read(boxes[isWide ? 'co64' : 'stco']);
+  // each has a version and flags first
+  final sizeOfAll = sizes.getUint32(4), samples = sizes.getUint32(8);
+  int sizeOf(int sample) =>
+      sizeOfAll > 0 ? sizeOfAll : sizes.getUint32(12 + sample * 4);
+
+  final ranges = <_Range>[];
+  final runCount = runs.getUint32(4), chunks = places.getUint32(4);
+  var sample = 0, run = -1, perChunk = 0;
+  for (var chunk = 0; chunk < chunks && sample < samples; chunk++) {
+    // a run goes on until the first chunk of the next one, counted from 1
+    while (run + 1 < runCount &&
+        runs.getUint32(8 + (run + 1) * 12) <= chunk + 1) {
+      run++;
+      perChunk = runs.getUint32(8 + run * 12 + 4);
+    }
+    final start = isWide
+        ? places.getUint32(8 + chunk * 8) * 0x100000000 +
+              places.getUint32(12 + chunk * 8)
+        : places.getUint32(8 + chunk * 4);
+    var end = start;
+    for (var i = 0; i < perChunk && sample < samples; i++) {
+      end += sizeOf(sample++);
+    }
+    ranges.add((start: start, end: end));
+  }
+  if (sample < samples) throw const FormatException();
+  return ranges;
 }
 
 /// Empties the Exif and XMP items of a HEIF image where they are. Its

@@ -16,20 +16,31 @@ class LocalFile {
 
   static Future<LocalFile> of(Uint8List bytes) async => LocalFile._(bytes);
 
-  /// One that holds [data], and tells [onWritten] how much came. Throws a
-  /// [FileOverLimitException] over [maxBytes].
+  /// One that holds [data], and tells [onWritten] how much it has. Throws a
+  /// [FileOverLimitException] over [maxBytes]. [onCut] gets what came before
+  /// [data] was cut, and [after] is such a file, from which [data] goes on.
   static Future<LocalFile> write(
     Stream<List<int>> data, {
+    LocalFile? after,
     int? maxBytes,
     void Function(int length)? onWritten,
+    void Function(LocalFile cut)? onCut,
   }) async {
     final bytes = BytesBuilder(copy: false);
-    await for (final piece in data) {
-      bytes.add(piece);
-      if (maxBytes != null && bytes.length > maxBytes) {
-        throw const FileOverLimitException();
+    if (after != null) bytes.add(after._bytes);
+    try {
+      await for (final piece in data) {
+        bytes.add(piece);
+        if (maxBytes != null && bytes.length > maxBytes) {
+          throw const FileOverLimitException();
+        }
+        onWritten?.call(bytes.length);
       }
-      onWritten?.call(bytes.length);
+    } on FileOverLimitException {
+      rethrow;
+    } catch (_) {
+      if (bytes.isNotEmpty) onCut?.call(LocalFile._(bytes.takeBytes()));
+      rethrow;
     }
     return LocalFile._(bytes.takeBytes());
   }

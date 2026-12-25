@@ -69,18 +69,22 @@ class LocalFile {
     return LocalFile._(path, bytes.length);
   });
 
-  /// A temporary file that holds [data], and tells [onWritten] how much came.
+  /// A temporary file that holds [data], and tells [onWritten] how much it has.
   /// Throws a [FileOverLimitException] over [maxBytes], and leaves nothing when
-  /// it throws.
+  /// it throws, but what came before [data] was cut when [onCut] takes it.
+  ///
+  /// [after] is one that was cut: [data] goes on from there, in the same file.
   static Future<LocalFile> write(
     Stream<List<int>> data, {
+    LocalFile? after,
     int? maxBytes,
     void Function(int length)? onWritten,
+    void Function(LocalFile cut)? onCut,
   }) => onDisk(() async {
-    final path = await newPath();
-    var length = 0;
+    final path = after?.path ?? await newPath();
+    var length = after?.length ?? 0;
     try {
-      final file = await File(path).open(mode: FileMode.writeOnly);
+      final file = await File(path).open(mode: FileMode.writeOnlyAppend);
       try {
         await for (final piece in data) {
           length += piece.length;
@@ -93,8 +97,13 @@ class LocalFile {
       } finally {
         await file.close();
       }
-    } catch (_) {
-      await deleteEntry(File(path).parent);
+    } catch (e) {
+      final isCut = e is! FileOverLimitException && e is! FileSystemException;
+      if (onCut != null && isCut && length > 0) {
+        onCut(LocalFile._(path, length));
+      } else {
+        await deleteEntry(File(path).parent);
+      }
       rethrow;
     }
     return LocalFile._(path, length);

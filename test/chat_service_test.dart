@@ -216,6 +216,78 @@ void main() {
     expect(dataOf(relay, aliceData.publicKey).single.dTag, first.dTag);
   });
 
+  test('the message a draft answers follows the draft to the other '
+      'devices', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    final other = await open(identity: alice, dataKeys: [aliceData]);
+    await a.chat.send({bob.publicKey}, 'helo');
+    await until(() => contentsOf(other).isNotEmpty);
+    final conversation = a.chat.conversations.single;
+    String? answeredOn(Device device) =>
+        device.chat.draftReply(conversation.id)?.content;
+    expect(answeredOn(a), isNull);
+
+    a.chat.setDraftReply(conversation.id, named(conversation, 'helo'));
+    expect(answeredOn(a), 'helo');
+    await until(() => answeredOn(other) == 'helo');
+
+    // it is the message as it is now
+    await a.chat.editMessage(named(conversation, 'helo'), 'hello');
+    await until(() => answeredOn(other) == 'hello');
+    expect(answeredOn(a), 'hello');
+
+    await a.chat.deleteMessage(named(conversation, 'hello'));
+    await until(() => answeredOn(other) == null);
+    expect(answeredOn(a), isNull);
+
+    await a.chat.send({bob.publicKey}, 'again');
+    a.chat.setDraftReply(conversation.id, named(conversation, 'again'));
+    await until(() => answeredOn(other) == 'again');
+    other.chat.setDraftReply(conversation.id, null);
+    await until(() => answeredOn(a) == null);
+  });
+
+  test(
+    'a draft still answers a message too old to be read at launch',
+    () async {
+      final store = newStore();
+      final rumors = [
+        for (var at = 0; at < 600; at++)
+          Nip01Event(
+            pubkey: alice.publicKey,
+            kind: kChatMessageKind,
+            tags: [
+              ['p', bob.publicKey],
+            ],
+            content: 'message $at',
+            createdAt: 1767225600 + at * 60,
+          ),
+      ];
+      await store.write(Tables.messages, {
+        for (final rumor in rumors) rumor.id: rumor.toJsonString(),
+      });
+      final conversationId = conversationIdOf({alice.publicKey, bob.publicKey});
+      final before = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      before.chat.setDraftReply(
+        conversationId,
+        ChatMessage.fromRumor(rumors.first),
+      );
+      await devices.removeLast().close();
+
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      expect(a.chat.conversations.single.messages.length, lessThan(600));
+      expect(a.chat.draftReply(conversationId)?.content, 'message 0');
+    },
+  );
+
   test('a state written at two addresses keeps one', () async {
     final name = draftOf(conversationIdOf({alice.publicKey, bob.publicKey}));
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 60;

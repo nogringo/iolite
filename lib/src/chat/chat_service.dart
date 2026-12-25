@@ -674,14 +674,23 @@ class ChatService extends ChangeNotifier {
   /// The message [message] answers or cites, as it names it and as it is now.
   (String, ChatMessage)? _answeredBy(ChatMessage message) {
     for (final id in [?message.replyTo, ...message.cited]) {
-      final held = _heldIdOf(id);
-      final answered = held == null ? null : _messages[held] ?? _quoted[held];
-      if (answered == null || isBlocked(answered.sender)) continue;
-      if (answered.conversationId == message.conversationId) {
+      if (_shownIn(message.conversationId, id) case final answered?) {
         return (id, answered);
       }
     }
     return null;
+  }
+
+  /// The message [id] as it is now, when it is one of [conversationId] that
+  /// was read and that its sender shows.
+  ChatMessage? _shownIn(String conversationId, String id) {
+    final held = _heldIdOf(id);
+    final message = held == null ? null : _messages[held] ?? _quoted[held];
+    return message == null ||
+            message.conversationId != conversationId ||
+            isBlocked(message.sender)
+        ? null
+        : message;
   }
 
   /// What [message] says, without the address of the message it is shown
@@ -760,6 +769,12 @@ class ChatService extends ChangeNotifier {
 
   String draft(String conversationId) =>
       _state[draftOf(conversationId)]?.content ?? '';
+
+  /// The message the draft of [conversationId] answers.
+  ChatMessage? draftReply(String conversationId) {
+    final id = _state[draftReplyOf(conversationId)]?.content ?? '';
+    return id.isEmpty ? null : _shownIn(conversationId, id);
+  }
 
   Map<String, Object?> _settingsOf(String conversationId) =>
       settingsIn(_state[settingsOf(conversationId)]?.content);
@@ -950,6 +965,7 @@ class ChatService extends ChangeNotifier {
       _keepRead(conversation.readBack(read));
     });
     await _readQuotedBy(_messages.values.toList());
+    await _readDraftReplies(_state.keys);
     if (gone.isNotEmpty) await _clear(gone);
   }
 
@@ -1156,18 +1172,33 @@ class ChatService extends ChangeNotifier {
   }
 
   /// Reads what [messages] quote from further back in their conversations.
-  Future<void> _readQuotedBy(Iterable<ChatMessage> messages) async {
+  Future<void> _readQuotedBy(Iterable<ChatMessage> messages) => _readNamed([
+    for (final message in messages)
+      for (final id in [?message.replyTo, ...message.cited])
+        (id, message.conversationId),
+  ]);
+
+  static final _draftReplyPrefix = draftReplyOf('');
+
+  /// Reads what the drafts answer, for those of the [states] that say it.
+  Future<void> _readDraftReplies(Iterable<String> states) => _readNamed([
+    for (final name in states)
+      if (name.startsWith(_draftReplyPrefix))
+        if (_state[name]?.content case final id? when id.isNotEmpty)
+          (id, name.substring(_draftReplyPrefix.length)),
+  ]);
+
+  /// Reads the messages [named], each by its id and in its conversation.
+  Future<void> _readNamed(Iterable<(String, String)> named) async {
     final further = <MessageHeader>[];
-    for (final message in messages) {
-      for (final named in [?message.replyTo, ...message.cited]) {
-        final id = _heldIdOf(named) ?? named;
-        if (isRead(id) || _quoted.containsKey(id)) continue;
-        final header = _headers[id];
-        if (header == null) {
-          _awaited.add(id);
-        } else if (header.conversationId == message.conversationId) {
-          further.add(header);
-        }
+    for (final (name, conversationId) in named) {
+      final id = _heldIdOf(name) ?? name;
+      if (isRead(id) || _quoted.containsKey(id)) continue;
+      final header = _headers[id];
+      if (header == null) {
+        _awaited.add(id);
+      } else if (header.conversationId == conversationId) {
+        further.add(header);
       }
     }
     if (further.isEmpty) return;
@@ -1561,10 +1592,12 @@ class ChatService extends ChangeNotifier {
 
   Future<void> _take(Nip01Event event) async {
     if (_disposed) return;
+    // NIP-40: a relay may still serve what expired
+    final isExpired = _isPast(expirationOf(event));
+    if (isExpired) await _deleteExpired(event);
     if (!_knownEvents.add(event.id)) return _linkKnown(event);
     String? rumorId;
-    // NIP-40: a relay may still serve what expired
-    if (!_isPast(expirationOf(event))) {
+    if (!isExpired) {
       try {
         rumorId = await _open(event);
       } on SignerRequestException {
@@ -1579,6 +1612,19 @@ class ChatService extends ChangeNotifier {
     if (rumorId != null) _rumorIn[event.id] = rumorId;
     await store.markKnown(event.id, rumorId: rumorId ?? '');
     if (_unopened.remove(event.id)) await store.deleteUnopened(event.id);
+  }
+
+  /// Has its data key delete [event], a copy that a relay without NIP-40 would
+  /// keep for good. Asked once: a relay may ignore that too.
+  ///
+  /// Not before the day of its tag is over: the others know the second the
+  /// message left, and would tell whose the data key is.
+  Future<void> _deleteExpired(Nip01Event event) async {
+    if (event.kind != kDataRecordKind) return;
+    final deletion = deletionOf(event.id, event.pubkey);
+    if (!_deleted.add(deletion)) return;
+    _deleteLater(event.pubkey, event.id);
+    await store.markDeleted([deletion]);
   }
 
   /// The caches of the signers hold what they opened before [_uncached], and
@@ -2274,6 +2320,7 @@ class ChatService extends ChangeNotifier {
         unawaited(scheduled.withdraw(entry.id));
       }
       setDraft(conversation.id, '');
+      setDraftReply(conversation.id, null);
     }
   }
 
@@ -2312,6 +2359,7 @@ class ChatService extends ChangeNotifier {
     _dirtyState.remove(name);
     await store.putState(name, entry);
     if (name.startsWith(_settingsPrefix)) _scheduleUnmute();
+    await _readDraftReplies([name]);
     _changed();
     if (name == kBlockedState) await _readLasts();
   }
@@ -3354,11 +3402,13 @@ class ChatService extends ChangeNotifier {
   ) async {
     var problem = ChatFileProblem.notFound;
     final hash = file.sha256;
+    final cut = _cutDownloads.remove(hash) ?? CutDownload();
 
-    Future<LocalFile?> openFrom(Future<LocalFile?> download) async {
+    Future<LocalFile?> openFrom(Future<LocalFile?> Function() download) async {
+      final wasCut = cut.length > 0;
       LocalFile? encrypted;
       try {
-        encrypted = await download;
+        encrypted = await download();
       } on LocalFileException {
         rethrow;
       } on Exception {
@@ -3378,40 +3428,72 @@ class ChatService extends ChangeNotifier {
         );
       } on DamagedFileException {
         problem = ChatFileProblem.damaged;
-        return null;
+        // what came before the cut may be to blame
+        return wasCut && cut.length == 0 ? await openFrom(download) : null;
       } finally {
         await encrypted?.discard();
       }
     }
 
-    for (final url in [file.url, ...file.fallbacks]) {
-      final opened =
-          await openFrom(_downloadByLink(url, transfer)) ??
-          await openFrom(_downloadAsReader(id, url, hash, transfer));
-      if (opened != null) return opened;
-    }
-    // BUD-03: a blob that left its url may be on the servers of its sender
-    if (hash != null) {
-      for (final server in await blossomServersFor(
-        blossomServers,
-        sender,
-        fallback: const [],
-      )) {
-        final opened = await openFrom(_downloadBlob(server, hash, transfer));
+    try {
+      for (final url in [file.url, ...file.fallbacks]) {
+        final opened =
+            await openFrom(() => _downloadByLink(url, transfer, cut)) ??
+            await openFrom(
+              () => _downloadAsReader(id, url, hash, transfer, cut),
+            );
         if (opened != null) return opened;
       }
+      // BUD-03: a blob that left its url may be on the servers of its sender
+      if (hash != null) {
+        for (final server in await blossomServersFor(
+          blossomServers,
+          sender,
+          fallback: const [],
+        )) {
+          final opened = await openFrom(
+            () => _downloadBlob(server, hash, transfer, cut),
+          );
+          if (opened != null) return opened;
+        }
+      }
+      throw ChatFileException(problem);
+    } on ChatFileException {
+      // without a hash, nothing tells what it is the start of
+      if (hash != null && !_closing) _keepCut(hash, cut);
+      rethrow;
+    } finally {
+      await cut.discard();
     }
-    throw ChatFileException(problem);
+  }
+
+  /// What came of the files whose download was cut or stopped, by sha256, for
+  /// as long as this session lasts.
+  final _cutDownloads = <String, CutDownload>{};
+
+  void _keepCut(String hash, CutDownload cut) {
+    if (cut.length == 0) return;
+    (_cutDownloads[hash] ??= CutDownload()).takeOver(cut);
+    int inMemory() => _cutDownloads.values.map((cut) => cut.inMemory).sum;
+    while (inMemory() > _maxFilesInMemory) {
+      _cutDownloads.remove(_cutDownloads.keys.first);
+    }
   }
 
   /// The file at [url], as anyone downloads it.
-  Future<LocalFile?> _downloadByLink(String url, FileTransfer transfer) async {
-    if (Blossom.sha256MatchIn(url) case final named?) {
+  Future<LocalFile?> _downloadByLink(
+    String url,
+    FileTransfer transfer,
+    CutDownload cut,
+  ) async {
+    final named = Blossom.sha256MatchIn(url);
+    if (named != null && cut.length == 0) {
       try {
         return await _downloadBlob(
           url.substring(0, named.start),
           named[1]!.toLowerCase(),
           transfer,
+          cut,
         );
       } on LocalFileException {
         rethrow;
@@ -3420,23 +3502,34 @@ class ChatService extends ChangeNotifier {
         if (transfer.isStopped) rethrow;
       }
     }
-    return _fileRequests.download(url, transfer: transfer);
+    return _fileRequests.download(url, transfer: transfer, cut: cut);
   }
 
-  Future<LocalFile> _downloadBlob(
+  Future<LocalFile?> _downloadBlob(
     String server,
     String hash,
     FileTransfer transfer,
+    CutDownload cut,
   ) async {
+    if (cut.length > 0) {
+      final url = Uri.parse(server).resolve('/$hash').toString();
+      return _fileRequests.download(url, transfer: transfer, cut: cut);
+    }
     final blob = await blossom.getBlobStream(
       sha256: hash,
       serverUrls: [server],
       abortTrigger: transfer.stopped,
     );
-    return LocalFile.write(
-      blob.data,
-      onWritten: (length) => transfer.moved(length, blob.contentLength),
-    );
+    try {
+      return await LocalFile.write(
+        blob.data,
+        onWritten: (length) => transfer.moved(length, blob.contentLength),
+        onCut: cut.keep,
+      );
+    } on BlossomHashMismatchException {
+      await cut.discard();
+      rethrow;
+    }
   }
 
   /// The file at [url] when it was uploaded for its readers alone: the key
@@ -3447,6 +3540,7 @@ class ChatService extends ChangeNotifier {
     String url,
     String? hash,
     FileTransfer transfer,
+    CutDownload cut,
   ) async {
     final origin = Uri.parse(url).origin;
     final String authorization;
@@ -3467,6 +3561,7 @@ class ChatService extends ChangeNotifier {
       authorization: authorization,
       maxBytes: kMaxReceivedBytes,
       transfer: transfer,
+      cut: cut,
     );
   }
 
@@ -3541,6 +3636,24 @@ class ChatService extends ChangeNotifier {
     for (final (file, fileKey) in files) {
       await _deleteFile(file, fileKey: fileKey);
     }
+  }
+
+  /// Has the servers drop the files of the notes to oneself, which nobody else
+  /// opens, for an account that is about to go with its keys. What a server
+  /// did not drop within [limit] stays there.
+  Future<void> deleteNoteFiles({required Duration limit}) async {
+    final id = conversationIdOf({me});
+    final notes = await _bodiesOf(
+      _headers.values.where((header) => header.conversationId == id),
+    );
+    final files = notes.values.where((note) => note.file != null).toList();
+    const atOnce = 4;
+    await Future.wait([
+      for (var first = 0; first < atOnce; first++)
+        _deleteFiles([
+          for (var i = first; i < files.length; i += atOnce) files[i],
+        ]),
+    ]).timeout(limit, onTimeout: () => const []);
   }
 
   /// The key made for [file] when there is one, then each data key, since
@@ -3896,6 +4009,11 @@ class ChatService extends ChangeNotifier {
   void setDraft(String conversationId, String text) =>
       _setState(draftOf(conversationId), text);
 
+  /// Has the draft of [conversationId] answer [message], or nothing when it is
+  /// null.
+  void setDraftReply(String conversationId, ChatMessage? message) =>
+      _setState(draftReplyOf(conversationId), message?.id ?? '');
+
   /// What the user sends to the conversation from now on disappears after
   /// [seconds], for the others as for the user, or stays when it is 0.
   void setDisappearAfter(String conversationId, int seconds) => _setSettings(
@@ -3985,7 +4103,7 @@ class ChatService extends ChangeNotifier {
 
   Future<void> _flushState() async {
     final keys = writableKeys;
-    if (keys.isEmpty) return;
+    if (keys.isEmpty || _disposed) return;
     for (final name in _dirtyState.toList()) {
       final entry = _state[name];
       if (entry == null || !_dirtyState.remove(name)) continue;
@@ -4092,6 +4210,7 @@ class ChatService extends ChangeNotifier {
     await _flushDeletions();
     _disposed = true;
     await Future.wait(_writes.toList());
+    await Future.wait(_cutDownloads.values.map((cut) => cut.discard()));
     await outbox.close();
     deliveries.close();
     _ownHttpClient?.close();

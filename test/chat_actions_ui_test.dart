@@ -566,6 +566,64 @@ void main() {
     await scene.close();
   });
 
+  testWidgets('a message the user sent is deleted for them alone, or for '
+      'everyone', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => me.send({bob.me}, 'one'));
+    await scene.run(() => me.send({bob.me}, 'two'));
+    await scene.until(
+      () => bob.conversations.firstOrNull?.messages.length == 2,
+    );
+    final conversation = me.conversations.single;
+    await scene.show(me, conversation);
+
+    await scene.openMenu('Message actions', beside: 'one');
+    await scene.pick('Delete');
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.widgetWithText(TextButton, 'Delete for me'));
+    await scene.until(() => conversation.messages.length == 1);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await scene.openMenu('Message actions', beside: 'two');
+    await scene.pick('Delete');
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete for everyone'));
+    await scene.until(() => bob.conversations.single.messages.length == 1);
+    expect(bob.conversations.single.messages.single.content, 'one');
+    await scene.close();
+  });
+
+  testWidgets('the message a draft answers is there again when the '
+      'conversation is', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    await scene.run(() => me.send({bob.me}, 'a question'));
+    final conversation = me.conversations.single;
+    await scene.show(me, conversation);
+    await scene.openMenu('Message actions');
+    await scene.pick('Reply');
+    await tester.enterText(find.byType(TextField), 'an answer');
+    await tester.pump();
+    expect(find.byTooltip('Cancel the reply'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await scene.show(me, conversation);
+    expect(find.text('an answer'), findsOneWidget);
+    expect(find.byTooltip('Cancel the reply'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Send'));
+    await scene.until(() => conversation.messages.length == 2);
+    await tester.pump();
+    expect(me.repliedTo(conversation.last!)?.content, 'a question');
+    expect(find.byTooltip('Cancel the reply'), findsNothing);
+    expect(me.draftReply(conversation.id), isNull);
+    expect(me.draft(conversation.id), isEmpty);
+    await scene.close();
+  });
+
   testWidgets('a received message is deleted from its menu, then the whole '
       'conversation', (tester) async {
     final scene = await _Scene.open(tester);

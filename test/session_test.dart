@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
@@ -25,6 +27,7 @@ import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/private_relays.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_list_editor.dart';
+import 'package:iolite/src/self_list.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
@@ -34,9 +37,11 @@ import 'fake_blossom.dart';
 import 'local_chat.dart';
 import 'local_files.dart';
 import 'local_only.dart';
+import 'moody_signer.dart';
 import 'quick_delays.dart';
 
 const _factory = Bip340SignerFactory();
+const _fileServer = 'https://files.test';
 
 class _Services implements Services {
   @override
@@ -78,7 +83,8 @@ class _Services implements Services {
     relays: [relay],
   );
   @override
-  final Blossom blossom = Blossom(httpClient: FakeBlossom(const []).client);
+  late final Blossom blossom = Blossom(httpClient: files.client);
+  final files = FakeBlossom([_fileServer]);
   @override
   final Profiles profiles = Profiles(NoProfile());
   @override
@@ -156,6 +162,7 @@ void main() {
   final deletedStores = <String>[];
 
   Future<Session> open({
+    NostrSigner? identity,
     List<NostrSigner> dataKeys = const [],
     bool isNew = false,
     List<RelayUrl> fallbacks = const [],
@@ -163,7 +170,7 @@ void main() {
     final services = _Services(relay.url);
     final session = Session(
       services,
-      _factory.create((alice as Bip340Signer).privateKey!),
+      identity ?? _factory.create((alice as Bip340Signer).privateKey!),
       openStore: (_) async => store,
       deleteStore: (name) async => deletedStores.add(name),
       delays: quickDelays,
@@ -402,6 +409,95 @@ void main() {
     await _until(() => dataOn(other).isNotEmpty);
     expect(dataOn(other).single.id, dataOn(data).single.id);
     expect(again.chat!.dataRelays, [other.url]);
+  });
+
+  test('a list another client changes meanwhile moves the data', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ], createdAt: now - 10),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.ready);
+    session.chat!.setDraft('any', 'a draft');
+    await _until(() => dataOn(data).isNotEmpty);
+
+    relay.publish(
+      await privateRelays([
+        ['relay', other.url],
+      ], createdAt: now),
+    );
+    await _until(() => dataOn(other).isNotEmpty);
+    expect(dataOn(other).single.id, dataOn(data).single.id);
+    expect(session.chat!.dataRelays, [other.url]);
+
+    // one older than what this device knows says nothing
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ], createdAt: now - 5),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(session.chat!.dataRelays, [other.url]);
+  });
+
+  test('an identity that did not decrypt a list is not asked again while the '
+      'app is open', () async {
+    final signer = MoodySigner(
+      _factory.create((alice as Bip340Signer).privateKey!),
+    )..refuses = true;
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ]),
+    );
+    final session = await open(identity: signer);
+    await _until(() => session.relaysProblem != null);
+    expect(signer.asked, 1);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(signer.asked, 1);
+    expect(session.relaysProblem!.problem, SelfListProblem.notDecrypted);
+  });
+
+  test('a data key another device replaces meanwhile is not written to any '
+      'more', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ]),
+    );
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.addDataKey(aliceData);
+    await _until(() => session.status == SessionStatus.ready);
+    expect(session.chat!.canWrite, isTrue);
+
+    final next = _factory.createWithNewKeyPair();
+    relay.publish(
+      await alice.sign(
+        Nip01Event(
+          pubkey: alice.publicKey,
+          kind: kDataKeyListKind,
+          tags: const [],
+          content: await alice.encryptNip44(
+            plaintext: DataKeyList(
+              keys: [DataKey(pubkey: next.publicKey, scope: kDmScope)],
+            ).toJsonString(),
+            recipientPubkey: alice.publicKey,
+          ),
+          createdAt: now + 5,
+        ),
+      ),
+    );
+    await _until(() => !session.chat!.canWrite);
+    expect(session.chat!.unreachableKeys.single.pubkey, next.publicKey);
+
+    await session.reachDataKey(next);
+    expect(session.chat!.canWrite, isTrue);
   });
 
   test('a change keeps what the list says besides', () async {
@@ -690,6 +786,46 @@ void main() {
       expect(again.event.pubkey, aliceData.publicKey);
       expect(again.event.kind, kVanishKind);
       expect(again.relays, [data.url]);
+    });
+
+    test('has the files of its notes dropped, and not those the others '
+        'open', () async {
+      final session = await ready();
+      final (chat, files) = (session.chat!, opened.last.$2.files);
+      final fileKey = _factory.generateKeyPair();
+      Future<String> send(String other, List<int> bytes) async {
+        final hash = '${sha256.convert(bytes)}';
+        files.blobs[_fileServer]![hash] = Uint8List.fromList(bytes);
+        files.uploaders[hash] = aliceData.publicKey;
+        final rumor = Nip01Event(
+          pubkey: alice.publicKey,
+          kind: kFileMessageKind,
+          tags: [
+            ['p', other],
+            ['file-type', 'image/png'],
+            ['encryption-algorithm', 'aes-gcm'],
+            ['decryption-key', fileKey.privateKey],
+            ['decryption-nonce', '00' * 12],
+            ['x', hash],
+          ],
+          content: '$_fileServer/$hash',
+        );
+        data.publish(
+          await sealData(
+            aliceData,
+            kind: kDataRecordKind,
+            content: {'rumor': rumor.toJson()},
+            createdAt: rumor.createdAt,
+          ),
+        );
+        await _until(() => chat.holds(rumor.id));
+        return hash;
+      }
+
+      await send(alice.publicKey, [1, 2, 3]);
+      final shared = await send(aliceData.publicKey, [4, 5, 6]);
+      await session.vanish(await session.signVanishRequests());
+      expect(files.blobs[_fileServer]!.keys, [shared]);
     });
 
     test('cancels the messages a scheduler still holds', () async {

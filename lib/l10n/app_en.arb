@@ -366,9 +366,15 @@
   },
   "delete": "Delete",
   "deleteMessageTitle": "Delete this message?",
-  "deleteMessageBody": "It leaves this device and your other ones, and the others are asked to remove it. An app that ignores the request keeps it.",
+  "deleteMessageBody": "It leaves this device and your other ones. For everyone, the others are also asked to remove it, and an app that ignores the request keeps it.",
   "@deleteMessageBody": {
-    "description": "Body of the dialog that confirms the deletion of a message the user sent"
+    "description": "Body of the dialog that confirms the deletion of a message the user sent, for everyone or for them alone"
+  },
+  "deleteForEveryone": "Delete for everyone",
+  "deleteForMe": "Delete for me",
+  "deleteNoteBody": "It leaves this device and your other ones.",
+  "@deleteNoteBody": {
+    "description": "Body of the dialog that confirms the deletion of a note to oneself"
   },
   "notDeleted": "Not deleted: {error}",
   "@notDeleted": {

@@ -58,6 +58,9 @@ class SelfList<T> {
 
   static const _current = 'current';
 
+  /// The id of the last version the identity was asked to read.
+  String? _asked;
+
   SelfList({
     required this.store,
     required this.table,
@@ -114,12 +117,26 @@ class SelfList<T> {
   /// cached one.
   Future<SelfListState<T>> refresh() async {
     final cached = await _cached();
-    final lookup = await fetcher.lookup(identity.publicKey);
+    return _read(await fetcher.lookup(identity.publicKey), cached);
+  }
+
+  /// What [event] says, which a relay just gave. Null when it is no newer than
+  /// the version this device knows, or when the identity already refused it.
+  Future<SelfListState<T>?> take(Nip01Event event) async {
+    final cached = await _cached();
+    final isKnown = cached != null && event.createdAt <= cached.createdAt;
+    return isKnown || event.id == _asked
+        ? null
+        : _read(EventFound(event), cached);
+  }
+
+  Future<SelfListState<T>> _read(EventLookup lookup, _Version? cached) async {
     switch (lookup) {
       case EventFound(:final event)
           when cached == null || event.createdAt > cached.createdAt:
         final String plaintext;
         final T list;
+        _asked = event.id;
         try {
           plaintext = event.content.isEmpty
               ? '[]'

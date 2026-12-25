@@ -38,6 +38,13 @@ class FakeBlossom {
   /// has the request.
   Completer<void>? holding;
 
+  /// Where the connection of each of the next downloads drops, in bytes of
+  /// what it sends.
+  final cuts = <int>[];
+
+  /// The first byte asked of each download that asked for the end of a blob.
+  final resumedAt = <int>[];
+
   /// What was asked of the servers, such as `GET https://one.test/abc`.
   final requests = <String>[];
 
@@ -132,7 +139,22 @@ class FakeBlossom {
               (tag('x') == null || tag('x') == path);
           if (!isReader) return _response(404);
         }
-        return _response(200, body: request.method == 'GET' ? blob : null);
+        if (request.method == 'HEAD') return _response(200);
+        final range = RegExp(r'^bytes=(\d+)-$')
+            .firstMatch(request.headers['Range'] ?? '');
+        if (range == null) return _cutShort(_response(200, body: blob));
+        final from = int.parse(range[1]!);
+        resumedAt.add(from);
+        if (from >= blob.length) return _response(416);
+        return _cutShort(
+          _response(
+            206,
+            body: Uint8List.sublistView(blob, from),
+            headers: {
+              'content-range': 'bytes $from-${blob.length - 1}/${blob.length}',
+            },
+          ),
+        );
       case ('DELETE', _):
         if (signer == null) return _response(401);
         if (forReaders[path] case final allowed?) {
@@ -147,6 +169,22 @@ class FakeBlossom {
         return _response(stored.remove(path) == null ? 404 : 200);
     }
     return _response(404);
+  }
+
+  http.StreamedResponse _cutShort(http.StreamedResponse response) {
+    if (cuts.isEmpty) return response;
+    final at = cuts.removeAt(0);
+    Stream<List<int>> body() async* {
+      yield (await response.stream.toBytes()).sublist(0, at);
+      throw http.ClientException('Connection closed');
+    }
+
+    return http.StreamedResponse(
+      body(),
+      response.statusCode,
+      contentLength: response.contentLength,
+      headers: response.headers,
+    );
   }
 
   http.StreamedResponse _keep(String server, Uint8List blob, String signer) {

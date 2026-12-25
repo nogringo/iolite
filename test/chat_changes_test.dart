@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,13 @@ import 'local_files.dart';
 import 'moody_signer.dart';
 
 const _factory = Bip340SignerFactory();
+
+/// A relay that does not follow NIP-40.
+class _KeepsExpired extends MockRelay {
+  @override
+  List<Nip01Event> matchingEvents(Filter filter) =>
+      events.where(filter.matches).toList();
+}
 
 void main() {
   useChatDevices();
@@ -143,6 +151,57 @@ void main() {
     expect(a.chat.conversations.single.messages.map((m) => m.content), [
       'on time',
     ]);
+  });
+
+  test('a copy that expired is deleted from a relay that still serves it, '
+      'once and not before its day is over', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    Future<Nip01Event> copy({required int day}) => sealData(
+      aliceData,
+      kind: kDataRecordKind,
+      tags: [
+        ['expiration', '$day'],
+      ],
+      content: {
+        'rumor': Nip01Event(
+          pubkey: alice.publicKey,
+          kind: kChatMessageKind,
+          tags: [
+            ['p', bob.publicKey],
+          ],
+          content: 'short lived',
+        ).toJson(),
+        'expiration': now - 60,
+      },
+      createdAt: now - 3600,
+    );
+    final over = await copy(day: now - 10), today = await copy(day: now + 3600);
+    final keeper = _KeepsExpired();
+    await keeper.start();
+    addTearDown(keeper.stop);
+    keeper.events.addAll([over, today]);
+    List<Nip01Event> deletions() => keeper.matchingEvents(
+      Filter(kinds: [kDeletionKind], authors: [aliceData.publicKey]),
+    );
+
+    final store = newStore();
+    Future<Device> openAlice() => open(
+      identity: alice,
+      dataKeys: [aliceData],
+      store: store,
+      dataRelays: [keeper.url],
+    );
+    final a = await openAlice();
+    await until(() => deletions().isNotEmpty);
+    expect(deletions().single.getTags('e'), [over.id]);
+    expect(a.chat.conversations, isEmpty);
+    await devices.removeLast().close();
+
+    // as one that follows no deletion either
+    keeper.events.add(over);
+    await openAlice();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(deletions(), hasLength(1));
   });
 
   test('the name of a group stays when its messages disappear', () async {
@@ -561,6 +620,37 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       expect(contentsOf(again), ['keep']);
       expect(contentsOf(late), ['keep']);
+    });
+
+    test('a message of the user leaves their devices alone, and the identity '
+        'signs for the reactions to it', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final other = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.send({bob.publicKey}, 'one');
+      await a.chat.send({bob.publicKey}, 'two');
+      await until(() => contentsOf(b).length == 2);
+      await until(() => contentsOf(other).length == 2);
+      final conversation = a.chat.conversations.single;
+
+      await a.chat.removeMessages([named(conversation, 'one').id]);
+      expect(contentsOf(a), ['two']);
+      await until(() => contentsOf(other).length == 1);
+      expect(deletionsBy(alice), isEmpty);
+
+      final theirs = b.chat.conversations.single;
+      await b.chat.toggleReaction(named(theirs, 'two'), '\u{1F44D}');
+      await until(
+        () => a.chat.reactionsOf(named(conversation, 'two')).isNotEmpty,
+      );
+      await a.chat.removeMessages([named(conversation, 'two').id]);
+      await until(() => contentsOf(other).isEmpty);
+      await until(() => wrapsFor(relay, alice.publicKey).isEmpty);
+      expect(deletionsBy(alice), hasLength(1));
+
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(contentsOf(b), hasLength(2));
+      expect(wrapsFor(relay, bob.publicKey), hasLength(2));
     });
 
     test('a conversation leaves with all there is in it, and comes back with '

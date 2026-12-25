@@ -36,8 +36,122 @@ Future<(ui.Image, ByteData)> _pixels(Uint8List bytes) async {
   return (image, (await image.toByteData())!);
 }
 
+List<int> _uint32(int value) =>
+    Uint8List.sublistView(ByteData(4)..setUint32(0, value));
+
+List<int> _box(String type, List<int> body) => [
+  ..._uint32(body.length + 8),
+  ...ascii.encode(type),
+  ...body,
+];
+
+/// A film whose frames alternate with what the camera measured, in a track of
+/// the [handler] whose places are on 64 bits when [isWide].
+Uint8List _measuredFilm({
+  String handler = 'meta',
+  bool isWide = false,
+  List<int> last = const [],
+}) {
+  const pieces = ['frame-1', '+48.8584 a', '+2.29 b', 'frame-two', '+48.8590'];
+  final places = <int>[];
+  final media = <int>[];
+  for (final piece in pieces) {
+    // the boxes before are 'ftyp' and the start of 'mdat'
+    places.add(8 + 4 + 8 + media.length);
+    media.addAll(ascii.encode(piece));
+  }
+  List<int> track(
+    String handler,
+    List<int> sizes,
+    List<(int, int)> runs,
+    List<int> chunks,
+  ) => _box('trak', [
+    ..._box('mdia', [
+      ..._box('hdlr', [
+        ...List.filled(8, 0),
+        ...ascii.encode(handler),
+        ...List.filled(12, 0),
+      ]),
+      ..._box('minf', [
+        ..._box('stbl', [
+          ..._box('stsz', [
+            for (final value in [0, 0, sizes.length, ...sizes])
+              ..._uint32(value),
+          ]),
+          ..._box('stsc', [
+            for (final value in [0, runs.length]) ..._uint32(value),
+            for (final (first, count) in runs)
+              for (final value in [first, count, 1]) ..._uint32(value),
+          ]),
+          ..._box(isWide ? 'co64' : 'stco', [
+            for (final value in [0, chunks.length]) ..._uint32(value),
+            for (final place in chunks) ...[
+              if (isWide) ..._uint32(0),
+              ..._uint32(place),
+            ],
+          ]),
+        ]),
+      ]),
+    ]),
+  ]);
+  return Uint8List.fromList([
+    ..._box('ftyp', ascii.encode('isom')),
+    ..._box('mdat', media),
+    ..._box('moov', [
+      ...track('vide', [7, 9], [(1, 1)], [places[0], places[3]]),
+      // two samples in its first chunk, one in the other
+      ...track(handler, [10, 7, 8], [(1, 2), (2, 1)], [places[1], places[4]]),
+    ]),
+    ...last,
+  ]);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a film loses what an action camera measured all along', () async {
+    for (final isWide in [false, true]) {
+      final bytes = _measuredFilm(isWide: isWide);
+      final film = await LocalFile.of(bytes);
+      expect(await cleanFilm(film, 'video/mp4'), isTrue);
+      final clean = await film.read();
+      await film.discard();
+      expect(clean, hasLength(bytes.length));
+
+      final before = latin1.decode(bytes), after = latin1.decode(clean);
+      for (final told in ['+48', '+2', 'meta']) {
+        expect(before, contains(told));
+        expect(after, isNot(contains(told)));
+      }
+      for (final frame in ['frame-1', 'frame-two']) {
+        expect(after.indexOf(frame), before.indexOf(frame));
+      }
+      // the track of the frames is as it was, and nothing moved
+      final measures = before.lastIndexOf('trak');
+      final frames = before.indexOf('moov');
+      expect(clean.sublist(frames, measures), bytes.sublist(frames, measures));
+      expect(after.substring(measures, measures + 4), 'free');
+    }
+  });
+
+  test('a film keeps the tracks that are read, and one that says its places '
+      'elsewhere stays as it was', () async {
+    Future<void> expectSame(Uint8List bytes, {required bool isClean}) async {
+      final film = await LocalFile.of(bytes);
+      expect(await cleanFilm(film, 'video/mp4'), isClean);
+      expect(await film.read(), bytes);
+      await film.discard();
+    }
+
+    await expectSame(_measuredFilm(handler: 'text'), isClean: true);
+    await expectSame(_measuredFilm(handler: 'tmcd'), isClean: true);
+    await expectSame(_measuredFilm(last: _box('moof', [])), isClean: false);
+    // a chunk that is not in the media
+    final lost = _measuredFilm();
+    final places = latin1.decode(lost).lastIndexOf('stco') + 12;
+    ByteData.sublistView(lost).setUint32(places, 2);
+    await expectSame(lost, isClean: false);
+  });
 
   for (final name in [..._photos.keys, ..._films.keys]) {
     test('$name loses what its camera wrote', () async {

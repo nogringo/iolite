@@ -18,6 +18,10 @@ class Delays {
   /// For a relay to answer a request to vanish.
   final Duration vanish;
 
+  /// For the file servers to drop the files of the notes of an account that is
+  /// deleted.
+  final Duration noteFiles;
+
   const Delays({
     this.state = const Duration(seconds: 2),
     this.deletion = const Duration(seconds: 5),
@@ -25,5 +29,6 @@ class Delays {
     this.scheduler = const Duration(seconds: 15),
     this.otherSchedulers = const Duration(seconds: 3),
     this.vanish = const Duration(seconds: 8),
+    this.noteFiles = const Duration(seconds: 20),
   });
 }

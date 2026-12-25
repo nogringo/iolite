@@ -528,8 +528,8 @@ class _ChatViewState extends State<ChatView> {
 
   late final _request = FilesRequest(_chat.store.asked);
 
-  /// The message the next one answers.
-  ChatMessage? _replyTo;
+  /// The message the next one answers, which stays with the draft.
+  late ChatMessage? _replyTo = _chat.draftReply(_conversation.id);
 
   /// When the message the user took back to change it was to go out.
   DateTime? _scheduledAt;
@@ -655,14 +655,24 @@ class _ChatViewState extends State<ChatView> {
     // a draft written on another device, while nothing is typed here
     final draft = _chat.draft(_conversation.id);
     if (!_focus.hasFocus && _input.text != draft) _input.text = draft;
-    setState(() {
-      // deleted, expired or blocked while the answer was typed
-      if (!_chat.messagesOf(_conversation).contains(_replyTo)) _replyTo = null;
-    });
+    // edited, deleted, expired or blocked while the answer was typed
+    final isStale =
+        _replyTo != null && !_chat.messagesOf(_conversation).contains(_replyTo);
+    if (!_focus.hasFocus || isStale) {
+      _replyTo = _chat.draftReply(_conversation.id);
+    }
+    setState(() {});
+  }
+
+  /// Has the next message answer [message], or nothing when it is null. Called
+  /// where a build follows.
+  void _answer(ChatMessage? message) {
+    _replyTo = message;
+    _chat.setDraftReply(_conversation.id, message);
   }
 
   void _replyingTo(ChatMessage? message) {
-    setState(() => _replyTo = message);
+    setState(() => _answer(message));
     if (message != null) _focus.requestFocus();
   }
 
@@ -821,7 +831,7 @@ class _ChatViewState extends State<ChatView> {
       _update(() {
         _transfer = null;
         _error = error;
-        if (isSent && identical(_replyTo, replyTo)) _replyTo = null;
+        if (isSent && _replyTo?.id == replyTo?.id) _answer(null);
         // nobody is there to send it again
         if (isSent || !mounted) _letGo(attachment);
       });
@@ -853,7 +863,10 @@ class _ChatViewState extends State<ChatView> {
     _input.clear();
     _chat.setDraft(_conversation.id, '');
     _showLatest();
-    setState(() => _replyTo = _scheduledAt = null);
+    setState(() {
+      _answer(null);
+      _scheduledAt = null;
+    });
     try {
       await _chat.send(
         _conversation.othersThan(_chat.me),
@@ -861,12 +874,15 @@ class _ChatViewState extends State<ChatView> {
         replyTo: replyTo,
       );
     } on Exception catch (e) {
+      if (_chat.isClosing) return;
+      // unless the user wrote something else meanwhile
+      if (_chat.draft(_conversation.id).isEmpty) {
+        _chat.setDraft(_conversation.id, text);
+        _answer(replyTo);
+      }
       if (!mounted) return;
-      _input.text = text;
-      setState(() {
-        _replyTo ??= replyTo;
-        _error = l10n.notSent('$e');
-      });
+      _input.text = _chat.draft(_conversation.id);
+      setState(() => _error = l10n.notSent('$e'));
     }
   }
 
@@ -921,11 +937,9 @@ class _ChatViewState extends State<ChatView> {
         _update(() => _transfer = null);
         if (!mounted) _attachments.toList().forEach(_letGo);
       }
+      _answer(null);
       if (!mounted) return;
-      setState(() {
-        _letGo(attachment);
-        _replyTo = null;
-      });
+      setState(() => _letGo(attachment));
     }
     final text = _input.text.trim();
     if (text.isNotEmpty) {
@@ -938,11 +952,12 @@ class _ChatViewState extends State<ChatView> {
         ),
       );
       _chat.setDraft(_conversation.id, '');
+      _answer(null);
       if (!mounted) return;
       _input.clear();
     }
     setState(() {
-      _replyTo = _scheduledAt = null;
+      _scheduledAt = null;
       if (missing.isNotEmpty) {
         _error = l10n.scheduledWithout(
           missing.length,
@@ -990,7 +1005,7 @@ class _ChatViewState extends State<ChatView> {
     _input.text = _chat.draft(_conversation.id);
     setState(() {
       if (attachment != null) _attachments.add(attachment);
-      _replyTo ??= _chat.repliedTo(message);
+      _answer(_replyTo ?? _chat.repliedTo(message));
       _scheduledAt = DateTime.fromMillisecondsSinceEpoch(entry.at * 1000);
     });
     _focus.requestFocus();
@@ -1015,27 +1030,40 @@ class _ChatViewState extends State<ChatView> {
 
   Future<void> _delete(ChatMessage message) async {
     final l10n = context.l10n;
-    final confirmed = await showDialog<bool>(
+    final isNote = message.participants.length == 1;
+    final delete = await showDialog<Future<void> Function()>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deleteMessageTitle),
-        content: SizedBox(width: 420, child: Text(l10n.deleteMessageBody)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
+      builder: (context) {
+        void pick(Future<void> Function() delete) =>
+            Navigator.of(context).pop(delete);
+        return AlertDialog(
+          title: Text(l10n.deleteMessageTitle),
+          content: SizedBox(
+            width: 420,
+            child: Text(isNote ? l10n.deleteNoteBody : l10n.deleteMessageBody),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.delete),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l10n.cancel),
+            ),
+            if (!isNote)
+              TextButton(
+                onPressed: () => pick(() => _chat.removeMessages([message.id])),
+                child: Text(l10n.deleteForMe),
+              ),
+            FilledButton(
+              onPressed: () => pick(() => _chat.deleteMessage(message)),
+              child: Text(isNote ? l10n.delete : l10n.deleteForEveryone),
+            ),
+          ],
+        );
+      },
     );
-    if (confirmed != true || !mounted) return;
+    if (delete == null || !mounted) return;
     setState(() => _error = null);
     try {
-      await _chat.deleteMessage(message);
+      await delete();
     } on Exception catch (e) {
       if (mounted) setState(() => _error = l10n.notDeleted('$e'));
     }

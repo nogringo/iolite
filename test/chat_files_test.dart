@@ -265,6 +265,64 @@ void main() {
       expect(values, contains(1.0));
     });
 
+    /// A photo Alice sent to Bob, that one server has.
+    Future<(Device, ChatMessage)> receivedByBob() async {
+      relay.publish(await serverList(alice, [serverOne]));
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final b = await open(identity: bob, dataKeys: [bobData]);
+      await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+      await until(() => b.chat.conversations.isNotEmpty);
+      return (b, b.chat.conversations.single.last!);
+    }
+
+    Matcher failsAs(ChatFileProblem problem) => throwsA(
+      isA<ChatFileException>().having((e) => e.problem, 'problem', problem),
+    );
+
+    test('a download that was cut goes on from where it was', () async {
+      final (b, received) = await receivedByBob();
+      // its server is asked by the hash, by the link, then as one of Alice
+      blossom.cuts.addAll([1000, 500, 0]);
+      await expectLater(
+        b.chat.openFile(received),
+        failsAs(ChatFileProblem.notFound),
+      );
+      expect(blossom.resumedAt, [1000, 1500]);
+
+      expect(await b.chat.openBytes(received), photo);
+      expect(blossom.resumedAt, [1000, 1500, 1500]);
+    });
+
+    test('a download the user stopped goes on from where it was', () async {
+      final (b, received) = await receivedByBob();
+      blossom.cuts.add(2000);
+      final opening = b.chat.openFile(received);
+      final transfer = b.chat.openingOf(received)!;
+      transfer.addListener(transfer.stop);
+      await expectLater(opening, failsAs(ChatFileProblem.stopped));
+      expect(blossom.resumedAt, isEmpty);
+
+      expect(await b.chat.openBytes(received), photo);
+      expect(blossom.resumedAt, [2000]);
+    });
+
+    test('a download starts again when what came before the cut was something '
+        'else', () async {
+      final (b, received) = await receivedByBob();
+      final blobs = blossom.blobs[serverOne]!;
+      final hash = received.file!.sha256!;
+      final blob = blobs[hash]!;
+      blobs[hash] = Uint8List(blob.length);
+      blossom.cuts.addAll([1000, 0, 0]);
+      await expectLater(
+        b.chat.openFile(received),
+        failsAs(ChatFileProblem.notFound),
+      );
+
+      blobs[hash] = blob;
+      expect(await b.chat.openBytes(received), photo);
+    });
+
     test('a file a server swapped does not open', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       final b = await open(identity: bob, dataKeys: [bobData]);

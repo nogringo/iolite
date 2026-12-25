@@ -9,6 +9,7 @@ const quickDelays = Delays(
   scheduler: Duration(seconds: 3),
   otherSchedulers: Duration(seconds: 1),
   vanish: Duration(seconds: 2),
+  noteFiles: Duration(seconds: 2),
 );
 
 /// How long a publish queue waits for a relay that says nothing.

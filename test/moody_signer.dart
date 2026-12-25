@@ -5,13 +5,18 @@ class MoodySigner implements NostrSigner {
   final NostrSigner signer;
   var refuses = false;
 
+  /// How many times it was asked for something.
+  var asked = 0;
+
   /// What it signed.
   final signed = <Nip01Event>[];
 
   MoodySigner(this.signer);
 
-  Future<T> _ask<T>(Future<T> Function() request) async =>
-      refuses ? throw SignerRequestRejectedException() : await request();
+  Future<T> _ask<T>(Future<T> Function() request) async {
+    asked++;
+    return refuses ? throw SignerRequestRejectedException() : await request();
+  }
 
   @override
   String get publicKey => signer.publicKey;

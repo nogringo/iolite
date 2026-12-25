@@ -32,6 +32,7 @@ import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'chat/file_servers.dart';
 import 'chat/models.dart' show kReportKind;
+import 'chat/relay_watch.dart';
 import 'chat/wrap_keys.dart';
 import 'config.dart';
 import 'data_keys/data_key_list.dart';
@@ -877,6 +878,11 @@ class Session extends ChangeNotifier {
   );
   DataKeyList _list = const DataKeyList();
 
+  /// Hears of the versions of the lists of the identity that another app or
+  /// device publishes.
+  RelayWatch? _listWatch;
+  Future<void> _hearing = Future.value();
+
   /// The private relays of the identity (NIP-37), null until they are known.
   PrivateRelays? _privateRelays;
   bool _closed = false;
@@ -1051,7 +1057,10 @@ class Session extends ChangeNotifier {
         privateRelays.fetcher,
       ],
       indexers: indexers,
-      onSaved: (list) async => chat?.useRelayList(list),
+      onSaved: (list) async {
+        await chat?.useRelayList(list);
+        unawaited(_watchLists());
+      },
     );
     inboxServers = ServerListEditor(
       identity: identity,
@@ -1097,7 +1106,50 @@ class Session extends ChangeNotifier {
     _privateRelays = await privateRelays.cached();
     final cached = await lists.cached();
     if (cached != null) await _apply(cached);
-    unawaited(refresh());
+    // after what they say now, or both would ask the identity
+    unawaited(refresh().then((_) => _watchLists()));
+  }
+
+  /// Follows the lists of the identity where it publishes them.
+  Future<void> _watchLists() async {
+    if (_closed) return;
+    final relays = switch (await services.nip65.lookup(pubkey)) {
+      EventFound(:final event) when writeRelaysOf(event).isNotEmpty =>
+        writeRelaysOf(event),
+      _ => fallbacks,
+    };
+    final before = _listWatch;
+    if (_closed || before != null && listEquals(before.relays, relays)) return;
+    _listWatch = RelayWatch(
+      relayManager: services.relayManager,
+      reqs: services.reqs,
+      relays: relays,
+      filter: Filter(
+        kinds: [kDataKeyListKind, kPrivateRelaysKind],
+        authors: [pubkey],
+      ),
+      auth: const AuthPolicy.never(),
+      onEvent: (event) => _hearing = _hearing.then((_) => _hearOf(event)),
+    )..open();
+    await before?.close();
+  }
+
+  Future<void> _hearOf(Nip01Event event) async {
+    if (_closed) return;
+    try {
+      if (event.kind == kPrivateRelaysKind) {
+        final state = await _privateRelaysList!.take(event);
+        if (state != null && !_closed) _takeDataRelays(state);
+        return;
+      }
+      final state = await _lists!.take(event);
+      // one it does not read changes nothing to what goes on
+      if (state case SelfListFound(:final list) when !_closed) {
+        await _apply(list);
+      }
+    } catch (_) {
+      // the session closed meanwhile, or the next launch reads it
+    }
   }
 
   /// The user has their own copy of the keys.
@@ -1112,6 +1164,7 @@ class Session extends ChangeNotifier {
   /// signer once more.
   void wake() {
     chat?.reconnect();
+    _listWatch?.retryNow();
     if ((problem ?? relaysProblem)?.problem == SelfListProblem.relaysNotRead) {
       unawaited(refresh());
     }
@@ -1138,7 +1191,10 @@ class Session extends ChangeNotifier {
 
   Future<void> refreshDataRelays() async {
     final state = await _privateRelaysList!.refresh();
-    if (_closed) return;
+    if (!_closed) _takeDataRelays(state);
+  }
+
+  void _takeDataRelays(SelfListState<PrivateRelays> state) {
     relaysProblem = null;
     switch (state) {
       case SelfListFound(:final list):
@@ -1390,7 +1446,10 @@ class Session extends ChangeNotifier {
       return null;
     }
     await chat?.scheduled.withdrawAll();
-    await Future.wait(requests.skip(1).map(sender.send));
+    await Future.wait([
+      ...requests.skip(1).map(sender.send),
+      ?chat?.deleteNoteFiles(limit: delays.noteFiles),
+    ]);
     services.lists.forget(pubkey);
     return result;
   }
@@ -1411,6 +1470,7 @@ class Session extends ChangeNotifier {
   /// signers of its data keys are then left for the caller to end.
   Future<List<NostrSigner>> close({bool erases = false}) async {
     _closed = true;
+    await _listWatch?.close();
     await chat?.close();
     final left = erases ? dataSigners?.release() : null;
     await dataSigners?.dispose();
