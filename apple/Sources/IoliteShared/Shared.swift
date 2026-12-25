@@ -28,59 +28,88 @@ public enum SharedPlaces {
     public static var shareURL: URL? { place("share") }
 }
 
-/// The keys of the identities the extension opens messages for. Only those
-/// whose key is on the device and that asked for notifications: the data keys
-/// never come here.
-public enum IdentityKeys {
-    private static let service = "com.nogringo.iolite.notifications"
+public struct KeychainError: LocalizedError {
+    public let status: OSStatus
 
-    private static func query(_ pubkey: String?) -> [String: Any] {
+    public var errorDescription: String? {
+        SecCopyErrorMessageString(status, nil) as String? ?? "OSStatus \(status)"
+    }
+}
+
+/// What the app and its extensions share in the keychain, under one name.
+struct SharedKeychain: Sendable {
+    let service: String
+
+    private func query(_ account: String?) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecUseDataProtectionKeychain as String: true,
         ]
-        if let pubkey { query[kSecAttrAccount as String] = pubkey }
+        if let account { query[kSecAttrAccount as String] = account }
         if let group = SharedPlaces.keychainGroup { query[kSecAttrAccessGroup as String] = group }
         return query
     }
 
     /// Readable once the device was unlocked after it started: a push comes
     /// while it is locked. Never in a backup nor on another device.
-    @discardableResult
-    public static func save(_ secret: Data, for pubkey: String) -> OSStatus {
+    func save(_ data: Data, as account: String) -> OSStatus {
         let attributes: [String: Any] = [
-            kSecValueData as String: secret,
+            kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        let status = SecItemUpdate(query(pubkey) as CFDictionary, attributes as CFDictionary)
+        let status = SecItemUpdate(query(account) as CFDictionary, attributes as CFDictionary)
         guard status == errSecItemNotFound else { return status }
-        return SecItemAdd(query(pubkey).merging(attributes) { $1 } as CFDictionary, nil)
+        return SecItemAdd(query(account).merging(attributes) { $1 } as CFDictionary, nil)
     }
 
-    public static func secret(of pubkey: String) -> Data? {
+    /// Nil when there is none.
+    func read(_ account: String) throws -> Data? {
         var found: AnyObject?
-        var search = query(pubkey)
+        var search = query(account)
         search[kSecReturnData as String] = true
         search[kSecMatchLimit as String] = kSecMatchLimitOne
-        guard SecItemCopyMatching(search as CFDictionary, &found) == errSecSuccess else { return nil }
+        let status = SecItemCopyMatching(search as CFDictionary, &found)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
         return found as? Data
     }
 
-    /// Forgets the keys of all but [kept].
-    public static func keepOnly(_ kept: Set<String>) {
+    func accounts() -> [String] {
         var found: AnyObject?
         var search = query(nil)
         search[kSecReturnAttributes as String] = true
         search[kSecMatchLimit as String] = kSecMatchLimitAll
         guard SecItemCopyMatching(search as CFDictionary, &found) == errSecSuccess,
             let items = found as? [[String: Any]]
-        else { return }
-        for item in items {
-            guard let pubkey = item[kSecAttrAccount as String] as? String, !kept.contains(pubkey) else {
-                continue
-            }
-            SecItemDelete(query(pubkey) as CFDictionary)
+        else { return [] }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+
+    func delete(_ account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+    }
+}
+
+/// The keys of the identities the extension opens messages for. Only those
+/// whose key is on the device and that asked for notifications: the data keys
+/// never come here.
+public enum IdentityKeys {
+    private static let keychain = SharedKeychain(service: "com.nogringo.iolite.notifications")
+
+    @discardableResult
+    public static func save(_ secret: Data, for pubkey: String) -> OSStatus {
+        keychain.save(secret, as: pubkey)
+    }
+
+    public static func secret(of pubkey: String) -> Data? {
+        try? keychain.read(pubkey)
+    }
+
+    /// Forgets the keys of all but [kept].
+    public static func keepOnly(_ kept: Set<String>) {
+        for pubkey in keychain.accounts() where !kept.contains(pubkey) {
+            keychain.delete(pubkey)
         }
     }
 }

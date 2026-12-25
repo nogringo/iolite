@@ -35,6 +35,9 @@ void main() {
   /// Whether iolite may run once closed.
   late bool mayConnect;
 
+  /// Runs when a relay is asked what it can do.
+  void Function()? onAskedRelay;
+
   var listedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 100;
 
   /// The identity receives its messages on [relays].
@@ -71,8 +74,9 @@ void main() {
         relays: [relay.url],
         maxAge: Duration.zero,
       ),
-      client: MockClient(
-        (request) async => http.Response(
+      client: MockClient((request) async {
+        onAskedRelay?.call();
+        return http.Response(
           jsonEncode({
             'supported_nips': [
               1,
@@ -80,8 +84,8 @@ void main() {
             ],
           }),
           200,
-        ),
-      ),
+        );
+      }),
       signerNow: (pubkey) => pubkey == signer.publicKey ? signer : null,
       onPush: (pubkey, payload) => pushed.add((pubkey, payload)),
       patience: const Duration(milliseconds: 300),
@@ -140,6 +144,7 @@ void main() {
     calling = {portOf(relay)};
     background = FakeBackground();
     mayConnect = false;
+    onAskedRelay = null;
     pushed = [];
     await list([relay, other]);
     signer.signed.clear();
@@ -202,6 +207,83 @@ void main() {
       subscriptionsOn(relay).single.getFirstTag('callback'),
       server.callbacks.single,
     );
+  });
+
+  group('an Apple device subscribed before it had keys', () {
+    const keys = (p256dh: 'p', auth: 'a');
+
+    setUp(() async {
+      device.isApple = true;
+      await push.turnOn(signer);
+      expect(server.asked.single.keys, isNot(contains('p256dh')));
+      signer.signed.clear();
+      // a new version of iolite
+      device.appleKeys = keys;
+    });
+
+    Future<void> expectEncrypted(PushSubscriptions push) async {
+      await _until(() => server.asked.length == 2);
+      await _until(() => push.isOn(signer.publicKey));
+      expect(server.asked.last, containsPair('p256dh', keys.p256dh));
+      expect(server.asked.last, containsPair('auth', keys.auth));
+      expect(
+        subscriptionsOn(relay).single.getFirstTag('callback'),
+        server.callbacks.last,
+      );
+      expect(signer.signed.where((event) => event.kind == 30390), hasLength(1));
+      await push.keepUp(signer, now: true);
+      expect(server.asked, hasLength(2));
+      expect(signer.signed.where((event) => event.kind == 30390), hasLength(1));
+    }
+
+    test('subscribes again with them, for one signature', () async {
+      final next = await launch();
+      await next.keepUp(signer);
+      await expectEncrypted(next);
+    });
+
+    /// Gives them the first time it runs.
+    void Function() giving() {
+      final instance = device.instances.keys.single;
+      var isGiven = false;
+      return () {
+        if (isGiven) return;
+        isGiven = true;
+        device.say(
+          EndpointGiven(
+            instance,
+            ApnsEndpoint(
+              token: instance,
+              topic: 'app',
+              sandbox: false,
+              p256dh: keys.p256dh,
+              auth: keys.auth,
+            ),
+          ),
+        );
+      };
+    }
+
+    test('also when they come while its subscription is checked', () async {
+      device.isSilent = true;
+      await age(const Duration(days: 2), expiration: 0);
+      onAskedRelay = giving();
+      final next = await launch();
+      await next.keepUp(signer);
+      await expectEncrypted(next);
+    });
+
+    test('also when they come while the server gives a callback', () async {
+      device.isSilent = true;
+      server.callbacks.clear();
+      await age(const Duration(days: 2));
+      final next = await launch();
+      server
+        ..asked.clear()
+        ..onAsked = giving();
+      await next.keepUp(signer);
+      await expectEncrypted(next);
+    });
   });
 
   test('one subscription names every relay that can', () async {

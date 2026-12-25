@@ -125,11 +125,11 @@ final class IncomingCallTests: XCTestCase {
     }
 
     func testReadsThePushes() {
-        XCTAssertTrue(Push(["id": "a", "relay": "wss://relay.example", "kind": 21059]).isOfCall)
-        XCTAssertFalse(Push(["id": "a", "relay": "wss://relay.example", "kind": 1059]).isOfCall)
-        XCTAssertFalse(Push(["id": "a", "relay": "wss://relay.example"]).isOfCall)
-        XCTAssertTrue(Push(["event": wraps["offer"]!.json]).isOfCall)
-        XCTAssertFalse(Push(["sync": true]).isOfCall)
+        XCTAssertTrue(Push(["id": "a", "relay": "wss://relay.example", "kind": 21059], keys: { nil }).isOfCall)
+        XCTAssertFalse(Push(["id": "a", "relay": "wss://relay.example", "kind": 1059], keys: { nil }).isOfCall)
+        XCTAssertFalse(Push(["id": "a", "relay": "wss://relay.example"], keys: { nil }).isOfCall)
+        XCTAssertTrue(Push(["event": wraps["offer"]!.json], keys: { nil }).isOfCall)
+        XCTAssertFalse(Push(["sync": true], keys: { nil }).isOfCall)
     }
 
     func testRefusesWhatItsAuthorDidNotSign() throws {

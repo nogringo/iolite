@@ -34,6 +34,9 @@ class FakeDevice implements PushDevice {
   /// Gives Apple device tokens, whose callback comes in the answer of the server.
   var isApple = false;
 
+  /// The keys an Apple device gives with its token, none before iolite had them.
+  ({String p256dh, String auth})? appleKeys;
+
   void say(PushDeviceEvent event) => _onEvent(event);
 
   void push(String instance, Object? json) =>
@@ -73,7 +76,13 @@ class FakeDevice implements PushDevice {
         EndpointGiven(
           instance,
           isApple
-              ? ApnsEndpoint(token: instance, topic: 'app', sandbox: false)
+              ? ApnsEndpoint(
+                  token: instance,
+                  topic: 'app',
+                  sandbox: false,
+                  p256dh: appleKeys?.p256dh,
+                  auth: appleKeys?.auth,
+                )
               : endpointOf(instance),
         ),
       );
@@ -104,6 +113,12 @@ class FakePushServer {
   /// Sends no callback.
   var isMute = false;
   final callbacks = <String>{};
+
+  /// What the devices asked, the last one last.
+  final asked = <Map<Object?, Object?>>[];
+
+  /// Runs before a device gets its answer.
+  void Function()? onAsked;
   var _given = 0;
 
   FakePushServer(this.device);
@@ -117,6 +132,8 @@ class FakePushServer {
     }
     if (request.url.path.endsWith('/v1/subscriptions')) {
       final body = jsonDecode(request.body) as Map;
+      asked.add(body);
+      onAsked?.call();
       final callback = '$url/n/${_given++}';
       callbacks.add(callback);
       if (body.containsKey('apns')) {

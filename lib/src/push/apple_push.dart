@@ -49,12 +49,16 @@ class ApplePush implements PushDevice, NotificationShelf {
           'token': final String token,
           'topic': final String topic,
           'sandbox': final bool sandbox,
+          'p256dh': final String p256dh,
+          'auth': final String auth,
         },
       ):
         final endpoint = ApnsEndpoint(
           token: token,
           topic: topic,
           sandbox: sandbox,
+          p256dh: p256dh,
+          auth: auth,
         );
         for (final instance in instances) {
           _onEvent?.call(EndpointGiven(instance, endpoint));

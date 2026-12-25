@@ -9,11 +9,17 @@ enum Push {
     /// The messages the user missed, or something of a newer push server.
     case other
 
-    init(_ userInfo: [AnyHashable: Any]) {
-        if let event = userInfo["event"].flatMap({ try? NostrEvent.from(object: $0) }) {
+    /// [keys] gives those of this device, asked only for an encrypted push. One
+    /// in clear comes from an older subscription or push server.
+    init(_ userInfo: [AnyHashable: Any], keys: () -> PushKeys?) {
+        var message = userInfo
+        if let encrypted = userInfo["encrypted"] as? String {
+            message = keys().flatMap { WebPush.open(encrypted, with: $0) } ?? [:]
+        }
+        if let event = message["event"].flatMap({ try? NostrEvent.from(object: $0) }) {
             self = .event(event)
-        } else if let id = userInfo["id"] as? String, let relay = userInfo["relay"] as? String {
-            self = .id(id, relay: relay, kind: userInfo["kind"] as? Int)
+        } else if let id = message["id"] as? String, let relay = message["relay"] as? String {
+            self = .id(id, relay: relay, kind: message["kind"] as? Int)
         } else {
             self = .other
         }

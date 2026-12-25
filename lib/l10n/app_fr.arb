@@ -417,7 +417,7 @@
   "connectedToRelays": "Connecté à vos relais de messages",
   "connection": "Connexion",
   "notificationsPrivacyBrowser": "Vos relais de messages et {server} savent quand un message vous parvient, pas qui l'a écrit ni ce qu'il dit. Le service de push de votre navigateur sait seulement quand il en arrive une.",
-  "notificationsPrivacyApple": "Vos relais de messages et {server} savent quand un message vous parvient, pas qui l'a écrit ni ce qu'il dit. Apple sait aussi quand il en arrive une, et pour quelle clé publique.",
+  "notificationsPrivacyApple": "Vos relais de messages et {server} savent quand un message vous parvient, pas qui l'a écrit ni ce qu'il dit. Apple sait seulement quand il en arrive un.",
   "notificationsTurningOn": "Activation des notifications",
   "trayOpen": "Ouvrir iolite",
   "trayStartAtLogin": "Lancer à l'ouverture de session",

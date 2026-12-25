@@ -1018,7 +1018,7 @@
       "server": { "type": "String" }
     }
   },
-  "notificationsPrivacyApple": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. Apple also knows when one comes, and for which public key.",
+  "notificationsPrivacyApple": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. Apple only knows when one comes.",
   "@notificationsPrivacyApple": {
     "placeholders": {
       "server": { "type": "String" }

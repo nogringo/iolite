@@ -32,6 +32,8 @@ import 'moody_signer.dart';
 const _factory = Bip340SignerFactory();
 const _token = 'a1b2c3';
 const _topic = 'com.nogringo.iolite';
+const _p256dh = 'public key';
+const _auth = 'secret';
 
 /// apple/Runner/ApplePush.swift, as the Dart side talks to it.
 class _Apple {
@@ -69,6 +71,8 @@ class _Apple {
             'token': _token,
             'topic': _topic,
             'sandbox': true,
+            'p256dh': _p256dh,
+            'auth': _auth,
           });
         });
       case 'unregister':
@@ -208,7 +212,8 @@ void main() {
     await relay.stop();
   });
 
-  test('the token Apple gives is what the push server subscribes', () async {
+  test('the push server subscribes the token Apple gives, with the keys of the '
+      'device', () async {
     final me = _factory.createWithNewKeyPair();
     signers[me.publicKey] = me;
     await list(me);
@@ -218,7 +223,13 @@ void main() {
 
     expect(push.isOn(me.publicKey), isTrue);
     expect(subscribed, [
-      {'apns': _token, 'topic': _topic, 'sandbox': true},
+      {
+        'apns': _token,
+        'topic': _topic,
+        'sandbox': true,
+        'p256dh': _p256dh,
+        'auth': _auth,
+      },
     ]);
     final subscription = kindOn(kPushSubscriptionKind).single;
     expect(
@@ -238,22 +249,30 @@ void main() {
   });
 
   test('what is kept of an Apple device reads back', () {
-    final registration = PushRegistration(
-      pubkey: 'p',
-      instance: 'i',
-      d: 'd',
-      vapid: 'v',
-      endpoint: const ApnsEndpoint(
-        token: _token,
-        topic: _topic,
-        sandbox: false,
-      ),
+    const encrypted = ApnsEndpoint(
+      token: _token,
+      topic: _topic,
+      sandbox: false,
+      p256dh: _p256dh,
+      auth: _auth,
     );
-    final read = PushRegistration.tryDecode(registration.encode())!;
-    expect(
-      read.endpoint,
-      const ApnsEndpoint(token: _token, topic: _topic, sandbox: false),
+    const ofAnOlderIolite = ApnsEndpoint(
+      token: _token,
+      topic: _topic,
+      sandbox: false,
     );
+    expect(encrypted, isNot(ofAnOlderIolite));
+    for (final endpoint in [encrypted, ofAnOlderIolite]) {
+      final registration = PushRegistration(
+        pubkey: 'p',
+        instance: 'i',
+        d: 'd',
+        vapid: 'v',
+        endpoint: endpoint,
+      );
+      final read = PushRegistration.tryDecode(registration.encode())!;
+      expect(read.endpoint, endpoint);
+    }
   });
 
   test('turning off an identity asks its relays to delete its subscription, '

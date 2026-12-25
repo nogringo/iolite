@@ -23,7 +23,13 @@ sealed class PushEndpoint {
       'topic': final String topic,
       'sandbox': final bool sandbox,
     } =>
-      ApnsEndpoint(token: token, topic: topic, sandbox: sandbox),
+      ApnsEndpoint(
+        token: token,
+        topic: topic,
+        sandbox: sandbox,
+        p256dh: json['p256dh'] as String?,
+        auth: json['auth'] as String?,
+      ),
     _ => null,
   };
 }
@@ -61,10 +67,17 @@ final class ApnsEndpoint extends PushEndpoint {
   final String topic;
   final bool sandbox;
 
+  /// The keys the pushes are encrypted to (RFC 8291). Null for what an older
+  /// iolite subscribed, whose pushes Apple reads.
+  final String? p256dh;
+  final String? auth;
+
   const ApnsEndpoint({
     required this.token,
     required this.topic,
     required this.sandbox,
+    this.p256dh,
+    this.auth,
   });
 
   @override
@@ -72,6 +85,8 @@ final class ApnsEndpoint extends PushEndpoint {
     'apns': token,
     'topic': topic,
     'sandbox': sandbox,
+    'p256dh': ?p256dh,
+    'auth': ?auth,
   };
 
   @override
@@ -79,10 +94,12 @@ final class ApnsEndpoint extends PushEndpoint {
       other is ApnsEndpoint &&
       other.token == token &&
       other.topic == topic &&
-      other.sandbox == sandbox;
+      other.sandbox == sandbox &&
+      other.p256dh == p256dh &&
+      other.auth == auth;
 
   @override
-  int get hashCode => Object.hash(token, topic, sandbox);
+  int get hashCode => Object.hash(token, topic, sandbox, p256dh, auth);
 }
 
 /// What the system says of [instance], one subscription of this device.

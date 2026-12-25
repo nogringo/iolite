@@ -146,6 +146,10 @@ final class ApplePush: NSObject, UNUserNotificationCenterDelegate {
   }
 
   func didFailToRegister(error: Error) {
+    refuseEndpoint(error)
+  }
+
+  private func refuseEndpoint(_ error: Error) {
     channel?.invokeMethod(
       "endpointRefused", arguments: ["instances": instances, "reason": error.localizedDescription])
   }
@@ -163,6 +167,13 @@ final class ApplePush: NSObject, UNUserNotificationCenterDelegate {
 
   private func sendEndpoint() {
     guard let token else { return }
+    let keys: PushKeys
+    do {
+      keys = try PushKeys.ofThisDevice()
+    } catch {
+      // never without: Apple would read the pushes
+      return refuseEndpoint(error)
+    }
     channel?.invokeMethod(
       "endpoint",
       arguments: [
@@ -170,6 +181,8 @@ final class ApplePush: NSObject, UNUserNotificationCenterDelegate {
         "token": token,
         "topic": Bundle.main.bundleIdentifier ?? "",
         "sandbox": PushEnvironment.isSandbox,
+        "p256dh": keys.publicKey.base64URLEncodedString(),
+        "auth": keys.auth.base64URLEncodedString(),
       ])
   }
 

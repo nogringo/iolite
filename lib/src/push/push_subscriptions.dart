@@ -386,15 +386,18 @@ class PushSubscriptions extends ChangeNotifier {
     PushRegistration registration,
     NostrSigner signer,
   ) async {
-    String? left;
-    if (registration.callback == null) {
-      left = await _matchServer(registration);
-    }
-    if (registration.endpoint == null) await _getEndpoint(registration);
-    // last, or the distributor would be forgotten with its only instance
-    if (left != null) await device.unregister(left);
-    if (registration.callback == null) await _getCallback(registration);
-    await _subscribe(registration, signer);
+    do {
+      String? left;
+      if (registration.callback == null) {
+        left = await _matchServer(registration);
+      }
+      if (registration.endpoint == null) await _getEndpoint(registration);
+      // last, or the distributor would be forgotten with its only instance
+      if (left != null) await device.unregister(left);
+      if (registration.callback == null) await _getCallback(registration);
+      await _subscribe(registration, signer);
+      // another endpoint may have come meanwhile
+    } while (registration.callback == null);
     await connection?.remove(registration.pubkey);
   }
 
@@ -428,14 +431,16 @@ class PushSubscriptions extends ChangeNotifier {
 
   Future<void> _getCallback(PushRegistration registration) async {
     final came = _callbacks[registration.instance] = Completer<void>();
+    final endpoint = registration.endpoint!;
     final String? given;
     try {
-      given = await server.subscribe(registration.endpoint!);
+      given = await server.subscribe(endpoint);
     } on http.ClientException catch (e) {
       throw PushException(PushProblem.serverFailed, e.message);
     }
     if (given != null && server.gave(given)) {
       _callbacks.remove(registration.instance);
+      if (registration.endpoint != endpoint) return;
       registration.callback = given;
       await _save(registration);
       return;
@@ -466,6 +471,7 @@ class PushSubscriptions extends ChangeNotifier {
     if (stands) refusals = await _give(registration, list, wanted, signer);
     // a relay may not take back one it deleted
     if (!stands || registration.relays.isEmpty && refusals.isNotEmpty) {
+      if (registration.callback == null) return;
       registration
         ..subscription = await _sign(registration, wanted, signer)
         ..relays = {};

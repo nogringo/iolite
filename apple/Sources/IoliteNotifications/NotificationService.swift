@@ -44,7 +44,7 @@ open class NotificationService: UNNotificationServiceExtension {
         let answer = Answer(contentHandler)
         self.answer = answer
         nonisolated(unsafe) let content = request.content
-        let push = Push(content.userInfo)
+        let push = Push(content.userInfo, keys: Self.pushKeys)
         let book = Book.read(from: SharedPlaces.bookURL)
         let now = Int(Date().timeIntervalSince1970)
         guard push.isOfCall else {
@@ -84,6 +84,15 @@ open class NotificationService: UNNotificationServiceExtension {
 
     @Sendable private static func secret(of pubkey: String) -> [UInt8]? {
         IdentityKeys.secret(of: pubkey).map { [UInt8]($0) }
+    }
+
+    private static func pushKeys() -> PushKeys? {
+        do {
+            return try PushKeys.saved()
+        } catch {
+            NSLog("The keys of the pushes could not be read: \(error)")
+            return nil
+        }
     }
 
     /// The system gives the extension half a minute for all it does.
