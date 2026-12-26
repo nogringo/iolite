@@ -15,6 +15,8 @@ import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_call_link.dart';
+import 'fake_calls.dart';
 import 'local_chat.dart';
 
 void main() {
@@ -495,6 +497,8 @@ void main() {
 
     final bob = const Bip340SignerFactory().createWithNewKeyPair();
     final conversation = chat.conversationWith({bob.publicKey});
+    final calls = fakeCallsOf(FakeCallChat(), FakeCallLinks());
+    addTearDown(calls.dispose);
     await tester.runAsync(() => chat.send({bob.publicKey}, 'hello'));
     await tester.pumpWidget(
       MaterialApp(
@@ -505,6 +509,7 @@ void main() {
             chat: chat,
             profiles: Profiles(NoProfile()),
             conversation: conversation,
+            calls: calls,
           ),
         ),
       ),
@@ -517,6 +522,10 @@ void main() {
     bool sendEnabled() =>
         tester.widget<IconButton>(find.byType(IconButton).last).onPressed !=
         null;
+    bool callEnabled() => tester
+        .widget<PopupMenuButton<bool>>(find.byType(PopupMenuButton<bool>))
+        .enabled;
+    expect(callEnabled(), isFalse);
     await tester.enterText(find.byType(TextField), 'are you there?');
     await tester.pump();
     expect(sendEnabled(), isFalse);
@@ -550,6 +559,7 @@ void main() {
     await tester.tap(find.text('Try again').last);
     await until(() => unreachable.evaluate().isEmpty);
     expect(sendEnabled(), isTrue);
+    expect(callEnabled(), isTrue);
     expect(find.text('Not sent'), findsOneWidget);
 
     await tester.tap(find.text('Try again'));

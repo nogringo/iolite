@@ -1363,6 +1363,7 @@ class _ChatViewState extends State<ChatView> {
                       Calls.mayRing(_chat, others.first))
                 _CallButton(
                   calls: calls,
+                  enabled: _chat.canReach(_conversation),
                   onCall: (isVideo) => unawaited(
                     calls.start(_chat, others.first, isVideo: isVideo),
                   ),
@@ -3182,16 +3183,21 @@ class _ReactionsDialog extends StatelessWidget {
 
 class _CallButton extends StatelessWidget {
   final Calls calls;
+  final bool enabled;
   final void Function(bool isVideo) onCall;
 
-  const _CallButton({required this.calls, required this.onCall});
+  const _CallButton({
+    required this.calls,
+    required this.enabled,
+    required this.onCall,
+  });
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: calls,
     builder: (context, _) => PopupMenuButton<bool>(
       tooltip: context.l10n.call,
-      enabled: !calls.isBusy,
+      enabled: enabled && !calls.isBusy,
       icon: const Icon(Icons.call_outlined),
       onSelected: onCall,
       itemBuilder: (context) => [
