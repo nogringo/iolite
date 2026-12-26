@@ -60,6 +60,9 @@ void main() {
     await language.pick(const Locale('fr'));
     expect((await Language.load(store)).value, const Locale('fr'));
 
+    await language.pick(const Locale('pt', 'BR'));
+    expect((await Language.load(store)).value, const Locale('pt', 'BR'));
+
     await language.pick(null);
     expect((await Language.load(store)).value, isNull);
   });
@@ -67,7 +70,7 @@ void main() {
   test(
     'a saved language iolite no longer has gives way to the system',
     () async {
-      await (await Language.load(store)).pick(const Locale('de'));
+      await (await Language.load(store)).pick(const Locale('ko'));
       expect((await Language.load(store)).value, isNull);
     },
   );
@@ -90,14 +93,16 @@ void main() {
     expect(find.text('Commencer'), findsOneWidget);
     expect(language.value, const Locale('fr'));
 
-    // the keyboard goes back up to English, then to the system
+    // the keyboard goes back up through each language, then to the system
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    expect(language.value, const Locale('en'));
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    expect(language.value, isNull);
+    final above = AppLocalizations.supportedLocales
+        .takeWhile((locale) => locale != const Locale('fr'))
+        .toList();
+    for (final locale in [...above.reversed, null]) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(language.value, locale);
+    }
 
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();

@@ -28,18 +28,35 @@ void main() {
   testWidgets('a language iolite does not have falls back to English', (
     tester,
   ) async {
-    await pumpIn(tester, const Locale('de'));
+    await pumpIn(tester, const Locale('ko'));
     expect(find.text('Copied'), findsOneWidget);
+  });
+
+  testWidgets('Portuguese reads as in Brazil only there', (tester) async {
+    Future<String> settingsIn(Locale locale) async {
+      await pumpIn(tester, locale);
+      return tester.element(find.byType(CopyButton)).l10n.settings;
+    }
+
+    expect(await settingsIn(const Locale('pt', 'BR')), 'Configurações');
+    expect(await settingsIn(const Locale('pt', 'PT')), 'Definições');
   });
 
   test('plurals follow the rules of each language', () {
     final en = lookupAppLocalizations(const Locale('en'));
     final fr = lookupAppLocalizations(const Locale('fr'));
+    final ru = lookupAppLocalizations(const Locale('ru'));
     expect(en.publishRelays(1), 'Publish 1 relay');
     expect(en.publishRelays(2), 'Publish 2 relays');
     expect(fr.unreadCount(1), '1 non lu');
     expect(fr.unreadCount(3), '3 non lus');
     expect(fr.dataSignerWaiting(2), contains('2 demandes'));
+    expect([1, 3, 5, 21].map(ru.days), [
+      '1 день',
+      '3 дня',
+      '5 дней',
+      '21 день',
+    ]);
   });
 
   test('a size reads in the units and the decimal mark of the language', () {

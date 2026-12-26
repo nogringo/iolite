@@ -22,6 +22,21 @@ Future<String?> pickEmoji(BuildContext context) {
   );
 }
 
+/// The languages of iolite alone: those of the package would all end up in the
+/// app otherwise.
+List<CategoryEmoji> _emojiSetOf(Locale locale) => switch (locale.languageCode) {
+  'de' => emojiSetGerman,
+  'es' => emojiSetSpanish,
+  'fi' => emojiSetFinnish,
+  'fr' => emojiSetFrance,
+  'it' => emojiSetItalian,
+  'ja' => emojiSetJapanese,
+  'pt' => emojiSetPortuguese,
+  'ru' => emojiSetRussian,
+  'zh' => emojiSetChinese,
+  _ => emojiSetEnglish,
+};
+
 class _EmojiChoice extends StatelessWidget {
   final double height;
 
@@ -39,8 +54,7 @@ class _EmojiChoice extends StatelessWidget {
       config: Config(
         height: height,
         locale: locale,
-        emojiSet: (locale) =>
-            locale.languageCode == 'fr' ? emojiSetFrance : emojiSetEnglish,
+        emojiSet: _emojiSetOf,
         emojiViewConfig: EmojiViewConfig(
           columns: 8,
           emojiSizeMax: 28,

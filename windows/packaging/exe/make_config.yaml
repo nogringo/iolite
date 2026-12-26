@@ -8,6 +8,16 @@ install_dir_name: '{autopf}\iolite'
 setup_icon_file: windows/runner/resources/app_icon.ico
 # For the user alone: no administrator is asked.
 privileges_required: lowest
+# fastforge skips zh while the runner has Inno Setup 6, which has no Chinese.
 locales:
   - en
+  - de
+  - es
+  - fi
   - fr
+  - it
+  - ja
+  - pt
+  - pt_BR
+  - ru
+  - zh
