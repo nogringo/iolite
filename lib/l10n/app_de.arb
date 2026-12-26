@@ -43,7 +43,7 @@
   "profileNotRead": "Dein Profil konnte nicht gelesen werden, deshalb überschreibt iolite es nicht: {detail}",
   "notSaved": "Nicht gespeichert: {error}",
 
-  "loginIntro": "Private Nachrichten auf Nostr, ohne E-Mail und ohne Telefonnummer.",
+  "loginIntro": "Private Nachrichten, ohne E-Mail und ohne Telefonnummer.",
   "getStarted": "Loslegen",
   "createAccount": "Neues Konto erstellen",
   "getStartedHint": "Erstellt sofort ein Konto. Du musst nichts ausfüllen.",

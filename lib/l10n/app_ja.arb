@@ -43,7 +43,7 @@
   "profileNotRead": "プロフィールを読み込めなかったため、iolite は書き換えません：{detail}",
   "notSaved": "保存できませんでした：{error}",
 
-  "loginIntro": "Nostr のプライベートメッセージ。メールアドレスも電話番号も不要です。",
+  "loginIntro": "プライベートメッセージ。メールアドレスも電話番号も不要です。",
   "getStarted": "はじめる",
   "createAccount": "新しいアカウントを作成",
   "getStartedHint": "すぐにアカウントを作成します。入力は不要です。",

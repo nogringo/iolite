@@ -43,7 +43,7 @@
   "profileNotRead": "Votre profil n'a pas pu être lu, iolite ne le réécrira donc pas : {detail}",
   "notSaved": "Non enregistré : {error}",
 
-  "loginIntro": "Messages privés sur Nostr, sans e-mail ni numéro de téléphone.",
+  "loginIntro": "Messages privés, sans e-mail ni numéro de téléphone.",
   "getStarted": "Commencer",
   "createAccount": "Créer un nouveau compte",
   "getStartedHint": "Crée un compte tout de suite. Rien à remplir.",

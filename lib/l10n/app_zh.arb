@@ -43,7 +43,7 @@
   "profileNotRead": "无法读取你的个人资料，因此 iolite 不会改写它：{detail}",
   "notSaved": "未保存：{error}",
 
-  "loginIntro": "Nostr 上的私密消息，无需邮箱，也无需手机号。",
+  "loginIntro": "私密消息，无需邮箱，也无需手机号。",
   "getStarted": "开始使用",
   "createAccount": "创建新账户",
   "getStartedHint": "立即创建账户，无需填写任何内容。",

@@ -102,7 +102,7 @@
     }
   },
 
-  "loginIntro": "Private messages on Nostr, with no email and no phone number.",
+  "loginIntro": "Private messages, with no email and no phone number.",
   "getStarted": "Get started",
   "@getStarted": {
     "description": "Button that creates an account at once and opens the messages"

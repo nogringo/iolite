@@ -43,7 +43,7 @@
   "profileNotRead": "Profiiliasi ei voitu lukea, joten iolite ei kirjoita sitä uudelleen: {detail}",
   "notSaved": "Ei tallennettu: {error}",
 
-  "loginIntro": "Yksityisviestejä Nostrissa, ilman sähköpostia ja puhelinnumeroa.",
+  "loginIntro": "Yksityisviestejä ilman sähköpostia ja puhelinnumeroa.",
   "getStarted": "Aloita",
   "createAccount": "Luo uusi tili",
   "getStartedHint": "Luo tilin heti. Mitään ei tarvitse täyttää.",
