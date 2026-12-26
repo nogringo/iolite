@@ -958,10 +958,10 @@
   "reactions": "Reactions",
   "seeReactions": "See the reactions",
   "copyText": "Copy the text",
-  "satoshis": "{count, plural, =1{1 sat} other{{count} sats}}",
+  "satoshis": "{count, plural, =1{{count} sat} other{{count} sats}}",
   "@satoshis": {
     "placeholders": {
-      "count": { "type": "int", "format": "decimalPattern" }
+      "count": { "type": "num", "format": "decimalPattern" }
     }
   },
   "cashuToken": "Cashu token, {amount}",
@@ -978,6 +978,47 @@
       "amount": { "type": "String" }
     }
   },
+  "lightningInvoice": "Lightning invoice",
+  "lightningInvoiceOf": "Lightning invoice, {amount}",
+  "@lightningInvoiceOf": {
+    "description": "Stands for a Lightning invoice where its text would not read, as in the list of conversations",
+    "placeholders": {
+      "amount": { "type": "String" }
+    }
+  },
+  "anyAmount": "Any amount",
+  "@anyAmount": {
+    "description": "In place of the amount of a Lightning invoice, when the payer chooses it"
+  },
+  "invoiceExpiresAt": "Expires at {hour}",
+  "@invoiceExpiresAt": {
+    "placeholders": {
+      "hour": { "type": "String" }
+    }
+  },
+  "invoiceExpiresOn": "Expires on {day}",
+  "@invoiceExpiresOn": {
+    "placeholders": {
+      "day": { "type": "String" }
+    }
+  },
+  "invoiceExpired": "Expired",
+  "payInvoice": "Pay",
+  "payInvoiceOf": "Pay the invoice of {amount}",
+  "@payInvoiceOf": {
+    "placeholders": {
+      "amount": { "type": "String" }
+    }
+  },
+  "payInvoiceOfAnyAmount": "Pay the invoice",
+  "copyInvoice": "Copy the invoice",
+  "copyInvoiceOf": "Copy the invoice of {amount}",
+  "@copyInvoiceOf": {
+    "placeholders": {
+      "amount": { "type": "String" }
+    }
+  },
+  "noWalletOpened": "No wallet opened on this device. Copy the invoice to pay it from another one.",
   "removeMessageBody": "It leaves your devices and your message relays. The others keep it.",
   "deleteConversation": "Delete the conversation",
   "deleteConversationTitle": "Delete this conversation?",

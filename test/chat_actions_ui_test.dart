@@ -25,6 +25,7 @@ import 'package:iolite/src/ui/voice_recorder.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_blossom.dart';
+import 'fake_invoice.dart';
 import 'local_chat.dart';
 import 'local_files.dart';
 import 'local_only.dart';
@@ -248,6 +249,65 @@ void main() {
     await scene.pick('Open example.com');
     expect(opened, hasLength(2));
     expect(find.text('This link could not be opened.'), findsOneWidget);
+    await scene.close();
+  });
+
+  testWidgets('a Lightning invoice opens a wallet from its card and from the '
+      'menu, but not for who asks to be paid', (tester) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final opened = <Object?>[];
+    var isRefused = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'launch') opened.add((call.arguments as Map)['url']);
+      return !isRefused;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    final invoice = fakeInvoice(amount: '21740n');
+    await scene.run(() => bob.send({me.me}, 'the coffee:\n$invoice'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    await scene.show(me, me.conversations.single);
+    expect(find.text('the coffee:'), findsOneWidget);
+    expect(find.text('2,174 sats'), findsOneWidget);
+    expect(find.textContaining('lnbc'), findsNothing);
+    expect(
+      find.bySemanticsLabel(
+        RegExp('the coffee:\nLightning invoice, 2,174 sats'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Pay'));
+    await tester.pumpAndSettle();
+    expect(opened, ['lightning:$invoice']);
+
+    isRefused = true;
+    await scene.openMenu('Message actions');
+    expect(find.text('Copy the invoice of 2,174 sats'), findsOneWidget);
+    await scene.pick('Pay the invoice of 2,174 sats');
+    expect(opened, hasLength(2));
+    expect(
+      find.textContaining('No wallet opened on this device.'),
+      findsOneWidget,
+    );
+
+    await scene.show(bob, bob.conversations.single);
+    expect(find.text('2,174 sats'), findsOneWidget);
+    expect(find.text('Pay'), findsNothing);
+    await scene.openMenu('Message actions');
+    expect(find.text('Copy the invoice of 2,174 sats'), findsOneWidget);
+    expect(find.text('Pay the invoice of 2,174 sats'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
     await scene.close();
   });
 

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/cashu_tokens.dart';
 import 'package:iolite/src/ui/cashu_card.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/payments.dart';
 import 'package:material_ui/material_ui.dart';
 
 // the examples of NUT-00
@@ -83,7 +84,7 @@ void main() {
 
   test('a token is found in a sentence, with the marks around it', () {
     final token = _token();
-    String shown(String text) => nameCashuTokens(en, text);
+    String shown(String text) => namePayments(en, text);
     expect(shown('Here: $token, enjoy'), 'Here: Cashu token, 1 sat, enjoy');
     expect(
       shown('cashu:$token\n$token'),

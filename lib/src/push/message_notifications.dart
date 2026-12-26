@@ -8,9 +8,9 @@ import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
 import '../storage/local_store.dart';
-import '../ui/cashu_card.dart' show nameCashuTokens;
 import '../ui/file_widgets.dart' show fileLabel;
 import '../ui/markdown.dart' show plainTextOf;
+import '../ui/payments.dart' show namePayments;
 import 'notification_shelf.dart';
 
 /// What a notification opens: the messages of an identity, at a conversation
@@ -128,7 +128,7 @@ class MessageNotifications {
         message.subject!.isEmpty
             ? l10n.groupNameRemoved
             : l10n.groupNamed(message.subject!),
-      null => plainTextOf(nameCashuTokens(l10n, chat.textOf(message))),
+      null => plainTextOf(namePayments(l10n, chat.textOf(message))),
     };
     await _post(
       tag,

@@ -18,6 +18,7 @@ import '../chat/models.dart';
 import '../chat/pending_file.dart';
 import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
+import '../lightning_invoices.dart';
 import '../link_previews.dart';
 import '../profiles.dart';
 import '../storage/asked_files.dart';
@@ -31,6 +32,7 @@ import 'form_widgets.dart';
 import 'forward_dialog.dart';
 import 'given_file.dart';
 import 'l10n.dart';
+import 'lightning_card.dart';
 import 'link_preview_card.dart';
 import 'link_text.dart';
 import 'lost_files.dart';
@@ -39,6 +41,7 @@ import 'media_types.dart';
 import 'menu_item.dart';
 import 'moderation.dart';
 import 'pasted_files.dart';
+import 'payments.dart';
 import 'profile_widgets.dart';
 import 'removal.dart';
 import 'scheduled_messages.dart';
@@ -109,7 +112,7 @@ String _excerptOf(
 ) => switch (message.file) {
   final file? => fileLabel(l10n, file),
   null => plainTextOf(
-    nameCashuTokens(l10n, chat.textOf(message)),
+    namePayments(l10n, chat.textOf(message)),
   ).replaceAll(RegExp(r'\s+'), ' ').trim(),
 };
 
@@ -1096,6 +1099,12 @@ class _ChatViewState extends State<ChatView> {
     if (mounted) setState(() => _error = opened ? null : l10n.linkNotOpened);
   }
 
+  Future<void> _pay(LightningInvoice invoice) async {
+    final l10n = context.l10n;
+    final opened = await openInApp(Uri.parse('lightning:${invoice.encoded}'));
+    if (mounted) setState(() => _error = opened ? null : l10n.noWalletOpened);
+  }
+
   Future<void> _record() async {
     final l10n = context.l10n;
     final recorder = widget.newRecorder();
@@ -1272,6 +1281,7 @@ class _ChatViewState extends State<ChatView> {
                   : null,
               onShowAnswered: _goTo,
               onOpenLink: _openLink,
+              onPay: mine ? null : _pay,
               isGroup: isGroup,
               onEdit: mine && canSend && message.rumor.kind == kChatMessageKind
                   ? () => showDialog<void>(
@@ -2415,6 +2425,9 @@ class _Bubble extends StatelessWidget {
   final void Function(ChatMessage answered) onShowAnswered;
   final void Function(Uri uri) onOpenLink;
 
+  /// Opens a wallet. Null for what the user sent: others pay it.
+  final void Function(LightningInvoice invoice)? onPay;
+
   /// Makes this message the one the next answers, sends it to another
   /// conversation, gives it another text, or deletes it. Null where the user
   /// cannot.
@@ -2440,6 +2453,7 @@ class _Bubble extends StatelessWidget {
     required this.onReact,
     required this.onShowAnswered,
     required this.onOpenLink,
+    required this.onPay,
     required this.onReply,
     required this.onForward,
     required this.onEdit,
@@ -2505,7 +2519,7 @@ class _Bubble extends StatelessWidget {
         child: Text(context.l10n.copyText),
       ),
     // a keyboard and a screen reader do not reach those in the text
-    if (message.file == null)
+    if (message.file == null) ...[
       for (final (:token, start: _, end: _) in cashuTokensIn(
         chat.textOf(message),
       ).take(3))
@@ -2515,6 +2529,11 @@ class _Bubble extends StatelessWidget {
             context.l10n.copyCashuTokenOf(cashuAmount(context.l10n, token)),
           ),
         ),
+      for (final (:invoice, start: _, end: _) in lightningInvoicesIn(
+        chat.textOf(message),
+      ).take(3))
+        ..._invoiceActions(context.l10n, invoice),
+    ],
     for (final page in _pages.take(3))
       MenuItem(
         value: () => onOpenLink(page),
@@ -2528,6 +2547,30 @@ class _Bubble extends StatelessWidget {
         child: Text(context.l10n.delete),
       ),
   ];
+
+  List<MenuItem<VoidCallback>> _invoiceActions(
+    AppLocalizations l10n,
+    LightningInvoice invoice,
+  ) {
+    final amount = invoiceAmount(l10n, invoice);
+    return [
+      if (onPay case final onPay? when !invoice.isExpired)
+        MenuItem(
+          value: () => onPay(invoice),
+          child: Text(
+            amount == null
+                ? l10n.payInvoiceOfAnyAmount
+                : l10n.payInvoiceOf(amount),
+          ),
+        ),
+      MenuItem(
+        value: () => Clipboard.setData(ClipboardData(text: invoice.encoded)),
+        child: Text(
+          amount == null ? l10n.copyInvoice : l10n.copyInvoiceOf(amount),
+        ),
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2660,7 +2703,7 @@ class _Bubble extends StatelessWidget {
               l10n.inReplyTo(answeredWho, excerpt)
             else if (message.replyTo != null)
               l10n.answeredMessageUnavailable,
-            if (file == null) nameCashuTokens(l10n, chat.textOf(message)),
+            if (file == null) namePayments(l10n, chat.textOf(message)),
             if (edited) l10n.edited,
             _hourOf(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
@@ -2763,7 +2806,8 @@ class _Bubble extends StatelessWidget {
     );
   }
 
-  /// The text, cut around the Cashu tokens, which show as cards.
+  /// The text, cut around the Cashu tokens and the Lightning invoices, which
+  /// show as cards.
   List<Widget> _parts(Color foreground) {
     final text = chat.textOf(message);
     Widget words(String text) => LinkText(
@@ -2772,22 +2816,29 @@ class _Bubble extends StatelessWidget {
       onOpen: onOpenLink,
       emojis: loadsImage ? customEmojisOf(message.rumor) : const {},
     );
-    final tokens = cashuTokensIn(text);
-    if (tokens.isEmpty) return [words(text)];
-    final parts = <Widget>[];
-    var at = 0;
-    void addWords(int end) {
-      final between = text.substring(at, end).trim();
-      if (between.isNotEmpty) parts.add(words(between));
-    }
-
-    for (final (:start, :end, :token) in tokens) {
-      addWords(start);
-      parts.add(CashuCard(token: token, foreground: foreground));
-      at = end;
-    }
-    addWords(text.length);
-    return parts;
+    final cards = <({int start, int end, Widget? shown})>[
+      for (final (:start, :end, :token) in cashuTokensIn(text))
+        (
+          start: start,
+          end: end,
+          shown: CashuCard(token: token, foreground: foreground),
+        ),
+      for (final (:start, :end, :invoice) in lightningInvoicesIn(text))
+        (
+          start: start,
+          end: end,
+          shown: LightningCard(
+            invoice: invoice,
+            foreground: foreground,
+            onPay: onPay == null ? null : () => onPay!(invoice),
+          ),
+        ),
+    ];
+    if (cards.isEmpty) return [words(text)];
+    return cutAround(text, cards, (between) {
+      final trimmed = between.trim();
+      return trimmed.isEmpty ? null : words(trimmed);
+    }).nonNulls.toList();
   }
 
   Widget _stacked(List<Widget> parts, Widget hour) => SizedBox(

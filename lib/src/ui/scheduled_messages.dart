@@ -5,12 +5,12 @@ import '../chat/file_transfer.dart';
 import '../chat/models.dart';
 import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
-import 'cashu_card.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
+import 'payments.dart';
 import 'scheduler_dialog.dart';
 
 /// When [entry] goes out, or what keeps it from going out.
@@ -42,7 +42,7 @@ String scheduledExcerpt(
   ScheduledMessage entry,
 ) => switch (entry.message.file) {
   final file? => fileLabel(l10n, file),
-  null => plainTextOf(nameCashuTokens(l10n, chat.textOf(entry.message))),
+  null => plainTextOf(namePayments(l10n, chat.textOf(entry.message))),
 };
 
 /// Asks when what the user wrote goes out, and closes once [onSchedule] left
