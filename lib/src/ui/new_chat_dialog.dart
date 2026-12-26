@@ -6,6 +6,7 @@ import '../chat/chat_service.dart';
 import '../chat/search.dart';
 import '../profiles.dart';
 import 'l10n.dart';
+import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'scan_screen.dart';
 
@@ -409,15 +410,17 @@ class _NewChatDialogState extends State<_NewChatDialog> {
             title: Text(l10n.newConversation),
           ),
           body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: _content(addressTyped)),
-                  const SizedBox(height: 8),
-                  start,
-                ],
+            child: BelowRequests(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _content(addressTyped)),
+                    const SizedBox(height: 8),
+                    start,
+                  ],
+                ),
               ),
             ),
           ),

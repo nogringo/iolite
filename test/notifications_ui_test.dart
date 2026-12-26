@@ -70,7 +70,11 @@ void main() {
     expect(done(), isTrue);
   }
 
-  Future<void> show(WidgetTester tester, {bool withMessages = true}) async {
+  Future<void> show(
+    WidgetTester tester, {
+    bool withMessages = true,
+    bool withRelays = true,
+  }) async {
     tester.view.physicalSize = const Size(500, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -81,7 +85,7 @@ void main() {
     await tester.runAsync(() async {
       unawaited(chat.start());
       await chat.opened;
-      await chat.publishDmRelays([relay.url]);
+      if (withRelays) await chat.publishDmRelays([relay.url]);
       if (withMessages) await chat.send({chat.me}, 'a note');
     });
     final store = SqliteLocalStore.inMemory();
@@ -177,6 +181,20 @@ void main() {
   testWidgets('nothing is offered before there is a message', (tester) async {
     await show(tester, withMessages: false);
     expect(offer, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the offer waits until no other notice needs the user', (
+    tester,
+  ) async {
+    await show(tester, withRelays: false);
+    final problem = find.textContaining('Nobody can write to you yet');
+    await until(tester, () => problem.evaluate().isNotEmpty);
+    expect(offer, findsNothing);
+
+    await tester.runAsync(() => chat.publishDmRelays([relay.url]));
+    await until(tester, () => problem.evaluate().isEmpty);
+    expect(offer, findsOneWidget);
     await close(tester);
   });
 

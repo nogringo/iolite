@@ -13,6 +13,7 @@ import 'form_widgets.dart';
 import 'given_file.dart';
 import 'l10n.dart';
 import 'lost_files.dart';
+import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
@@ -193,25 +194,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ? Center(
                 child: CircularProgressIndicator(semanticsLabel: l10n.loading),
               )
-            : CenteredScroll(
-                maxWidth: 440,
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
-                alignment: Alignment.topCenter,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _notRead == null
-                      ? _form(l10n)
-                      : [
-                          ErrorText(l10n.profileNotRead(_notRead!)),
-                          const SizedBox(height: 16),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton(
-                              onPressed: _load,
-                              child: Text(l10n.tryAgain),
+            : BelowRequests(
+                child: CenteredScroll(
+                  maxWidth: 440,
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+                  alignment: Alignment.topCenter,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: _notRead == null
+                        ? _form(l10n)
+                        : [
+                            ErrorText(l10n.profileNotRead(_notRead!)),
+                            const SizedBox(height: 16),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton(
+                                onPressed: _load,
+                                child: Text(l10n.tryAgain),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                  ),
                 ),
               ),
       ),

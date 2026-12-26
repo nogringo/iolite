@@ -11,6 +11,7 @@ import 'l10n.dart';
 import 'language_dialog.dart';
 import 'moderation.dart';
 import 'notifications_dialog.dart';
+import 'pending_requests.dart';
 import 'profile_widgets.dart';
 
 /// What the user sets for the identity of [session], and for this device.
@@ -69,66 +70,69 @@ class SettingsScreen extends StatelessWidget {
         maxWidth: _maxWidth,
         gutter: _gutter,
       ),
-      body: CenteredScroll(
-        maxWidth: _columnWidth,
-        padding: const EdgeInsets.only(top: 8, bottom: 40),
-        alignment: Alignment.topCenter,
-        child: Column(
-          children: [
-            entry(
-              Avatar(
-                profiles: services.profiles,
-                pubkey: session.pubkey,
-                radius: 12,
-              ),
-              l10n.editProfile,
-              () => openProfile(context, session.profile!),
-              value: ProfileName(
-                profiles: services.profiles,
-                pubkey: session.pubkey,
-                style: quiet,
-              ),
-            ),
-            entry(
-              const Icon(Icons.key_outlined),
-              l10n.keysAndServers,
-              () => open(KeysScreen(session: session)),
-            ),
-            if (push case final push?)
+      body: BelowRequests(
+        child: CenteredScroll(
+          maxWidth: _columnWidth,
+          padding: const EdgeInsets.only(top: 8, bottom: 40),
+          alignment: Alignment.topCenter,
+          child: Column(
+            children: [
               entry(
-                const Icon(Icons.notifications_outlined),
-                l10n.notifications,
-                () => showNotificationsDialog(context, chat, push),
-              ),
-            entry(
-              const Icon(Icons.block),
-              l10n.blockedAccounts,
-              () =>
-                  open(BlockedScreen(chat: chat, profiles: services.profiles)),
-            ),
-            _HiddenAddressTile(services: services, chat: chat, shape: shape),
-            entry(
-              const Icon(Icons.language),
-              l10n.language,
-              () => showLanguageDialog(context, services.language),
-              value: ValueListenableBuilder(
-                valueListenable: services.language,
-                builder: (_, picked, _) => Text(
-                  picked == null
-                      ? l10n.systemLanguage
-                      : lookupAppLocalizations(picked).languageName,
+                Avatar(
+                  profiles: services.profiles,
+                  pubkey: session.pubkey,
+                  radius: 12,
+                ),
+                l10n.editProfile,
+                () => openProfile(context, session.profile!),
+                value: ProfileName(
+                  profiles: services.profiles,
+                  pubkey: session.pubkey,
                   style: quiet,
                 ),
               ),
-            ),
-            const Divider(height: 17, indent: _gutter, endIndent: _gutter),
-            entry(
-              const Icon(Icons.delete_outline),
-              l10n.deleteAccount,
-              () => showDeleteAccountDialog(context, session),
-              color: scheme.error,
-            ),
-          ],
+              entry(
+                const Icon(Icons.key_outlined),
+                l10n.keysAndServers,
+                () => open(KeysScreen(session: session)),
+              ),
+              if (push case final push?)
+                entry(
+                  const Icon(Icons.notifications_outlined),
+                  l10n.notifications,
+                  () => showNotificationsDialog(context, chat, push),
+                ),
+              entry(
+                const Icon(Icons.block),
+                l10n.blockedAccounts,
+                () => open(
+                  BlockedScreen(chat: chat, profiles: services.profiles),
+                ),
+              ),
+              _HiddenAddressTile(services: services, chat: chat, shape: shape),
+              entry(
+                const Icon(Icons.language),
+                l10n.language,
+                () => showLanguageDialog(context, services.language),
+                value: ValueListenableBuilder(
+                  valueListenable: services.language,
+                  builder: (_, picked, _) => Text(
+                    picked == null
+                        ? l10n.systemLanguage
+                        : lookupAppLocalizations(picked).languageName,
+                    style: quiet,
+                  ),
+                ),
+              ),
+              const Divider(height: 17, indent: _gutter, endIndent: _gutter),
+              entry(
+                const Icon(Icons.delete_outline),
+                l10n.deleteAccount,
+                () => showDeleteAccountDialog(context, session),
+                color: scheme.error,
+              ),
+            ],
+          ),
         ),
       ),
     );

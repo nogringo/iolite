@@ -24,6 +24,7 @@ import 'form_widgets.dart';
 import 'l10n.dart';
 import 'move_to_signer_dialog.dart';
 import 'npub_dialog.dart';
+import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'relay_note.dart';
 import 'relay_tile.dart';
@@ -166,117 +167,119 @@ class KeysScreen extends StatelessWidget {
           maxWidth: _maxWidth,
           gutter: _gutter,
         ),
-        body: CenteredScroll(
-          maxWidth: _maxWidth,
-          padding: const EdgeInsets.fromLTRB(_gutter, 8, _gutter, 40),
-          alignment: Alignment.topCenter,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Heading(
-                axis: KeyAxis.identity,
-                title: l10n.identity,
-                body: l10n.identityRole,
-              ),
-              _KeyCard(
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  0,
-                  8,
-                  identityNsec == null ? 0 : 8,
+        body: BelowRequests(
+          child: CenteredScroll(
+            maxWidth: _maxWidth,
+            padding: const EdgeInsets.fromLTRB(_gutter, 8, _gutter, 40),
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Heading(
+                  axis: KeyAxis.identity,
+                  title: l10n.identity,
+                  body: l10n.identityRole,
                 ),
-                children: [
-                  _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
-                  if (identityNsec != null)
-                    _BackupActions(
-                      due: session.backupDue,
-                      label: l10n.backUpAccount,
-                      onBackUp: () => showBackupDialog(context, session),
-                      others: [
-                        TextButton(
-                          onPressed: () =>
-                              showMoveToSignerDialog(context, identityNsec),
-                          child: Text(l10n.moveToSigner),
-                        ),
-                      ],
-                    ),
+                _KeyCard(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    8,
+                    identityNsec == null ? 0 : 8,
+                  ),
+                  children: [
+                    _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
+                    if (identityNsec != null)
+                      _BackupActions(
+                        due: session.backupDue,
+                        label: l10n.backUpAccount,
+                        onBackUp: () => showBackupDialog(context, session),
+                        others: [
+                          TextButton(
+                            onPressed: () =>
+                                showMoveToSignerDialog(context, identityNsec),
+                            child: Text(l10n.moveToSigner),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                if (chat != null) ...[
+                  const SizedBox(height: 12),
+                  _MessageRelays(
+                    services: session.services,
+                    chat: chat,
+                    checks: session.messageRelayChecks,
+                    npub: Npub(session.pubkey).encode(),
+                  ),
                 ],
-              ),
-              if (chat != null) ...[
-                const SizedBox(height: 12),
-                _MessageRelays(
-                  services: session.services,
-                  chat: chat,
-                  checks: session.messageRelayChecks,
-                  npub: Npub(session.pubkey).encode(),
-                ),
-              ],
-              if (session.inboxServers case final editor?)
-                _InboxServers(editor: editor),
-              if (session.blossomServers case final editor?) ...[
-                const SizedBox(height: 20),
-                _BlossomServers(editor: editor),
-              ],
-              if (session.relayList case final editor?) ...[
-                const SizedBox(height: 20),
-                _ProfileRelays(
-                  editor: editor,
-                  services: session.services,
-                  dataRelays: chat?.dataRelays ?? const [],
-                ),
-              ],
-              const SizedBox(height: 40),
-              _Heading(
-                axis: KeyAxis.data,
-                title: l10n.dataKeys,
-                body: l10n.dataKeysRole,
-              ),
-              for (final key in keys)
-                _DataKeyTile(
-                  npub: Npub(key.pubkey).encode(),
-                  dataKey: key,
-                  kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
-                  backupDue: session.backupDue,
-                  // the backup of the account holds it already
-                  onBackUp:
-                      identityNsec == null &&
-                          nsecOf(signers.signerOf(key.pubkey)) != null
-                      ? () => showBackupDialog(context, session)
-                      : null,
-                  onReach: () => _addKey(
-                    context,
-                    title: l10n.addKeyToDeviceTitle,
-                    body: l10n.addKeyToDeviceBody(shortNpub(key.pubkey)),
-                    expected: key,
-                    onKey: (found) => session.reachDataKey(found.signer),
+                if (session.inboxServers case final editor?)
+                  _InboxServers(editor: editor),
+                if (session.blossomServers case final editor?) ...[
+                  const SizedBox(height: 20),
+                  _BlossomServers(editor: editor),
+                ],
+                if (session.relayList case final editor?) ...[
+                  const SizedBox(height: 20),
+                  _ProfileRelays(
+                    editor: editor,
+                    services: session.services,
+                    dataRelays: chat?.dataRelays ?? const [],
                   ),
-                  onRotate: () => _addKey(
-                    context,
-                    title: l10n.replaceKeyTitle,
-                    body: l10n.replaceKeyBody,
-                    onKey: (next) => session.rotate(
-                      key.pubkey,
-                      next.signer,
-                      bunker: next.bunker,
+                ],
+                const SizedBox(height: 40),
+                _Heading(
+                  axis: KeyAxis.data,
+                  title: l10n.dataKeys,
+                  body: l10n.dataKeysRole,
+                ),
+                for (final key in keys)
+                  _DataKeyTile(
+                    npub: Npub(key.pubkey).encode(),
+                    dataKey: key,
+                    kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
+                    backupDue: session.backupDue,
+                    // the backup of the account holds it already
+                    onBackUp:
+                        identityNsec == null &&
+                            nsecOf(signers.signerOf(key.pubkey)) != null
+                        ? () => showBackupDialog(context, session)
+                        : null,
+                    onReach: () => _addKey(
+                      context,
+                      title: l10n.addKeyToDeviceTitle,
+                      body: l10n.addKeyToDeviceBody(shortNpub(key.pubkey)),
+                      expected: key,
+                      onKey: (found) => session.reachDataKey(found.signer),
+                    ),
+                    onRotate: () => _addKey(
+                      context,
+                      title: l10n.replaceKeyTitle,
+                      body: l10n.replaceKeyBody,
+                      onKey: (next) => session.rotate(
+                        key.pubkey,
+                        next.signer,
+                        bunker: next.bunker,
+                      ),
                     ),
                   ),
-                ),
-              _Actions([
-                TextButton.icon(
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(l10n.addDataKey),
-                  onPressed: () => _addKey(
-                    context,
-                    title: l10n.addDataKey,
-                    body: l10n.addDataKeyBody,
-                    onKey: (key) =>
-                        session.addDataKey(key.signer, bunker: key.bunker),
+                _Actions([
+                  TextButton.icon(
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(l10n.addDataKey),
+                    onPressed: () => _addKey(
+                      context,
+                      title: l10n.addDataKey,
+                      body: l10n.addDataKeyBody,
+                      onKey: (key) =>
+                          session.addDataKey(key.signer, bunker: key.bunker),
+                    ),
                   ),
-                ),
-              ]),
-              const SizedBox(height: 20),
-              _dataRelays(context, keys),
-            ],
+                ]),
+                const SizedBox(height: 20),
+                _dataRelays(context, keys),
+              ],
+            ),
           ),
         ),
       );

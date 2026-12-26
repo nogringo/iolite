@@ -6,6 +6,7 @@ import '../chat/search.dart';
 import '../profiles.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
@@ -223,9 +224,11 @@ class _ConversationDialogState extends State<ConversationDialog> {
             title: Text(widget.title),
           ),
           body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: _content(),
+            child: BelowRequests(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: _content(),
+              ),
             ),
           ),
         ),

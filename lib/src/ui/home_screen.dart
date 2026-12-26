@@ -37,6 +37,7 @@ import 'moderation.dart';
 import 'new_chat_dialog.dart';
 import 'notifications_dialog.dart';
 import 'npub_dialog.dart';
+import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'qr_code.dart';
 import 'removal.dart';
@@ -455,6 +456,45 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => setState(() => _inArchive = true),
         ),
     ];
+    final problems = [
+      if (!_chat.hasDmRelays)
+        _Notice(
+          axis: KeyAxis.identity,
+          text: l10n.noDmRelaysNotice,
+          action: l10n.publishRelays(defaultMessageRelays.length),
+          onAction: () => _chat.publishDmRelays(defaultMessageRelays),
+        )
+      else if (_chat.messageRelayRefusals.length case final refusing
+          when refusing > 0)
+        _Notice(
+          axis: KeyAxis.identity,
+          text: l10n.messageRelaysRefuseNotice(refusing),
+          action: l10n.seeRelays,
+          onAction: _openKeys,
+        ),
+      if (!_chat.canWrite)
+        _Notice(
+          axis: KeyAxis.data,
+          text: l10n.readOnlyNotice,
+          action: l10n.addKey,
+          onAction: _openKeys,
+        ),
+      if (widget.session.relaysProblem != null)
+        _Notice(
+          axis: KeyAxis.data,
+          text: l10n.dataRelaysUnreadNotice,
+          action: l10n.tryAgain,
+          onAction: widget.session.refreshDataRelays,
+        )
+      else if (_chat.dataRelayRefusals.length case final refusing
+          when refusing > 0)
+        _Notice(
+          axis: KeyAxis.data,
+          text: l10n.dataRelaysRefuseNotice(refusing),
+          action: l10n.seeRelays,
+          onAction: _openKeys,
+        ),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.messages),
@@ -467,121 +507,92 @@ class _HomeScreenState extends State<HomeScreen> {
           IdentityMenu(session: widget.session, onSettings: _openSettings),
         ],
       ),
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Column(
-              children: [
-                if (!_chat.hasDmRelays)
-                  _Notice(
-                    axis: KeyAxis.identity,
-                    text: l10n.noDmRelaysNotice,
-                    action: l10n.publishRelays(defaultMessageRelays.length),
-                    onAction: () => _chat.publishDmRelays(defaultMessageRelays),
-                  )
-                else if (_chat.messageRelayRefusals.length case final refusing
-                    when refusing > 0)
-                  _Notice(
-                    axis: KeyAxis.identity,
-                    text: l10n.messageRelaysRefuseNotice(refusing),
-                    action: l10n.seeRelays,
-                    onAction: _openKeys,
-                  ),
-                if (!_chat.canWrite)
-                  _Notice(
-                    axis: KeyAxis.data,
-                    text: l10n.readOnlyNotice,
-                    action: l10n.addKey,
-                    onAction: _openKeys,
-                  ),
-                if (widget.session.relaysProblem != null)
-                  _Notice(
-                    axis: KeyAxis.data,
-                    text: l10n.dataRelaysUnreadNotice,
-                    action: l10n.tryAgain,
-                    onAction: widget.session.refreshDataRelays,
-                  )
-                else if (_chat.dataRelayRefusals.length case final refusing
-                    when refusing > 0)
-                  _Notice(
-                    axis: KeyAxis.data,
-                    text: l10n.dataRelaysRefuseNotice(refusing),
-                    action: l10n.seeRelays,
-                    onAction: _openKeys,
-                  ),
-                if (widget.session.backupDue && conversations.isNotEmpty)
-                  _Notice(
-                    axis: holdsIdentityKey(widget.session)
-                        ? KeyAxis.identity
-                        : KeyAxis.data,
-                    text: holdsIdentityKey(widget.session)
-                        ? l10n.backupNotice
-                        : l10n.dataKeyBackupNotice,
-                    action: l10n.backUp,
-                    onAction: () => showBackupDialog(context, widget.session),
-                  )
-                else if (widget.push case final push?
-                    when conversations.isNotEmpty)
-                  ?_pushNotice(push),
-              ],
+      body: _belowRequests(
+        wide,
+        CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  ...problems,
+                  if (widget.session.backupDue && conversations.isNotEmpty)
+                    _Notice(
+                      axis: holdsIdentityKey(widget.session)
+                          ? KeyAxis.identity
+                          : KeyAxis.data,
+                      text: holdsIdentityKey(widget.session)
+                          ? l10n.backupNotice
+                          : l10n.dataKeyBackupNotice,
+                      action: l10n.backUp,
+                      onAction: () => showBackupDialog(context, widget.session),
+                    )
+                  else if (widget.push case final push?
+                      when conversations.isNotEmpty)
+                    ?_pushNotice(push, offers: problems.isEmpty),
+                ],
+              ),
             ),
-          ),
-          if (conversations.isNotEmpty || _query.isNotEmpty)
-            PinnedHeaderSliver(
-              child: ColoredBox(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                child: _ClearOfNotch(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: CallbackShortcuts(
-                    bindings: {
-                      if (_query.isNotEmpty)
-                        const SingleActivator(LogicalKeyboardKey.escape):
-                            _clearSearch,
-                    },
-                    child: TextField(
-                      controller: _search,
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        hintText: l10n.search,
-                        isDense: true,
-                        enabledBorder: quietFieldBorder,
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: l10n.clearSearch,
-                                icon: const Icon(Icons.close),
-                                onPressed: _clearSearch,
-                              ),
+            if (conversations.isNotEmpty || _query.isNotEmpty)
+              PinnedHeaderSliver(
+                child: ColoredBox(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  child: _ClearOfNotch(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: CallbackShortcuts(
+                      bindings: {
+                        if (_query.isNotEmpty)
+                          const SingleActivator(LogicalKeyboardKey.escape):
+                              _clearSearch,
+                      },
+                      child: TextField(
+                        controller: _search,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: l10n.search,
+                          isDense: true,
+                          enabledBorder: quietFieldBorder,
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: l10n.clearSearch,
+                                  icon: const Icon(Icons.close),
+                                  onPressed: _clearSearch,
+                                ),
+                        ),
+                        onChanged: _searchFor,
                       ),
-                      onChanged: _searchFor,
                     ),
                   ),
                 ),
               ),
-            ),
-          if (!query.isEmpty)
-            _results(query, wide)
-          else if (conversations.isNotEmpty)
-            _rows(rows.length, (context, index) => rows[index]())
-          else if (wide)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: _Quiet(l10n.noConversations),
-            )
-          else
-            SliverCenteredColumn(
-              maxWidth: _Welcome.maxWidth,
-              child: _Welcome(
-                session: widget.session,
-                wide: false,
-                onNew: () => _newChat(wide: false),
+            if (!query.isEmpty)
+              _results(query, wide)
+            else if (conversations.isNotEmpty)
+              _rows(rows.length, (context, index) => rows[index]())
+            else if (wide)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _Quiet(l10n.noConversations),
+              )
+            else
+              SliverCenteredColumn(
+                maxWidth: _Welcome.maxWidth,
+                child: _Welcome(
+                  session: widget.session,
+                  wide: false,
+                  onNew: () => _newChat(wide: false),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
+
+  /// In two columns, the cards are over the conversation.
+  Widget _belowRequests(bool wide, Widget list) =>
+      wide ? list : BelowRequests(child: list);
 
   Widget _rows(int count, IndexedWidgetBuilder builder) => SliverSafeArea(
     top: false,
@@ -591,11 +602,12 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   /// Offers the notifications, or says that they stopped.
-  Widget? _pushNotice(PushSubscriptions push) {
+  /// The offer of notifications waits until nothing else needs the user.
+  Widget? _pushNotice(PushSubscriptions push, {required bool offers}) {
     final me = _chat.me;
     final isBroken =
         push.isWanted(me) && !push.isOn(me) && !push.isSettling(me);
-    final isOffer = !push.isWanted(me) && !push.isDeclined(me);
+    final isOffer = offers && !push.isWanted(me) && !push.isDeclined(me);
     if (!isBroken && !isOffer) return null;
     final l10n = context.l10n;
     return _Notice(
@@ -621,9 +633,12 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Text(context.l10n.requests),
         actions: [?_deleteRequests(requests)],
       ),
-      body: ListView.builder(
-        itemCount: requests.length,
-        itemBuilder: (context, index) => _tile(requests[index], wide),
+      body: _belowRequests(
+        wide,
+        ListView.builder(
+          itemCount: requests.length,
+          itemBuilder: (context, index) => _tile(requests[index], wide),
+        ),
       ),
     ),
   );
@@ -640,19 +655,22 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         title: Text(context.l10n.archivedConversations),
       ),
-      body: ListView.builder(
-        itemCount: archived.length + 1,
-        itemBuilder: (context, index) => index == 0
-            ? _ClearOfNotch(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  context.l10n.archiveNote,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+      body: _belowRequests(
+        wide,
+        ListView.builder(
+          itemCount: archived.length + 1,
+          itemBuilder: (context, index) => index == 0
+              ? _ClearOfNotch(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    context.l10n.archiveNote,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              )
-            : _tile(archived[index - 1], wide),
+                )
+              : _tile(archived[index - 1], wide),
+        ),
       ),
     ),
   );

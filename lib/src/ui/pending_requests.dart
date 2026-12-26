@@ -211,49 +211,88 @@ class _RenderHeightReporter extends RenderProxyBox {
   }
 }
 
-class _Waiting extends StatelessWidget {
+class _Waiting extends StatefulWidget {
   final NostrSigner signer;
   final KeyAxis axis;
 
-  const _Waiting({required this.signer, required this.axis});
+  _Waiting({required this.signer, required this.axis})
+    : super(key: ValueKey((axis, signer)));
 
   @override
-  Widget build(BuildContext context) => StreamBuilder(
-    key: ObjectKey(signer),
-    stream: signer.pendingRequestsStream,
-    initialData: signer.pendingRequests,
-    builder: (context, snapshot) {
-      final requests = snapshot.data ?? const [];
-      if (requests.isEmpty) return const SizedBox.shrink();
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-          child: Row(
-            children: [
-              KeyMark(axis),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    axis == KeyAxis.identity
-                        ? context.l10n.identitySignerWaiting(requests.length)
-                        : context.l10n.dataSignerWaiting(requests.length),
-                  ),
+  State<_Waiting> createState() => _WaitingState();
+}
+
+class _WaitingState extends State<_Waiting> {
+  /// A signer that approves on its own answers before that.
+  static const _patience = Duration(seconds: 1);
+
+  late final StreamSubscription<List<PendingSignerRequest>> _changes;
+
+  /// By request, what runs until the user is told about it.
+  final _timers = <String, Timer>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _follow(widget.signer.pendingRequests);
+    _changes = widget.signer.pendingRequestsStream.listen(
+      (requests) => setState(() => _follow(requests)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _changes.cancel();
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    super.dispose();
+  }
+
+  void _follow(List<PendingSignerRequest> requests) {
+    final ids = {for (final request in requests) request.id};
+    _timers.removeWhere((id, timer) {
+      if (ids.contains(id)) return false;
+      timer.cancel();
+      return true;
+    });
+    for (final id in ids) {
+      _timers.putIfAbsent(id, () => Timer(_patience, () => setState(() {})));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _Waiting(:signer, :axis) = widget;
+    final waiting = [
+      for (final MapEntry(key: id, value: timer) in _timers.entries)
+        if (!timer.isActive) id,
+    ];
+    if (waiting.isEmpty) return const SizedBox.shrink();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+        child: Row(
+          children: [
+            KeyMark(axis),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  axis == KeyAxis.identity
+                      ? context.l10n.identitySignerWaiting(waiting.length)
+                      : context.l10n.dataSignerWaiting(waiting.length),
                 ),
               ),
-              TextButton(
-                onPressed: () {
-                  for (final request in requests) {
-                    signer.cancelRequest(request.id);
-                  }
-                },
-                child: Text(context.l10n.cancel),
-              ),
-            ],
-          ),
+            ),
+            TextButton(
+              onPressed: () => waiting.forEach(signer.cancelRequest),
+              child: Text(context.l10n.cancel),
+            ),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }

@@ -12,6 +12,8 @@ import 'package:iolite/src/ui/pending_requests.dart';
 import 'package:iolite/src/ui/setup_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'asking_signer.dart';
+
 class _Named implements MetadataFetcher {
   @override
   Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
@@ -38,46 +40,6 @@ class _Services implements Services {
 
   @override
   Stream<String> get bunkerAuthUrls => const Stream.empty();
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A signer that waits for the user, on another device.
-class _Asking implements NostrSigner {
-  final _requests = StreamController<List<PendingSignerRequest>>.broadcast();
-
-  @override
-  final publicKey = 'a' * 64;
-
-  @override
-  var pendingRequests = <PendingSignerRequest>[];
-
-  @override
-  Stream<List<PendingSignerRequest>> get pendingRequestsStream =>
-      _requests.stream;
-
-  void ask() => _requests.add(
-    pendingRequests = [
-      PendingSignRequest(
-        id: '1',
-        createdAt: DateTime(2026),
-        signerPubkey: publicKey,
-        event: Nip01Event(
-          pubkey: publicKey,
-          kind: 1,
-          tags: const [],
-          content: '',
-        ),
-      ),
-    ],
-  );
-
-  @override
-  bool cancelRequest(String requestId) {
-    _requests.add(pendingRequests = []);
-    return true;
-  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -127,7 +89,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final services = _Services();
-    final signer = _Asking();
+    final signer = AskingSigner();
     final session = services.session.value = Session(services, signer);
     await tester.pumpWidget(
       MaterialApp(
@@ -144,6 +106,7 @@ void main() {
     expect(find.textContaining('Your signer will ask you'), findsOneWidget);
 
     signer.ask();
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     final card = find.ancestor(
       of: find.text('Approve the request in your identity signer'),
