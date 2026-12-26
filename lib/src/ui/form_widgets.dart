@@ -66,6 +66,32 @@ class FoldedChoices extends StatelessWidget {
   );
 }
 
+/// Keeps the hint of a text field without a label as its name for screen
+/// readers: the hint itself leaves with the first character typed.
+class NamedByHint extends StatelessWidget {
+  final TextEditingController controller;
+  final String hint;
+  final Widget child;
+
+  const NamedByHint({
+    super.key,
+    required this.controller,
+    required this.hint,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, child) => Semantics(
+      // or it would be read twice
+      label: controller.text.isEmpty ? null : hint,
+      child: child,
+    ),
+    child: child,
+  );
+}
+
 /// What went wrong, read out by a screen reader when it appears.
 class ErrorText extends StatelessWidget {
   final String text;

@@ -1779,32 +1779,36 @@ class _ChatViewState extends State<ChatView> {
             },
             child: PasteAttachments(
               onPaste: _paste,
-              child: ListenableBuilder(
-                listenable: _input,
-                builder: (context, _) => TextField(
-                  controller: _input,
-                  focusNode: _focus,
-                  enabled: _chat.canWrite,
-                  minLines: 1,
-                  maxLines: 6,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    hintText: _hint(context.l10n),
-                    enabledBorder: quietFieldBorder,
-                    disabledBorder: quietFieldBorder,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
+              child: NamedByHint(
+                controller: _input,
+                hint: _hint(context.l10n),
+                child: ListenableBuilder(
+                  listenable: _input,
+                  builder: (context, _) => TextField(
+                    controller: _input,
+                    focusNode: _focus,
+                    enabled: _chat.canWrite,
+                    minLines: 1,
+                    maxLines: 6,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: _hint(context.l10n),
+                      enabledBorder: quietFieldBorder,
+                      disabledBorder: quietFieldBorder,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      suffixIcon: _canSchedule
+                          ? IconButton(
+                              tooltip: context.l10n.sendLater,
+                              icon: const Icon(Icons.schedule_send),
+                              onPressed: _schedule,
+                            )
+                          : null,
                     ),
-                    suffixIcon: _canSchedule
-                        ? IconButton(
-                            tooltip: context.l10n.sendLater,
-                            icon: const Icon(Icons.schedule_send),
-                            onPressed: _schedule,
-                          )
-                        : null,
+                    onChanged: (text) => _chat.setDraft(_conversation.id, text),
                   ),
-                  onChanged: (text) => _chat.setDraft(_conversation.id, text),
                 ),
               ),
             ),

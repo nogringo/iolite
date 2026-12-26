@@ -151,23 +151,27 @@ class _ConversationDialogState extends State<ConversationDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
+        NamedByHint(
           controller: _search,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: l10n.search,
-            isDense: true,
-            enabledBorder: quietFieldBorder,
-            prefixIcon: const Icon(Icons.search),
+          hint: l10n.search,
+          child: TextField(
+            controller: _search,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: l10n.search,
+              isDense: true,
+              enabledBorder: quietFieldBorder,
+              prefixIcon: const Icon(Icons.search),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              final offered = _offered(query);
+              if (offered.length == 1 && _chat.canReach(offered.single)) {
+                _pick(offered.single);
+              }
+            },
           ),
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) {
-            final offered = _offered(query);
-            if (offered.length == 1 && _chat.canReach(offered.single)) {
-              _pick(offered.single);
-            }
-          },
         ),
         if (_error case final error?) ...[
           const SizedBox(height: 8),
@@ -200,11 +204,14 @@ class _ConversationDialogState extends State<ConversationDialog> {
           if (offered.isEmpty && nothing != null)
             Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(
-                nothing,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  nothing,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),

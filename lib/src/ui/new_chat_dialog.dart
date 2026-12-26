@@ -262,10 +262,13 @@ class _NewChatDialogState extends State<_NewChatDialog> {
       }
       return Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(
-          context.l10n.nothingFound(_typed.text.trim()),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: scheme.onSurfaceVariant),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            context.l10n.nothingFound(_typed.text.trim()),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
         ),
       );
     }

@@ -55,21 +55,28 @@ class IdentityMenu extends StatelessWidget {
             value: pubkey == session.pubkey
                 ? () => _openProfile(context)
                 : () => services.switchTo(pubkey),
-            child: Row(
-              children: [
-                Avatar(profiles: services.profiles, pubkey: pubkey, radius: 12),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ProfileName(
+            child: Semantics(
+              selected: pubkey == session.pubkey,
+              child: Row(
+                children: [
+                  Avatar(
                     profiles: services.profiles,
                     pubkey: pubkey,
+                    radius: 12,
                   ),
-                ),
-                if (pubkey == session.pubkey) ...[
                   const SizedBox(width: 12),
-                  const Icon(Icons.check, size: 18),
+                  Expanded(
+                    child: ProfileName(
+                      profiles: services.profiles,
+                      pubkey: pubkey,
+                    ),
+                  ),
+                  if (pubkey == session.pubkey) ...[
+                    const SizedBox(width: 12),
+                    const Icon(Icons.check, size: 18),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         MenuItem(

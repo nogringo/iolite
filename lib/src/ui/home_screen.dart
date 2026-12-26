@@ -26,6 +26,7 @@ import 'chat_view.dart';
 import 'conversation_dialog.dart';
 import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
+import 'form_widgets.dart';
 import 'given_file.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
@@ -364,32 +365,34 @@ class _HomeScreenState extends State<HomeScreen> {
             body: SafeArea(
               child: Row(
                 children: [
-                  SizedBox(width: 340, child: list),
+                  SizedBox(width: 340, child: _Column(child: list)),
                   const VerticalDivider(width: 1),
                   Expanded(
-                    child: open != null
-                        ? ChatView(
-                            key: ValueKey(open.id),
-                            chat: _chat,
-                            profiles: _profiles,
-                            conversation: open,
-                            target: _target,
-                            onRemoved: () => setState(() => _openId = null),
-                            linkPreviews: _linkPreviews,
-                            onOpen: _openAbove,
-                            calls: widget.calls,
-                            given: _given,
-                          )
-                        : _chat.conversations.isEmpty
-                        ? CenteredScroll(
-                            maxWidth: _Welcome.maxWidth,
-                            child: _Welcome(
-                              session: widget.session,
-                              wide: true,
-                              onNew: () => _newChat(wide: true),
-                            ),
-                          )
-                        : _Quiet(context.l10n.pickConversation),
+                    child: _Column(
+                      child: open != null
+                          ? ChatView(
+                              key: ValueKey(open.id),
+                              chat: _chat,
+                              profiles: _profiles,
+                              conversation: open,
+                              target: _target,
+                              onRemoved: () => setState(() => _openId = null),
+                              linkPreviews: _linkPreviews,
+                              onOpen: _openAbove,
+                              calls: widget.calls,
+                              given: _given,
+                            )
+                          : _chat.conversations.isEmpty
+                          ? CenteredScroll(
+                              maxWidth: _Welcome.maxWidth,
+                              child: _Welcome(
+                                session: widget.session,
+                                wide: true,
+                                onNew: () => _newChat(wide: true),
+                              ),
+                            )
+                          : _Quiet(context.l10n.pickConversation),
+                    ),
                   ),
                 ],
               ),
@@ -545,23 +548,27 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SingleActivator(LogicalKeyboardKey.escape):
                               _clearSearch,
                       },
-                      child: TextField(
+                      child: NamedByHint(
                         controller: _search,
-                        textInputAction: TextInputAction.search,
-                        decoration: InputDecoration(
-                          hintText: l10n.search,
-                          isDense: true,
-                          enabledBorder: quietFieldBorder,
-                          prefixIcon: const Icon(Icons.search),
-                          suffixIcon: _query.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: l10n.clearSearch,
-                                  icon: const Icon(Icons.close),
-                                  onPressed: _clearSearch,
-                                ),
+                        hint: l10n.search,
+                        child: TextField(
+                          controller: _search,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: l10n.search,
+                            isDense: true,
+                            enabledBorder: quietFieldBorder,
+                            prefixIcon: const Icon(Icons.search),
+                            suffixIcon: _query.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: l10n.clearSearch,
+                                    icon: const Icon(Icons.close),
+                                    onPressed: _clearSearch,
+                                  ),
+                          ),
+                          onChanged: _searchFor,
                         ),
-                        onChanged: _searchFor,
                       ),
                     ),
                   ),
@@ -709,11 +716,14 @@ class _HomeScreenState extends State<HomeScreen> {
       return SliverToBoxAdapter(
         child: _ClearOfNotch(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            l10n.nothingFound(_query.trim()),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              l10n.nothingFound(_query.trim()),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
@@ -746,6 +756,21 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     });
   }
+}
+
+/// One of two columns. The keyboard and screen readers go through the whole of
+/// it before the other, where they would follow the lines across both.
+class _Column extends StatelessWidget {
+  final Widget child;
+
+  const _Column({required this.child});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    child: FocusTraversalGroup(child: child),
+  );
 }
 
 /// Where what strangers wrote waits, above the other conversations.
