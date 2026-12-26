@@ -152,18 +152,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> pick(WidgetTester tester, String choice) async {
-    await tester.ensureVisible(find.text(choice));
-    await tester.tap(find.text(choice));
-    await tester.pumpAndSettle();
+  final logIn = find.widgetWithText(FilledButton, 'Log in');
+
+  Future<void> paste(WidgetTester tester, String text) async {
+    await tester.enterText(find.byType(TextField).first, text);
+    await tester.pump();
   }
 
   Future<void> askBunker(WidgetTester tester) async {
-    await pick(tester, 'Paste a bunker address');
-    await tester.enterText(find.byType(TextField), _address);
+    await paste(tester, _address);
+    await tester.tap(logIn);
     await tester.pump();
-    await tester.tap(find.text('Connect'));
-    await tester.pump();
+  }
+
+  void mockSignerApp({required bool installed, String? pubkey}) {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('dostr_nip55'),
+          (call) async => call.method == 'isAppInstalled'
+              ? installed
+              : {'result': pubkey, 'package': 'com.example.signer'},
+        );
   }
 
   Future<void> goBack(WidgetTester tester) async {
@@ -171,37 +180,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  bool isEnabled(WidgetTester tester, String choice) => tester
-      .widget<ListTile>(
-        find.ancestor(of: find.text(choice), matching: find.byType(ListTile)),
-      )
-      .enabled;
-
-  testWidgets('a step has its own title, and one way back to the choices', (
+  testWidgets('one field and one signer button are all there is to choose', (
     tester,
   ) async {
     await open(tester);
-    expect(find.text('Log in'), findsOneWidget);
-
-    await pick(tester, 'Paste a bunker address');
-    expect(find.text('Log in'), findsNothing);
-    expect(find.text('Paste a bunker address'), findsOneWidget);
-    expect(
-      find.text('The bunker:// address your signer gives you.'),
-      findsOneWidget,
-    );
-    expect(find.text('Back'), findsNothing);
-
-    await goBack(tester);
-    expect(find.text('Log in'), findsOneWidget);
-
-    await pick(tester, 'Paste an nsec or a backup');
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('Log in'), findsOneWidget);
-
-    await goBack(tester);
-    expect(find.byType(SignInScreen), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(logIn, findsOneWidget);
+    expect(find.text('Use a signer app'), findsOneWidget);
+    expect(find.byType(ListTile), findsNothing);
   });
 
   testWidgets('going back gives up on a bunker that does not answer', (
@@ -212,13 +198,11 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     await goBack(tester);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-    expect(isEnabled(tester, 'Show a QR code'), isTrue);
+    expect(find.byType(SignInScreen), findsNothing);
 
     services.bunkers.accepted.complete(_connection);
     await tester.pumpAndSettle();
     expect(services.loggedIn, isEmpty);
-    expect(find.text('Log in'), findsOneWidget);
   });
 
   testWidgets('a signer that comes after the user went back is not used', (
@@ -227,7 +211,6 @@ void main() {
     await open(tester);
     services.bunkers.accepted.complete(_connection);
     await askBunker(tester);
-    await goBack(tester);
     await goBack(tester);
 
     final late = _Signer();
@@ -241,15 +224,13 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    await pick(tester, 'Paste a bunker address');
-    final connect = find.widgetWithText(FilledButton, 'Connect');
-    expect(tester.widget<FilledButton>(connect).enabled, isFalse);
+    expect(tester.widget<FilledButton>(logIn).enabled, isFalse);
+    await tester.showKeyboard(find.byType(TextField));
     await tester.testTextInput.receiveAction(TextInputAction.done);
     expect(services.bunkers.asked, isEmpty);
 
-    await tester.enterText(find.byType(TextField), _address);
-    await tester.pump();
-    expect(tester.widget<FilledButton>(connect).enabled, isTrue);
+    await paste(tester, _address);
+    expect(tester.widget<FilledButton>(logIn).enabled, isTrue);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     expect(services.bunkers.asked, [_address]);
 
@@ -264,12 +245,16 @@ void main() {
   testWidgets('a bunker is told what everyday use asks of the identity', (
     tester,
   ) async {
+    mockSignerApp(installed: false);
     await open(tester);
     await askBunker(tester);
+    final ofFirst = services.bunkers.told;
     await goBack(tester);
-    await tester.tap(find.text('Show a QR code'));
+    await open(tester);
+    await tester.tap(find.text('Use a signer app'));
     await tester.pump();
-    final [ofAddress, ofCode] = services.bunkers.told;
+    await tester.pump();
+    final [ofAddress, ofCode] = [...ofFirst, ...services.bunkers.told];
     expect(ofCode!.perms, ofAddress!.perms);
     expect(
       ofCode.perms,
@@ -315,13 +300,8 @@ void main() {
 
   testWidgets('Enter uses a pasted nsec', (tester) async {
     await open(tester);
-    await pick(tester, 'Paste an nsec or a backup');
     final key = _factory.generateKeyPair();
-    await tester.enterText(
-      find.byType(TextField),
-      Nsec(key.privateKey).encode(),
-    );
-    await tester.pump();
+    await paste(tester, Nsec(key.privateKey).encode());
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(services.loggedIn.single.publicKey, key.publicKey);
@@ -331,24 +311,26 @@ void main() {
     tester,
   ) async {
     await open(tester, locale: const Locale('fr'));
-    await pick(tester, 'Coller une adresse bunker');
-    await tester.enterText(find.byType(TextField), 'https://example.com');
-    await tester.pump();
-    await tester.tap(find.text('Connecter'));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining("Ce n'est pas une adresse bunker://"),
-      findsOneWidget,
-    );
-
-    await goBack(tester);
-    await pick(tester, 'Coller un nsec ou une sauvegarde');
-    expect(find.textContaining("Ce n'est"), findsNothing);
-    await tester.enterText(find.byType(TextField), 'nsec1abc');
-    await tester.pump();
-    await tester.tap(find.text('Utiliser cette clé'));
+    final logIn = find.widgetWithText(FilledButton, 'Se connecter');
+    await paste(tester, 'nsec1abc');
+    await tester.tap(logIn);
     await tester.pumpAndSettle();
     expect(find.textContaining("Ce n'est ni un nsec"), findsOneWidget);
+
+    final npub = Npub(_factory.generateKeyPair().publicKey).encode();
+    await paste(tester, npub);
+    await tester.tap(logIn);
+    await tester.pumpAndSettle();
+    expect(find.textContaining("C'est un npub"), findsOneWidget);
+    expect(services.loggedIn, isEmpty);
+  });
+
+  testWidgets('a password is asked for an ncryptsec alone', (tester) async {
+    await open(tester);
+    await paste(tester, 'nsec1abc');
+    expect(find.text('Password'), findsNothing);
+    await paste(tester, 'ncryptsec1abc');
+    expect(find.text('Password'), findsOneWidget);
   });
 
   group('a signer of this device', () {
@@ -375,7 +357,7 @@ void main() {
 
     // the progress of the wait never settles
     Future<void> openSigner(WidgetTester tester) async {
-      await tester.tap(find.text('Open my signer'));
+      await tester.tap(find.text('Use a signer app'));
       await tester.pump();
       await tester.pump();
     }
@@ -421,15 +403,34 @@ void main() {
       expect(find.text('No signer opened on this device.'), findsNothing);
 
       await goBack(tester);
-      expect(find.text('Log in'), findsOneWidget);
+      expect(logIn, findsOneWidget);
     }, variant: desktops);
 
+    testWidgets('is asked through NIP-55 on Android', (tester) async {
+      final pubkey = _factory.generateKeyPair().publicKey;
+      mockSignerApp(installed: true, pubkey: pubkey);
+      await open(tester);
+      await tester.tap(find.text('Use a signer app'));
+      await tester.pumpAndSettle();
+      expect(services.loggedIn.single.publicKey, pubkey);
+      expect(services.bunkers.invited, isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
     testWidgets(
-      'is asked through NIP-55 on Android, and not on iOS',
+      'leaves its place to a code for another device on a phone without one',
       (tester) async {
+        mockSignerApp(installed: false);
         await open(tester);
-        expect(find.text('Open my signer'), findsNothing);
-        expect(find.text('Show a QR code'), findsOneWidget);
+        await openSigner(tester);
+        expect(services.bunkers.invited, hasLength(1));
+        expect(opened, isEmpty);
+        expect(
+          find.text('Scan this with your signer, or paste the address into it'),
+          findsOneWidget,
+        );
+
+        await goBack(tester);
+        expect(logIn, findsOneWidget);
       },
       variant: const TargetPlatformVariant({
         TargetPlatform.android,

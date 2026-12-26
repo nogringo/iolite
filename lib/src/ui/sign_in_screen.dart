@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
 import 'centered_scroll.dart';
-import 'l10n.dart';
 import 'signer_form.dart';
 import 'theme.dart';
 
@@ -14,8 +13,6 @@ class SignInScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = context.l10n;
     return Scaffold(
       appBar: AppBar(),
       body: SafeArea(
@@ -29,21 +26,6 @@ class SignInScreen extends StatelessWidget {
           child: SignerForm(
             services: services,
             axis: KeyAxis.identity,
-            intro: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    l10n.logIn,
-                    style: theme.textTheme.headlineMedium,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(l10n.whatASignerIs, style: theme.textTheme.bodyLarge),
-                const SizedBox(height: 12),
-              ],
-            ),
             onSigner: (picked) async {
               await services.login(picked.signer, dataKeys: picked.dataKeys);
               if (context.mounted) {

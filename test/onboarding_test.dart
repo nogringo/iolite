@@ -213,10 +213,6 @@ void main() {
       await tester.pumpWidget(_app(LoginScreen(services: services)));
       await tester.tap(find.text('I already have a Nostr key'));
       await tester.pumpAndSettle();
-      final paste = find.text('Paste an nsec or a backup');
-      await tester.ensureVisible(paste);
-      await tester.tap(paste);
-      await tester.pumpAndSettle();
 
       final l10n = lookupAppLocalizations(const Locale('en'));
       await tester.enterText(
@@ -225,7 +221,7 @@ void main() {
         '${l10n.backupDataKeyLine(Nsec(data.privateKey).encode())}',
       );
       await tester.pump();
-      await tester.tap(find.text('Use this key'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
       await tester.pumpAndSettle();
 
       final (signer, dataKeys) = services.loggedIn!;

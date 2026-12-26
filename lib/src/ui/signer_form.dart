@@ -40,8 +40,16 @@ PickedSigner _picked(
 
 enum _Mode { choose, backup, import, bunker, openSigner, nostrConnect }
 
+/// A button of the first step that does its work there: its progress and its
+/// error show next to it.
+enum _Action { create, key, signer }
+
 /// Lets the user point at the signer of a key: their identity to log in, or
 /// a data key.
+///
+/// For the identity it is the whole login: one field for what holds a key, and
+/// one button for a signer. Each step has a title of its own, and goes back
+/// with the arrow of the app bar instead of a button.
 class SignerForm extends StatefulWidget {
   /// How far the highlight of a choice reaches past the content on each side.
   /// What sits above or below the form is inset by as much to line up with it.
@@ -50,11 +58,6 @@ class SignerForm extends StatefulWidget {
 
   final Services services;
   final KeyAxis axis;
-
-  /// What a login screen says above the choices. Each step then takes its
-  /// place with a title of its own, and goes back with the arrow of the app
-  /// bar instead of a button.
-  final Widget? intro;
 
   /// Offers to create a key on this device. For data keys only: an identity
   /// is made elsewhere, with its profile.
@@ -77,13 +80,12 @@ class SignerForm extends StatefulWidget {
     required this.services,
     required this.axis,
     required this.onSigner,
-    this.intro,
     this.allowCreate = false,
     this.backUpLater = false,
     this.identityPubkey,
     this.expectedPubkey,
     this.bunkerUrl,
-  }) : assert(intro == null || axis == KeyAxis.identity);
+  });
 
   @override
   State<SignerForm> createState() => _SignerFormState();
@@ -94,9 +96,8 @@ class _SignerFormState extends State<SignerForm> {
   var _busy = false;
   var _copied = false;
 
-  /// The last action made a key at once: its progress and its error show
-  /// under its button.
-  var _creating = false;
+  /// What ran last. Null for a step, which shows its progress at its end.
+  _Action? _action;
   String? _error;
   KeyPair? _created;
   NostrConnect? _nostrConnect;
@@ -112,11 +113,17 @@ class _SignerFormState extends State<SignerForm> {
   LocalSignerFactory get _factory => widget.services.signerFactory;
   bool get _isData => widget.axis == KeyAxis.data;
   Nip46ClientMetadata get _client => _isData ? dataClient : identityClient;
-  VoidCallback? get _onBackButton => widget.intro == null ? _back : null;
+  VoidCallback? get _onBackButton => _isData ? _back : null;
 
   /// Android has NIP-55 for this, which needs no relay.
   static bool get _canOpenSigner =>
       !Nip55SignerApp.isSupported &&
+      defaultTargetPlatform != TargetPlatform.iOS;
+
+  /// On a phone, the keyboard would cover the way to a signer.
+  static bool get _focusesKey =>
+      !Nip07Signer.isAvailable &&
+      defaultTargetPlatform != TargetPlatform.android &&
       defaultTargetPlatform != TargetPlatform.iOS;
 
   @override
@@ -145,7 +152,7 @@ class _SignerFormState extends State<SignerForm> {
 
   Future<void> _run(
     Future<PickedSigner> Function() pick, {
-    bool creating = false,
+    _Action? action,
   }) async {
     final l10n = context.l10n;
     final cancel = _cancel = Completer<void>();
@@ -153,7 +160,7 @@ class _SignerFormState extends State<SignerForm> {
     setState(() {
       _busy = true;
       _error = null;
-      _creating = creating;
+      _action = action;
     });
     try {
       final picked = await pick();
@@ -192,15 +199,20 @@ class _SignerFormState extends State<SignerForm> {
   }
 
   Future<PickedSigner> _import() async {
-    final problem = context.l10n.notAPrivateKey;
+    final l10n = context.l10n;
     try {
       return await _readSecret();
     } on FormatException {
-      throw FormatException(problem);
+      throw FormatException(
+        Npub.tryDecode(_secret.text.trim()) == null
+            ? l10n.notAPrivateKey
+            : l10n.isAnNpub,
+      );
     }
   }
 
   bool get _isEncrypted => _secret.text.trim().startsWith('ncryptsec');
+  bool get _isBunker => _secret.text.trim().startsWith('bunker://');
 
   Future<PickedSigner> _readSecret() async {
     final input = _secret.text.trim();
@@ -242,12 +254,12 @@ class _SignerFormState extends State<SignerForm> {
   Future<PickedSigner> _extension() async =>
       _picked(await Nip07Signer.connect());
 
-  Future<PickedSigner> _bunker() async {
+  Future<PickedSigner> _bunker(String url) async {
     final problem = context.l10n.notABunkerAddress;
     final BunkerConnection connection;
     try {
       connection = await widget.services.bunkers.connectWithBunkerUrl(
-        _bunkerUrl.text.trim(),
+        url.trim(),
         authCallback: widget.services.addBunkerAuthUrl,
         clientMetadata: _client,
         cancel: _cancel!.future,
@@ -270,6 +282,15 @@ class _SignerFormState extends State<SignerForm> {
       relays: connection.relays,
     ),
   );
+
+  /// The best way to a signer that this device has.
+  Future<void> _useSigner() async {
+    if (_canOpenSigner) return _showNostrConnect(open: true);
+    final installed = await const Nip55SignerApp().isAppInstalled();
+    if (!mounted || _busy) return;
+    if (!installed) return _showNostrConnect();
+    await _run(_signerApp, action: _Action.signer);
+  }
 
   void _showNostrConnect({bool open = false}) {
     final bunkers = widget.services.bunkers;
@@ -308,11 +329,7 @@ class _SignerFormState extends State<SignerForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_mode == _Mode.choose) ...[
-          if (widget.intro case final intro?)
-            Padding(padding: SignerForm.inset, child: intro),
-          ..._choices(theme, l10n),
-        ],
+        if (_mode == _Mode.choose && _isData) ..._choices(theme, l10n),
         Padding(
           padding: SignerForm.inset,
           child: Column(
@@ -320,14 +337,14 @@ class _SignerFormState extends State<SignerForm> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ...switch (_mode) {
-                _Mode.choose => const [],
+                _Mode.choose => _isData ? const [] : _login(theme, l10n),
                 _Mode.backup => _backup(theme, l10n),
-                _Mode.import => _importFields(theme, l10n),
-                _Mode.bunker => _bunkerFields(theme, l10n),
+                _Mode.import => _importFields(l10n),
+                _Mode.bunker => _bunkerFields(l10n),
                 _Mode.openSigner => _openSignerFields(theme, l10n),
                 _Mode.nostrConnect => _nostrConnectFields(theme, l10n),
               },
-              if (!_creating) ..._status(l10n),
+              if (_action == null) ..._status(l10n),
             ],
           ),
         ),
@@ -342,17 +359,29 @@ class _SignerFormState extends State<SignerForm> {
     );
   }
 
-  List<Widget> _stepTitle(ThemeData theme, String title, String hint) => [
-    if (widget.intro != null) ...[
-      Semantics(
-        header: true,
-        child: Text(title, style: theme.textTheme.headlineMedium),
-      ),
-      const SizedBox(height: 8),
-      Text(hint, style: theme.textTheme.bodyLarge),
-      const SizedBox(height: 20),
-    ],
-  ];
+  Widget _title(ThemeData theme, String title) => Semantics(
+    header: true,
+    child: Text(title, style: theme.textTheme.headlineMedium),
+  );
+
+  /// What a step that waits for a signer asks for.
+  List<Widget> _signerTitle(
+    ThemeData theme,
+    AppLocalizations l10n,
+    String request,
+  ) => _isData
+      ? [
+          Text(request, style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(l10n.dataAccountInSigner),
+          const SizedBox(height: 8),
+        ]
+      : [
+          _title(theme, l10n.useSignerApp),
+          const SizedBox(height: 8),
+          Text(request, style: theme.textTheme.bodyLarge),
+          const SizedBox(height: 20),
+        ];
 
   List<Widget> _status(AppLocalizations l10n) => [
     if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
@@ -361,6 +390,53 @@ class _SignerFormState extends State<SignerForm> {
       LinearProgressIndicator(semanticsLabel: l10n.working),
     ],
   ];
+
+  List<Widget> _login(ThemeData theme, AppLocalizations l10n) {
+    final hasExtension = Nip07Signer.isAvailable;
+    final logIn = _busy || _secret.text.trim().isEmpty
+        ? null
+        : () => _run(
+            _isBunker ? () => _bunker(_secret.text) : _import,
+            action: _Action.key,
+          );
+    final key = [
+      ..._secretFields(
+        l10n,
+        label: l10n.loginKey,
+        helper: l10n.loginKeyHint,
+        autofocus: _focusesKey,
+        onSubmit: logIn,
+      ),
+      const SizedBox(height: 16),
+      hasExtension
+          ? FilledButton.tonal(onPressed: logIn, child: Text(l10n.logIn))
+          : FilledButton(onPressed: logIn, child: Text(l10n.logIn)),
+      if (_action == _Action.key) ..._status(l10n),
+    ];
+    final signer = [
+      if (hasExtension) ...[
+        FilledButton(
+          onPressed: _busy
+              ? null
+              : () => _run(_extension, action: _Action.signer),
+          child: Text(l10n.useExtension),
+        ),
+        const SizedBox(height: 12),
+      ],
+      OutlinedButton(
+        onPressed: _busy ? null : _useSigner,
+        child: Text(l10n.useSignerApp),
+      ),
+      if (_action == _Action.signer) ..._status(l10n),
+    ];
+    return [
+      _title(theme, l10n.logIn),
+      const SizedBox(height: 24),
+      ...hasExtension ? signer : key,
+      const _Or(),
+      ...hasExtension ? key : signer,
+    ];
+  }
 
   List<Widget> _choices(ThemeData theme, AppLocalizations l10n) => [
     if (widget.allowCreate)
@@ -380,7 +456,7 @@ class _SignerFormState extends State<SignerForm> {
                         _factory.createWithNewKeyPair(),
                         backupDue: true,
                       ),
-                      creating: true,
+                      action: _Action.create,
                     )
                   : () => setState(() {
                       _created = _factory.generateKeyPair();
@@ -394,7 +470,7 @@ class _SignerFormState extends State<SignerForm> {
                   : l10n.createKeyOnDeviceHint,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             ),
-            if (_creating) ..._status(l10n),
+            if (_action == _Action.create) ..._status(l10n),
             const SizedBox(height: 24),
             Semantics(
               header: true,
@@ -411,45 +487,39 @@ class _SignerFormState extends State<SignerForm> {
       _Choice(
         icon: Icons.phone_android,
         title: l10n.useSignerApp,
-        subtitle: _isData ? l10n.signerAppDataHint : l10n.signerAppIdentityHint,
+        subtitle: l10n.signerAppDataHint,
         onTap: _busy ? null : () => _run(_signerApp),
       ),
     if (_canOpenSigner)
       _Choice(
         icon: Icons.open_in_new,
         title: l10n.openMySigner,
-        subtitle: _isData
-            ? l10n.openMySignerDataHint
-            : l10n.openMySignerIdentityHint,
+        subtitle: l10n.openMySignerDataHint,
         onTap: _busy ? null : () => _showNostrConnect(open: true),
       ),
     if (Nip07Signer.isAvailable)
       _Choice(
         icon: Icons.extension_outlined,
         title: l10n.useExtension,
-        subtitle: _isData ? l10n.extensionDataHint : l10n.extensionIdentityHint,
+        subtitle: l10n.extensionDataHint,
         onTap: _busy ? null : () => _run(_extension),
       ),
     _Choice(
       icon: Icons.qr_code,
       title: l10n.showSignerQrCode,
-      subtitle: _isData
-          ? l10n.showSignerQrCodeDataHint
-          : l10n.showSignerQrCodeIdentityHint,
+      subtitle: l10n.showSignerQrCodeDataHint,
       onTap: _busy ? null : _showNostrConnect,
     ),
     _Choice(
       icon: Icons.link,
       title: l10n.pasteBunker,
-      subtitle: _isData
-          ? l10n.pasteBunkerDataHint
-          : l10n.pasteBunkerIdentityHint,
+      subtitle: l10n.pasteBunkerDataHint,
       onTap: () => setState(() => _mode = _Mode.bunker),
     ),
     _Choice(
       icon: Icons.password,
-      title: _isData ? l10n.pasteNsec : l10n.pasteNsecOrBackup,
-      subtitle: _isData ? l10n.pasteNsecDataHint : l10n.pasteNsecIdentityHint,
+      title: l10n.pasteNsec,
+      subtitle: l10n.pasteNsecDataHint,
       onTap: () => setState(() => _mode = _Mode.import),
     ),
   ];
@@ -485,54 +555,61 @@ class _SignerFormState extends State<SignerForm> {
     ];
   }
 
-  List<Widget> _importFields(ThemeData theme, AppLocalizations l10n) {
+  List<Widget> _secretFields(
+    AppLocalizations l10n, {
+    required String label,
+    required bool autofocus,
+    required VoidCallback? onSubmit,
+    String? helper,
+  }) => [
+    TextField(
+      controller: _secret,
+      autofocus: autofocus,
+      obscureText: true,
+      decoration: InputDecoration(labelText: label, helperText: helper),
+      textInputAction: _isEncrypted
+          ? TextInputAction.next
+          : TextInputAction.done,
+      onChanged: (_) => setState(() {}),
+      onSubmitted: _isEncrypted ? null : (_) => onSubmit?.call(),
+    ),
+    if (_isEncrypted) ...[
+      const SizedBox(height: 12),
+      TextField(
+        controller: _password,
+        obscureText: true,
+        decoration: InputDecoration(labelText: l10n.password),
+        onSubmitted: (_) => onSubmit?.call(),
+      ),
+    ],
+  ];
+
+  List<Widget> _importFields(AppLocalizations l10n) {
     final use = _busy || _secret.text.trim().isEmpty
         ? null
         : () => _run(_import);
     return [
-      ..._stepTitle(theme, l10n.pasteNsecOrBackup, l10n.pasteNsecIdentityHint),
-      TextField(
-        controller: _secret,
+      ..._secretFields(
+        l10n,
+        label: l10n.nsecOrNcryptsec,
         autofocus: true,
-        obscureText: true,
-        decoration: InputDecoration(
-          labelText: _isData
-              ? l10n.nsecOrNcryptsec
-              : l10n.nsecNcryptsecOrBackup,
-        ),
-        textInputAction: _isEncrypted
-            ? TextInputAction.next
-            : TextInputAction.done,
-        onChanged: (_) => setState(() {}),
-        onSubmitted: _isEncrypted ? null : (_) => use?.call(),
+        onSubmit: use,
       ),
-      if (_isEncrypted) ...[
-        const SizedBox(height: 12),
-        TextField(
-          controller: _password,
-          obscureText: true,
-          decoration: InputDecoration(labelText: l10n.password),
-          onSubmitted: (_) => use?.call(),
-        ),
-      ],
       const SizedBox(height: 16),
       _Actions(
-        onBack: _onBackButton,
+        onBack: _back,
         main: FilledButton(onPressed: use, child: Text(l10n.useThisKey)),
       ),
     ];
   }
 
-  List<Widget> _bunkerFields(ThemeData theme, AppLocalizations l10n) {
+  List<Widget> _bunkerFields(AppLocalizations l10n) {
     final connect = _busy || _bunkerUrl.text.trim().isEmpty
         ? null
-        : () => _run(_bunker);
+        : () => _run(() => _bunker(_bunkerUrl.text));
     return [
-      ..._stepTitle(theme, l10n.pasteBunker, l10n.pasteBunkerIdentityHint),
-      if (_isData) ...[
-        Text(l10n.dataAccountInSigner),
-        const SizedBox(height: 16),
-      ],
+      Text(l10n.dataAccountInSigner),
+      const SizedBox(height: 16),
       TextField(
         controller: _bunkerUrl,
         autofocus: true,
@@ -542,19 +619,14 @@ class _SignerFormState extends State<SignerForm> {
       ),
       const SizedBox(height: 16),
       _Actions(
-        onBack: _onBackButton,
+        onBack: _back,
         main: FilledButton(onPressed: connect, child: Text(l10n.connect)),
       ),
     ];
   }
 
   List<Widget> _openSignerFields(ThemeData theme, AppLocalizations l10n) => [
-    ..._stepTitle(theme, l10n.openMySigner, l10n.acceptInSigner),
-    if (widget.intro == null) ...[
-      Text(l10n.acceptInSigner, style: theme.textTheme.titleMedium),
-      const SizedBox(height: 8),
-    ],
-    if (_isData) ...[Text(l10n.dataAccountInSigner), const SizedBox(height: 8)],
+    ..._signerTitle(theme, l10n, l10n.acceptInSigner),
     if (_noSignerOpened) ...[
       ErrorText(l10n.noSignerOpened),
       const SizedBox(height: 8),
@@ -581,26 +653,12 @@ class _SignerFormState extends State<SignerForm> {
     ..._invitation(l10n),
   ];
 
-  List<Widget> _nostrConnectFields(ThemeData theme, AppLocalizations l10n) {
-    return [
-      ..._stepTitle(
-        theme,
-        l10n.showSignerQrCode,
-        l10n.showSignerQrCodeIdentityHint,
-      ),
-      if (widget.intro == null) ...[
-        Text(l10n.scanWithSigner, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-      ],
-      if (_isData) ...[
-        Text(l10n.dataAccountInSigner),
-        const SizedBox(height: 8),
-      ],
-      Text(l10n.waitsForSigner),
-      const SizedBox(height: 16),
-      ..._invitation(l10n),
-    ];
-  }
+  List<Widget> _nostrConnectFields(ThemeData theme, AppLocalizations l10n) => [
+    ..._signerTitle(theme, l10n, l10n.scanWithSigner),
+    Text(l10n.waitsForSigner),
+    const SizedBox(height: 16),
+    ..._invitation(l10n),
+  ];
 
   List<Widget> _invitation(AppLocalizations l10n) {
     final url = _nostrConnect!.nostrConnectURL;
@@ -626,6 +684,30 @@ class _SignerFormState extends State<SignerForm> {
       ),
     ];
   }
+}
+
+class _Or extends StatelessWidget {
+  const _Or();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 20),
+    child: Row(
+      children: [
+        const Expanded(child: Divider()),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(
+            context.l10n.or,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const Expanded(child: Divider()),
+      ],
+    ),
+  );
 }
 
 class _Choice extends StatelessWidget {
