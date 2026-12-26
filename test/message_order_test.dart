@@ -45,7 +45,22 @@ void main() {
       );
       expect(alone.time, 1700000000000);
       expect(alone.after, isNull);
+      expect(alone.followsNothing, isFalse);
       expect(alone.subject, isNull);
+
+      final first = again(
+        MessageHeader(
+          id: id,
+          conversationId: conversationId,
+          sender: sender,
+          time: 1700000000000,
+          followsNothing: true,
+          subject: 'the trip in May',
+        ),
+      );
+      expect(first.after, isNull);
+      expect(first.followsNothing, isTrue);
+      expect(first.subject, 'the trip in May');
 
       final untimed = again(
         MessageHeader(
@@ -78,6 +93,102 @@ void main() {
       expect(plain.conversationId, conversationId);
       expect(plain.sender, sender);
       expect(plain.subject, isNull);
+    });
+  });
+
+  group('what the user sent from elsewhere', () {
+    useChatDevices();
+
+    int now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+    Future<Nip01Event> send(
+      NostrSigner from,
+      String content, {
+      required int at,
+      List<List<String>> tags = const [],
+    }) async {
+      final rumor = Nip01Event(
+        pubkey: from.publicKey,
+        kind: kChatMessageKind,
+        createdAt: at,
+        tags: [
+          ['p', from == alice ? bob.publicKey : alice.publicKey],
+          ...tags,
+        ],
+        content: content,
+      );
+      relay.publish(
+        await GiftWrap(
+          signer: () => from,
+          eventVerifier: Bip340EventVerifier(),
+          signerFactory: _factory,
+        ).toGiftWrap(rumor: rumor, recipientPubkey: alice.publicKey),
+      );
+      return rumor;
+    }
+
+    test('with another client, reads all that came before', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await send(bob, 'one', at: now() - 60);
+      await send(bob, 'two', at: now() - 50);
+      await until(() => contentsOf(a).length == 2);
+      final conversation = a.chat.conversations.single;
+      expect(a.chat.unreadOf(conversation), 2);
+
+      await send(alice, 'an answer', at: now() - 40);
+      await until(() => contentsOf(a).length == 3);
+      expect(a.chat.unreadOf(conversation), 0);
+
+      await send(bob, 'three', at: now() - 30);
+      await until(() => contentsOf(a).length == 4);
+      expect(a.chat.unreadOf(conversation), 1);
+    });
+
+    test('with iolite, reads up to what it follows', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final one = await send(bob, 'one', at: now() - 60);
+      await send(bob, 'two', at: now() - 50);
+      await send(
+        alice,
+        'an answer to one',
+        at: now() - 40,
+        tags: [
+          ['ms', '0'],
+          ['after', one.id, '${one.createdAt * 1000}'],
+        ],
+      );
+      await until(() => contentsOf(a).length == 3);
+      expect(a.chat.unreadOf(a.chat.conversations.single), 1);
+    });
+
+    test('at a time they had scheduled, reads nothing', () async {
+      final store = newStore();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await send(bob, 'one', at: now() - 60);
+      await send(
+        alice,
+        'scheduled',
+        at: now() - 40,
+        tags: [
+          ['ms', '0'],
+        ],
+      );
+      await until(() => contentsOf(a).length == 2);
+      expect(a.chat.unreadOf(a.chat.conversations.single), 1);
+
+      devices.remove(a);
+      await a.close();
+      final reopened = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await until(() => contentsOf(reopened).length == 2);
+      expect(reopened.chat.unreadOf(reopened.chat.conversations.single), 1);
     });
   });
 

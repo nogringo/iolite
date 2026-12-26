@@ -172,6 +172,7 @@ void main() {
     await _until(() => contentsOf(a).isNotEmpty);
     expect(a.scheduledIn(withBob(a)), isEmpty);
     expect(a.conversations.single.last!.id, received.id);
+    expect(a.conversations.single.headers.last.followsNothing, isTrue);
     await _until(() => a.deliveriesOf(received.id).isEmpty);
     await _until(() => !a.scheduled.has(received.id));
   });

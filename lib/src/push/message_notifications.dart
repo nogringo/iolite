@@ -265,7 +265,7 @@ class MessageNotifications {
     ChatService chat,
     Conversation conversation,
   ) {
-    final readAt = chat.readAt(conversation.id);
+    final readAt = chat.readAt(conversation);
     return [
       for (final message in chat.messagesOf(conversation))
         if (message.sender != chat.me && chat.orderOf(message) > readAt)

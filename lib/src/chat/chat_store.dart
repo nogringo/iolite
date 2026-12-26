@@ -34,7 +34,7 @@ class ChatStore {
   };
 
   /// What tells every message from the others. A device that kept messages
-  /// before their headers said where each goes writes them again once.
+  /// before their headers said what each follows writes them again once.
   Future<List<MessageHeader>> headers() async {
     final expirations = await this.expirations();
     if (await store.read(Tables.readRelays, _headedKey) == null) {
@@ -58,7 +58,7 @@ class ChatStore {
     ];
   }
 
-  static const _headedKey = 'messages have headers with their order';
+  static const _headedKey = 'messages have headers with what they follow';
 
   /// When each message that disappears does, in seconds, by rumor id.
   Future<Map<String, int>> expirations() async => {

@@ -552,9 +552,29 @@ class ChatService extends ChangeNotifier {
     return isEmpty ? null : conversation;
   }
 
-  /// Up to where the user read [conversationId], as [MessageHeader.order]
-  /// gives it. A marker written in seconds covers its whole second.
-  int readAt(String conversationId) {
+  /// Up to where the user read [conversation], as [MessageHeader.order] gives
+  /// it: up to its marker, or to what they saw before they last wrote, maybe
+  /// from another client.
+  int readAt(Conversation conversation) {
+    var at = _markerOf(conversation.id);
+    for (final header in conversation.headers.reversed) {
+      if (header.order <= at) break;
+      if (header.sender == me) at = max(at, _seenBefore(header));
+    }
+    return at;
+  }
+
+  /// Up to where the sender of [header] had read. Other clients do not say it:
+  /// all that goes before counts.
+  int _seenBefore(MessageHeader header) {
+    if (header.followsNothing) return 0;
+    final after = header.after;
+    if (after == null) return header.order;
+    return _headers[_heldIdOf(after)]?.order ?? header.afterAt ?? header.order;
+  }
+
+  /// A marker written in seconds covers its whole second.
+  int _markerOf(String conversationId) {
     final at =
         int.tryParse(_state[readMarkerOf(conversationId)]?.content ?? '') ?? 0;
     return at < _inSecondsBelow ? at * 1000 + 999 : at;
@@ -569,7 +589,7 @@ class ChatService extends ChangeNotifier {
       _headers[message.id]?.order ?? message.time;
 
   int unreadOf(Conversation conversation) {
-    final since = readAt(conversation.id);
+    final since = readAt(conversation);
     return conversation.headers.reversed
         .takeWhile((header) => header.order > since)
         .where((header) => header.sender != me && !isBlocked(header.sender))
@@ -4002,7 +4022,7 @@ class ChatService extends ChangeNotifier {
 
   void markRead(Conversation conversation) {
     final last = _lastHeaderOf(conversation);
-    if (last == null || last.order <= readAt(conversation.id)) return;
+    if (last == null || last.order <= _markerOf(conversation.id)) return;
     _setState(readMarkerOf(conversation.id), '${last.order}');
   }
 

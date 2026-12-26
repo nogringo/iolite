@@ -287,10 +287,17 @@ class ChatMessage {
   /// not say.
   final ({String id, int? at})? after;
 
+  /// Whether iolite sent it and its sender saw nothing before it. One that was
+  /// scheduled goes out on its own, whatever came meanwhile.
+  final bool followsNothing;
+
   ChatMessage._(this.rumor, this.participants, this.expiresAt)
     : conversationId = conversationIdOf(participants),
       time = timeOf(rumor),
       after = _afterIn(rumor),
+      followsNothing =
+          _afterIn(rumor) == null &&
+          rumor.tags.any((tag) => tag.length > 1 && tag[0] == 'ms'),
       replyTo = _replyToIn(rumor),
       cited = _citedIn(rumor),
       file = rumor.kind == kFileMessageKind
@@ -391,6 +398,9 @@ class MessageHeader {
   final String? after;
   final int? afterAt;
 
+  /// See [ChatMessage.followsNothing].
+  final bool followsNothing;
+
   /// See [ChatMessage.subject].
   final String? subject;
 
@@ -408,6 +418,7 @@ class MessageHeader {
     required this.time,
     this.after,
     this.afterAt,
+    this.followsNothing = false,
     this.subject,
     this.expiresAt,
   }) : order = time;
@@ -420,16 +431,19 @@ class MessageHeader {
         time: message.time,
         after: message.after?.id,
         afterAt: message.after?.at,
+        followsNothing: message.followsNothing,
         subject: message.subject,
         expiresAt: message.expiresAt,
       );
 
   int get createdAt => time ~/ 1000;
 
+  static const _nothing = '0';
+
   /// On one line, the subject last since it may hold spaces.
   String encode() {
     final followed = switch ((after, afterAt)) {
-      (null, _) => '-',
+      (null, _) => followsNothing ? _nothing : '-',
       (final id?, null) => id,
       (final id?, final at?) => '$id:$at',
     };
@@ -457,12 +471,15 @@ class MessageHeader {
     final sender = line.substring(senderAt, end < 0 ? line.length : end);
     String? after;
     int? afterAt;
+    var followsNothing = false;
     if (dot >= 0) {
       if (end < 0) return null;
       final followedAt = end + 1;
       end = line.indexOf(' ', followedAt);
       final followed = line.substring(followedAt, end < 0 ? line.length : end);
-      if (followed != '-') {
+      if (followed == _nothing) {
+        followsNothing = true;
+      } else if (followed != '-') {
         final colon = followed.indexOf(':');
         after = colon < 0 ? followed : followed.substring(0, colon);
         afterAt = colon < 0
@@ -478,6 +495,7 @@ class MessageHeader {
       time: seconds * 1000 + ms,
       after: after,
       afterAt: afterAt,
+      followsNothing: followsNothing,
       subject: end < 0 ? null : share(line.substring(end + 1)),
       expiresAt: expiresAt,
     );

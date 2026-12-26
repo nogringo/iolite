@@ -166,7 +166,7 @@ State is a kind 30078 signed by the data key, under one of these names:
 
 | Name | Content |
 |---------|---------|
-| `iolite:read:<conversation>` | the time of the last message read, in milliseconds. One in seconds, written by an older version, covers its whole second |
+| `iolite:read:<conversation>` | the time of the last message read, in milliseconds. One in seconds, written by an older version, covers its whole second. What the user saw before they last wrote is read too, whatever the marker says: up to the message theirs follows, or all that goes before it when another client sent it. A scheduled message says nothing of it |
 | `iolite:draft:<conversation>` | the unsent text |
 | `iolite:reply:<conversation>` | the id of the message that text answers, empty when it answers none |
 | `iolite:conversation:<conversation>` | JSON object of the settings of the conversation: `disappearAfter`, a number of seconds; `accepted`, `true` for one the user takes part in (see [Requests](#requests)); `pinned`, `true` for one at the top of the list; `muted`, `true` when its notifications are silent for good, or the time in seconds when they ring again; `archived`, the time of its last message when the user archived it, in milliseconds. An archived conversation is out of the list until a later message comes, unless it is muted: then it stays there whatever comes. The entries a client does not know are kept |
