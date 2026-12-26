@@ -21,6 +21,7 @@
 /* End PBXAggregateTarget section */
 
 /* Begin PBXBuildFile section */
+		A1F05C3E7B924D6E8C10D3C2 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A1F05C3E7B924D6E8C10D3C1 /* InfoPlist.xcstrings */; };
 		08932CB0C44B19E87393FC22 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FD5B82B27203E68781163DC0 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		104C533833A1F490582345B8 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F4FDA3BC2DAE0ABFC6FFF3 /* NotificationService.swift */; };
 		13576EE4C68E133291588477 /* ApplePush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63D12B8EB917EDF5BA27F735 /* ApplePush.swift */; };
@@ -34,7 +35,7 @@
 		3AA8267047374FFA6AB6962D /* IoliteShared in Frameworks */ = {isa = PBXBuildFile; productRef = 336F7C81803D8E0E8FEF5328 /* IoliteShared */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		9D2D7DE317FBCD9703311E80 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0342D5307CED32CCE4171D5C /* Cocoa.framework */; };
-		C64C6EE16A422EAF0A7869CB /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7425BDFFDFB29D4FCA64104A /* Localizable.strings */; };
+		C64C6EE16A422EAF0A7869CB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 7425BDFFDFB29D4FCA64104A /* Localizable.xcstrings */; };
 		F5CB04FAD7F01696A537CFD5 /* IoliteNotifications in Frameworks */ = {isa = PBXBuildFile; productRef = BD68CDF232EEE84B49EE97AA /* IoliteNotifications */; };
 /* End PBXBuildFile section */
 
@@ -87,6 +88,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7425BDFFDFB29D4FCA64104A /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		A1F05C3E7B924D6E8C10D3C1 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = InfoPlist.xcstrings; path = Runner/InfoPlist.xcstrings; sourceTree = "<group>"; };
 		0342D5307CED32CCE4171D5C /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		28F4FDA3BC2DAE0ABFC6FFF3 /* NotificationService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		331C80D5294CF71000263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -105,8 +108,6 @@
 		33E51913231747F40026EE4D /* DebugProfile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DebugProfile.entitlements; sourceTree = "<group>"; };
 		33E51914231749380026EE4D /* Release.entitlements */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.entitlements; path = Release.entitlements; sourceTree = "<group>"; };
 		33E5194F232828860026EE4D /* AppInfo.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppInfo.xcconfig; sourceTree = "<group>"; };
-		3748AF607434CDC580A90B81 /* fr */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
-		45C189240250670E2A61C230 /* en */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		63D12B8EB917EDF5BA27F735 /* ApplePush.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApplePush.swift; sourceTree = "<group>"; };
 		18489313C6E91DC3558B60F4 /* CallNetworks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CallNetworks.swift; sourceTree = "<group>"; };
 		76C694A2DC222BA0693AEB4B /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -151,7 +152,7 @@
 			children = (
 				63D12B8EB917EDF5BA27F735 /* ApplePush.swift */,
 				18489313C6E91DC3558B60F4 /* CallNetworks.swift */,
-				7425BDFFDFB29D4FCA64104A /* Localizable.strings */,
+				7425BDFFDFB29D4FCA64104A /* Localizable.xcstrings */,
 			);
 			name = Runner;
 			path = Runner;
@@ -223,6 +224,7 @@
 				33CC10F22044A3C60003C045 /* Assets.xcassets */,
 				33CC10F42044A3C60003C045 /* MainMenu.xib */,
 				33CC10F72044A3C60003C045 /* Info.plist */,
+				A1F05C3E7B924D6E8C10D3C1 /* InfoPlist.xcstrings */,
 			);
 			name = Resources;
 			path = ..;
@@ -376,7 +378,16 @@
 			knownRegions = (
 				en,
 				Base,
+				de,
+				es,
+				fi,
 				fr,
+				it,
+				ja,
+				pt,
+				"pt-BR",
+				ru,
+				"zh-Hans",
 			);
 			mainGroup = 33CC10E42044A3C60003C045;
 			packageReferences = (
@@ -416,7 +427,8 @@
 			files = (
 				33CC10F32044A3C60003C045 /* Assets.xcassets in Resources */,
 				33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */,
-				C64C6EE16A422EAF0A7869CB /* Localizable.strings in Resources */,
+				A1F05C3E7B924D6E8C10D3C2 /* InfoPlist.xcstrings in Resources */,
+				C64C6EE16A422EAF0A7869CB /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -521,15 +533,6 @@
 			);
 			name = MainMenu.xib;
 			path = Runner;
-			sourceTree = "<group>";
-		};
-		7425BDFFDFB29D4FCA64104A /* Localizable.strings */ = {
-			isa = PBXVariantGroup;
-			children = (
-				45C189240250670E2A61C230 /* en */,
-				3748AF607434CDC580A90B81 /* fr */,
-			);
-			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */

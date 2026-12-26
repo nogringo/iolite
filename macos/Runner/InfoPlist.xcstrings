@@ -1,0 +1,148 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite sendet dein Bild in Videoanrufen und liest die QR-Codes der Personen, denen du schreiben möchtest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite sends your picture in video calls, and reads the QR codes of the people you want to write to."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite envía tu imagen en las videollamadas y lee los códigos QR de las personas a las que quieres escribir."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite lähettää kuvasi videopuheluissa ja lukee niiden ihmisten QR-koodit, joille haluat kirjoittaa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite envoie votre image dans les appels vidéo, et lit les QR codes des personnes à qui vous voulez écrire."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite invia la tua immagine nelle videochiamate e legge i codici QR delle persone a cui vuoi scrivere."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオ通話であなたの映像を送り、メッセージを送りたい相手の QR コードを読み取るために使います。"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iolite envia a sua imagem nas videochamadas e lê os códigos QR das pessoas a quem quer escrever."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iolite envia sua imagem nas chamadas de vídeo e lê os códigos QR das pessoas para quem você quer escrever."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite передаёт ваше изображение в видеозвонках и считывает QR-коды людей, которым вы хотите написать."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite 会在视频通话中发送你的画面，并扫描你想联系的人的二维码。"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite sendet deine Stimme in Anrufen und nimmt die Sprachnachrichten auf, die du sendest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite sends your voice in calls, and records the voice messages you send."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite envía tu voz en las llamadas y graba los mensajes de voz que envías."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite lähettää äänesi puheluissa ja äänittää lähettämäsi ääniviestit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite envoie votre voix dans les appels, et enregistre les messages vocaux que vous envoyez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite invia la tua voce nelle chiamate e registra i messaggi vocali che invii."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話であなたの声を送り、送信するボイスメッセージを録音するために使います。"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iolite envia a sua voz nas chamadas e grava as mensagens de voz que envia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iolite envia sua voz nas chamadas e grava as mensagens de voz que você envia."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite передаёт ваш голос в звонках и записывает голосовые сообщения, которые вы отправляете."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iolite 会在通话中发送你的声音，并录制你发送的语音消息。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

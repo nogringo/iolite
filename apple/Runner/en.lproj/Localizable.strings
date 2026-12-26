@@ -1,3 +1,0 @@
-/* What a push of the push server says until the notification service extension words it, or when it cannot. */
-"NOSTR_EVENT" = "New message";
-"NOSTR_SYNC" = "New messages";
