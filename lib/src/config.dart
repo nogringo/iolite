@@ -185,6 +185,9 @@ const nostrConnectRelays = [
   'wss://relay.primal.net',
 ];
 
+/// Where someone without a signer gets one that opens `nostrconnect://` links.
+const signerDownload = 'https://github.com/nogringo/peridot#install';
+
 /// How the devices of a call find each other: a list of `RTCIceServer` of
 /// WebRTC, in JSON.
 const _iceServers = String.fromEnvironment(

@@ -915,6 +915,9 @@
   "useSignerApp": "Use a signer app",
   "signerAppDataHint": "Pick the account you keep for data, not your identity. It can approve everything.",
   "signerAppIdentityHint": "Your key stays in the signer app.",
+  "openMySigner": "Open my signer",
+  "openMySignerDataHint": "On this device, such as Peridot. Use your data account, not your identity.",
+  "openMySignerIdentityHint": "Your key stays in an app such as Peridot.",
   "useExtension": "Use the browser extension",
   "extensionDataHint": "Switch the extension to your data account first.",
   "extensionIdentityHint": "Your key stays in the extension.",
@@ -938,6 +941,11 @@
   "connect": "Connect",
   "scanWithSigner": "Scan this with your signer, or paste the address into it",
   "waitsForSigner": "iolite waits here until the signer connects.",
+  "acceptInSigner": "Accept iolite in your signer, then come back here.",
+  "openAgain": "Open again",
+  "getPeridot": "Get Peridot",
+  "noSignerOpened": "No signer opened on this device.",
+  "orScanWithSigner": "Or scan this with your signer, or paste the address into it",
   "openLink": "Open {host}",
   "@openLink": {
     "placeholders": {

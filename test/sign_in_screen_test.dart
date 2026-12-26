@@ -4,6 +4,7 @@ import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip46/dostr_nip46.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/l10n.dart';
@@ -35,6 +36,34 @@ class _Bunkers implements Bunkers {
       throw ArgumentError('Invalid bunker URL scheme');
     }
     asked.add(bunkerUrl);
+    return Future.any([
+      accepted.future,
+      cancel!.then((_) => throw const BunkerConnectCancelledException()),
+    ]);
+  }
+
+  final invited = <NostrConnect>[];
+
+  @override
+  NostrConnect createNostrConnect({
+    required List<RelayUrl> relays,
+    Nip46ClientMetadata? clientMetadata,
+  }) {
+    final key = _factory.generateKeyPair();
+    return NostrConnect(
+      relays: relays,
+      privateKey: key.privateKey,
+      publicKey: key.publicKey,
+      clientMetadata: clientMetadata,
+    );
+  }
+
+  @override
+  Future<BunkerConnection> connectWithNostrConnect(
+    NostrConnect nostrConnect, {
+    Future<void>? cancel,
+  }) {
+    invited.add(nostrConnect);
     return Future.any([
       accepted.future,
       cancel!.then((_) => throw const BunkerConnectCancelledException()),
@@ -263,5 +292,92 @@ void main() {
     await tester.tap(find.text('Utiliser cette clé'));
     await tester.pumpAndSettle();
     expect(find.textContaining("Ce n'est ni un nsec"), findsOneWidget);
+  });
+
+  group('a signer of this device', () {
+    const desktops = TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    });
+    late List<String> opened;
+    late bool opens;
+
+    setUp(() {
+      opened = [];
+      opens = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/url_launcher'),
+            (call) async {
+              opened.add((call.arguments as Map)['url'] as String);
+              return opens;
+            },
+          );
+    });
+
+    // the progress of the wait never settles
+    Future<void> openSigner(WidgetTester tester) async {
+      await tester.tap(find.text('Open my signer'));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('opens with the invitation, and logs in once it accepts', (
+      tester,
+    ) async {
+      await open(tester);
+      await openSigner(tester);
+      final invitation = services.bunkers.invited.single;
+      expect(opened, [invitation.nostrConnectURL]);
+      expect(find.text('Log in'), findsNothing);
+      expect(
+        find.text('Accept iolite in your signer, then come back here.'),
+        findsOneWidget,
+      );
+      expect(find.text('Get Peridot'), findsNothing);
+
+      final signer = _Signer();
+      services.bunkers.signer.complete(signer);
+      services.bunkers.accepted.complete(_connection);
+      await tester.pumpAndSettle();
+      expect(services.loggedIn, [signer]);
+      expect(find.byType(SignInScreen), findsNothing);
+    }, variant: desktops);
+
+    testWidgets('that does not open says so, and where to get one', (
+      tester,
+    ) async {
+      opens = false;
+      await open(tester);
+      await openSigner(tester);
+      expect(find.text('No signer opened on this device.'), findsOneWidget);
+      await tester.tap(find.text('Get Peridot'));
+      expect(opened.last, 'https://github.com/nogringo/peridot#install');
+
+      opens = true;
+      await tester.tap(find.text('Open again'));
+      await tester.pump();
+      await tester.pump();
+      final invitation = services.bunkers.invited.single;
+      expect(opened.last, invitation.nostrConnectURL);
+      expect(find.text('No signer opened on this device.'), findsNothing);
+
+      await goBack(tester);
+      expect(find.text('Log in'), findsOneWidget);
+    }, variant: desktops);
+
+    testWidgets(
+      'is asked through NIP-55 on Android, and not on iOS',
+      (tester) async {
+        await open(tester);
+        expect(find.text('Open my signer'), findsNothing);
+        expect(find.text('Show a QR code'), findsOneWidget);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
   });
 }

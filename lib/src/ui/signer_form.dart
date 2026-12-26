@@ -6,6 +6,7 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip46/dostr_nip46.dart';
 import 'package:dostr_nip49/dostr_nip49.dart';
 import 'package:dostr_nip55/dostr_nip55.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../backup.dart';
@@ -14,6 +15,7 @@ import '../data_keys/data_key_list.dart';
 import '../services.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'link_text.dart';
 import 'qr_code.dart';
 import 'secret_box.dart';
 import 'theme.dart';
@@ -35,7 +37,7 @@ PickedSigner _picked(
 }) =>
     (signer: signer, bunker: bunker, dataKeys: const [], backupDue: backupDue);
 
-enum _Mode { choose, backup, import, bunker, nostrConnect }
+enum _Mode { choose, backup, import, bunker, openSigner, nostrConnect }
 
 /// Lets the user point at the signer of a key: their identity to log in, or
 /// a data key.
@@ -97,6 +99,7 @@ class _SignerFormState extends State<SignerForm> {
   String? _error;
   KeyPair? _created;
   NostrConnect? _nostrConnect;
+  var _noSignerOpened = false;
 
   /// Completes when the user gives up on the signer [_run] waits for. Null
   /// once it is picked: its use cannot be taken back.
@@ -108,6 +111,11 @@ class _SignerFormState extends State<SignerForm> {
   LocalSignerFactory get _factory => widget.services.signerFactory;
   bool get _isData => widget.axis == KeyAxis.data;
   VoidCallback? get _onBackButton => widget.intro == null ? _back : null;
+
+  /// Android has NIP-55 for this, which needs no relay.
+  static bool get _canOpenSigner =>
+      !Nip55SignerApp.isSupported &&
+      defaultTargetPlatform != TargetPlatform.iOS;
 
   @override
   void dispose() {
@@ -261,7 +269,7 @@ class _SignerFormState extends State<SignerForm> {
     ),
   );
 
-  void _showNostrConnect() {
+  void _showNostrConnect({bool open = false}) {
     final bunkers = widget.services.bunkers;
     final invitation = bunkers.createNostrConnect(
       relays: nostrConnectRelays.map(RelayUrl.parse).toList(),
@@ -269,8 +277,10 @@ class _SignerFormState extends State<SignerForm> {
     );
     setState(() {
       _nostrConnect = invitation;
-      _mode = _Mode.nostrConnect;
+      _noSignerOpened = false;
+      _mode = open ? _Mode.openSigner : _Mode.nostrConnect;
     });
+    if (open) _openSigner();
     _run(
       () async => _signerOf(
         await bunkers.connectWithNostrConnect(
@@ -279,6 +289,13 @@ class _SignerFormState extends State<SignerForm> {
         ),
       ),
     );
+  }
+
+  Future<void> _openSigner() async {
+    final invitation = _nostrConnect!;
+    final opened = await openInApp(Uri.parse(invitation.nostrConnectURL));
+    if (!mounted || _nostrConnect != invitation) return;
+    setState(() => _noSignerOpened = !opened);
   }
 
   @override
@@ -305,6 +322,7 @@ class _SignerFormState extends State<SignerForm> {
                 _Mode.backup => _backup(theme, l10n),
                 _Mode.import => _importFields(theme, l10n),
                 _Mode.bunker => _bunkerFields(theme, l10n),
+                _Mode.openSigner => _openSignerFields(theme, l10n),
                 _Mode.nostrConnect => _nostrConnectFields(theme, l10n),
               },
               if (!_creating) ..._status(l10n),
@@ -393,6 +411,15 @@ class _SignerFormState extends State<SignerForm> {
         title: l10n.useSignerApp,
         subtitle: _isData ? l10n.signerAppDataHint : l10n.signerAppIdentityHint,
         onTap: _busy ? null : () => _run(_signerApp),
+      ),
+    if (_canOpenSigner)
+      _Choice(
+        icon: Icons.open_in_new,
+        title: l10n.openMySigner,
+        subtitle: _isData
+            ? l10n.openMySignerDataHint
+            : l10n.openMySignerIdentityHint,
+        onTap: _busy ? null : () => _showNostrConnect(open: true),
       ),
     if (Nip07Signer.isAvailable)
       _Choice(
@@ -519,8 +546,40 @@ class _SignerFormState extends State<SignerForm> {
     ];
   }
 
+  List<Widget> _openSignerFields(ThemeData theme, AppLocalizations l10n) => [
+    ..._stepTitle(theme, l10n.openMySigner, l10n.acceptInSigner),
+    if (widget.intro == null) ...[
+      Text(l10n.acceptInSigner, style: theme.textTheme.titleMedium),
+      const SizedBox(height: 8),
+    ],
+    if (_isData) ...[Text(l10n.dataAccountInSigner), const SizedBox(height: 8)],
+    if (_noSignerOpened) ...[
+      ErrorText(l10n.noSignerOpened),
+      const SizedBox(height: 8),
+    ],
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton.tonal(
+          // an invitation serves once
+          onPressed: _busy ? _openSigner : () => _showNostrConnect(open: true),
+          child: Text(l10n.openAgain),
+        ),
+        if (kIsWeb || _noSignerOpened)
+          TextButton(
+            onPressed: () => openLink(Uri.parse(signerDownload)),
+            child: Text(l10n.getPeridot),
+          ),
+      ],
+    ),
+    const SizedBox(height: 24),
+    Text(l10n.orScanWithSigner, style: theme.textTheme.titleMedium),
+    const SizedBox(height: 16),
+    ..._invitation(l10n),
+  ];
+
   List<Widget> _nostrConnectFields(ThemeData theme, AppLocalizations l10n) {
-    final url = _nostrConnect!.nostrConnectURL;
     return [
       ..._stepTitle(
         theme,
@@ -537,6 +596,13 @@ class _SignerFormState extends State<SignerForm> {
       ],
       Text(l10n.waitsForSigner),
       const SizedBox(height: 16),
+      ..._invitation(l10n),
+    ];
+  }
+
+  List<Widget> _invitation(AppLocalizations l10n) {
+    final url = _nostrConnect!.nostrConnectURL;
+    return [
       Center(child: QrCodeView(data: url)),
       const SizedBox(height: 16),
       SecretBox(text: url, maxLines: 3),

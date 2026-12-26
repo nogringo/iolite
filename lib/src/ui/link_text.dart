@@ -7,9 +7,21 @@ import 'custom_emoji.dart';
 import 'markdown.dart';
 
 /// Opens [uri] in the browser of the device. False when it could not.
-Future<bool> openLink(Uri uri) async {
+Future<bool> openLink(Uri uri) => _launch(uri);
+
+/// Opens [uri] in the app of the device that takes its scheme. False when none
+/// does, which a browser never tells.
+Future<bool> openInApp(Uri uri) =>
+    // a new tab would stay open, empty
+    _launch(uri, webOnlyWindowName: '_self');
+
+Future<bool> _launch(Uri uri, {String? webOnlyWindowName}) async {
   try {
-    return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    return await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+      webOnlyWindowName: webOnlyWindowName,
+    );
   } on PlatformException {
     return false;
   }
