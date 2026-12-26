@@ -106,6 +106,8 @@
   "personUnreachable": "对方尚未公布在哪里接收消息。目前无法向其发送任何内容。",
   "groupUnreachable": "此群组中没有人公布在哪里接收消息。目前无法发送任何内容。",
   "membersUnreachable": "你的消息无法送达 {names}：未公布消息中继。",
+  "personUnannounced": "对方尚未公布在哪里接收消息，因此你的消息会发送到其个人资料中继。对方可能看不到，而其他人可能会看到有消息到达。",
+  "membersUnannounced": "{names} 未公布消息中继，因此你的消息会发送到其个人资料中继。这些消息可能不会被看到，而其他人可能会看到有消息到达。",
   "today": "今天",
   "yesterday": "昨天",
   "noMessages": "还没有消息。",

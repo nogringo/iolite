@@ -517,6 +517,7 @@ class _ChatViewState extends State<ChatView> {
   /// The one the conversation goes to once it is read back that far.
   MessageTarget? _sought;
   String? _newestAtOpen;
+  late bool _isRequest;
   String? _error;
 
   /// The files that wait to be sent, in order.
@@ -552,13 +553,14 @@ class _ChatViewState extends State<ChatView> {
   void initState() {
     super.initState();
     _newestAtOpen = _chat.messagesOf(_conversation).lastOrNull?.id;
+    _isRequest = _chat.isRequest(_conversation);
     _chat.addListener(_onChat);
     _markRead();
     _lifecycle = AppLifecycleListener(
       onShow: _markRead,
       onResume: () async => _attach(await _request.lost()),
     );
-    unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
+    _findMessageRelays();
     _stopPastedFiles = listenForPastedFiles(
       accepts: () => _focus.hasFocus && _canAttach,
       onFiles: _attach,
@@ -657,6 +659,10 @@ class _ChatViewState extends State<ChatView> {
   void _onChat() {
     if (!mounted) return;
     _markRead();
+    final wasRequest = _isRequest;
+    _isRequest = _chat.isRequest(_conversation);
+    // accepted or answered: the relays they name may be asked from now on
+    if (wasRequest && !_isRequest) _findMessageRelays();
     // a draft written on another device, while nothing is typed here
     final draft = _chat.draft(_conversation.id);
     if (!_focus.hasFocus && _input.text != draft) _input.text = draft;
@@ -1074,11 +1080,10 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
-  void _accept() {
-    _chat.accept(_conversation);
-    // the relays they name may be asked from now on
-    unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
-  }
+  void _accept() => _chat.accept(_conversation);
+
+  void _findMessageRelays() =>
+      unawaited(_chat.findMessageRelays(_conversation.othersThan(_chat.me)));
 
   Future<void> _removeConversation() async {
     final removed = await confirmRemoveConversation(
@@ -1375,7 +1380,10 @@ class _ChatViewState extends State<ChatView> {
                       Calls.mayRing(_chat, others.first))
                 _CallButton(
                   calls: calls,
-                  enabled: _chat.canReach(_conversation),
+                  // a call goes to the message relays they announce alone
+                  enabled:
+                      _chat.canReach(_conversation) &&
+                      _chat.unannouncedIn(_conversation).isEmpty,
                   onCall: (isVideo) => unawaited(
                     calls.start(_chat, others.first, isVideo: isVideo),
                   ),
@@ -1548,6 +1556,22 @@ class _ChatViewState extends State<ChatView> {
                 onPressed: () =>
                     _chat.findMessageRelays(unreachable, refresh: true),
               ),
+            ),
+          if (_chat.unannouncedIn(_conversation) case final unannounced
+              when unannounced.isNotEmpty)
+            _ComposerBar(
+              text: Semantics(
+                liveRegion: true,
+                child: !isGroup
+                    ? Text(l10n.personUnannounced)
+                    : _Names(
+                        profiles: widget.profiles,
+                        pubkeys: unannounced,
+                        builder: (names) =>
+                            Text(l10n.membersUnannounced(names)),
+                      ),
+              ),
+              action: null,
             ),
           if (_attachments.isNotEmpty || _coming > 0) _waitingFiles(),
           if (_replyTo case final replyTo?)

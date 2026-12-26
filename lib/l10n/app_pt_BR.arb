@@ -106,6 +106,8 @@
   "personUnreachable": "Esta pessoa não informou onde recebe mensagens. Por enquanto, não é possível enviar nada para ela.",
   "groupUnreachable": "Ninguém neste grupo informou onde recebe mensagens. Por enquanto, não é possível enviar nada.",
   "membersUnreachable": "Suas mensagens não vão chegar a {names}: nenhum relay de mensagens anunciado.",
+  "personUnannounced": "Esta pessoa não informou onde recebe mensagens, então as suas vão para os relays do perfil dela. Ela pode não vê-las, e outros poderão ver que chegam mensagens.",
+  "membersUnannounced": "Nenhum relay de mensagens anunciado por {names}, então suas mensagens vão para os relays do perfil. Elas podem não ser vistas, e outros poderão ver que chegam mensagens.",
   "today": "Hoje",
   "yesterday": "Ontem",
   "noMessages": "Nenhuma mensagem ainda.",

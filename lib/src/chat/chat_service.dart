@@ -29,6 +29,7 @@ import 'deliveries.dart';
 import 'file_cipher.dart';
 import 'file_servers.dart';
 import 'file_transfer.dart';
+import 'message_relays.dart';
 import 'models.dart';
 import 'pending_file.dart';
 import 'relay_history.dart';
@@ -223,8 +224,11 @@ class ChatService extends ChangeNotifier {
     maxAge: Duration.zero,
   );
 
-  /// Those who do not say where they receive messages, as relays answered.
+  /// Those no relay takes messages for, as relays answered.
   final _unreachable = <String>{};
+
+  /// See [unannouncedIn].
+  final _unannounced = <String>{};
 
   DataKeyList list;
   var _started = false;
@@ -725,43 +729,50 @@ class ChatService extends ChangeNotifier {
   bool isGroup(Conversation conversation) =>
       conversation.othersThan(me).length > 1;
 
-  /// Those of [conversation] who have no kind 10050. NIP-17: they are not
-  /// ready to receive messages, and nothing is sent to them. Unknown until
+  /// Those of [conversation] whom no relay takes messages for, see
+  /// [lookUpMessageRelays]. Nothing is sent to them. Unknown until
   /// [findMessageRelays] ran, and while no relay answers.
   Set<String> unreachableIn(Conversation conversation) =>
       conversation.othersThan(me).intersection(_unreachable);
+
+  /// Those of [conversation] who have no kind 10050, and whose messages go to
+  /// the relays of their kind 10002, where they may not look. Known when
+  /// [unreachableIn] is.
+  Set<String> unannouncedIn(Conversation conversation) =>
+      conversation.othersThan(me).intersection(_unannounced);
 
   /// False when nobody would get a message sent to [conversation].
   bool canReach(Conversation conversation) =>
       !_unreachable.containsAll(conversation.othersThan(me));
 
-  /// Finds out who of [pubkeys] says where they receive messages. With
-  /// [refresh], the relays are asked again even if they just answered.
+  /// Finds out where [pubkeys] receive messages, and which of them say it.
+  /// With [refresh], the relays are asked again even if they just answered.
   Future<void> findMessageRelays(
     Set<String> pubkeys, {
     bool refresh = false,
   }) async {
     final strangers = pubkeys.where(isStranger).toSet();
-    final (lookups, indexed) = await (
-      (refresh ? _newestDmRelays : dmRelaysFetcher).lookupAll(
+    final (known, indexed) = await (
+      lookUpMessageRelays(
         pubkeys.difference({me, ...strangers}),
+        refresh ? _newestDmRelays : dmRelaysFetcher,
       ),
-      _indexedDmRelays.lookupAll(strangers),
+      lookUpMessageRelays(strangers, _indexedDmRelays),
     ).wait;
-    for (final MapEntry(key: pubkey, value: lookup) in {
-      ...lookups,
+    for (final MapEntry(key: pubkey, value: found) in {
+      ...known,
       ...indexed,
     }.entries) {
-      switch (lookup) {
-        case EventFound(:final event) when dmRelaysOf(event).isNotEmpty:
-          _unreachable.remove(pubkey);
-        case EventNotFound() when strangers.contains(pubkey):
-          // their own relays may have it
-          break;
-        case EventFound() || EventNotFound():
-          _unreachable.add(pubkey);
-        case EventUnavailable():
-          break;
+      if (found == null) continue;
+      final (:relays, :isAnnounced) = found;
+      // their own relays may have a kind 10050
+      if (!isAnnounced && strangers.contains(pubkey)) continue;
+      _unreachable.remove(pubkey);
+      _unannounced.remove(pubkey);
+      if (relays.isEmpty) {
+        _unreachable.add(pubkey);
+      } else if (!isAnnounced) {
+        _unannounced.add(pubkey);
       }
     }
     _changed();
@@ -2843,22 +2854,19 @@ class ChatService extends ChangeNotifier {
       scheduledIn(conversation).firstWhereOrNull((e) => !e.isWithdrawing);
 
   /// Where each of [recipients] receives messages, but for those of a group
-  /// who do not say it.
+  /// whom no relay takes messages for.
   Future<Map<String, List<RelayUrl>>> _findRelaysOf(
     Set<String> recipients,
   ) async {
     if (recipients.isEmpty) return const {};
     final relays = <String, List<RelayUrl>>{};
-    final lookups = await dmRelaysFetcher.lookupAll(recipients);
+    final found = await lookUpMessageRelays(recipients, dmRelaysFetcher);
     for (final recipient in recipients) {
-      switch (lookups[recipient]) {
-        case EventFound(:final event) when dmRelaysOf(event).isNotEmpty:
-          relays[recipient] = dmRelaysOf(event);
-        case EventFound() || EventNotFound():
-          break;
-        case EventUnavailable() || null:
-          throw const ScheduleException(ScheduleProblem.recipientNotFound);
+      final its = found[recipient]?.relays;
+      if (its == null) {
+        throw const ScheduleException(ScheduleProblem.recipientNotFound);
       }
+      if (its.isNotEmpty) relays[recipient] = its;
     }
     if (relays.isNotEmpty) return relays;
     throw const ScheduleException(ScheduleProblem.recipientNotFound);

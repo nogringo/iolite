@@ -9,6 +9,7 @@ import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
+import 'package:iolite/src/chat/message_relays.dart';
 import 'package:iolite/src/chat/scheduler_client.dart';
 import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
@@ -121,10 +122,12 @@ Future<(ChatService, Future<void> Function())> openChat(
     relayManager,
     store: MemoryPublishQueueStore(),
     publishTimeout: quickPublish,
-    relayListFn: fetcherUrlListFn(
-      nip65: nip65,
-      dmRelays: dmRelays,
-      blossomServers: blossomServers,
+    relayListFn: withMessageRelayFallback(
+      fetcherUrlListFn(
+        nip65: nip65,
+        dmRelays: dmRelays,
+        blossomServers: blossomServers,
+      ),
     ),
   )..start();
   final chat = ChatService(

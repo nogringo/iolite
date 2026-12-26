@@ -31,6 +31,7 @@ import 'calls/webrtc_link.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'chat/file_servers.dart';
+import 'chat/message_relays.dart';
 import 'chat/models.dart' show kReportKind;
 import 'chat/relay_watch.dart';
 import 'chat/wrap_keys.dart';
@@ -271,10 +272,12 @@ class Services {
     final queue = PublishQueue.withDostr(
       relayManager,
       store: LocalPublishQueueStore(queueStore),
-      relayListFn: fetcherUrlListFn(
-        nip65: nip65,
-        dmRelays: dmRelays,
-        blossomServers: blossomServers,
+      relayListFn: withMessageRelayFallback(
+        fetcherUrlListFn(
+          nip65: nip65,
+          dmRelays: dmRelays,
+          blossomServers: blossomServers,
+        ),
       ),
       authPolicyOf: (event, _) => services._authPolicyOf(event),
     );

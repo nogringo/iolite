@@ -285,7 +285,15 @@
   "groupUnreachable": "Nobody in this group has said where they receive messages. Nothing can be sent for now.",
   "membersUnreachable": "Your messages will not reach {names}: no message relays announced.",
   "@membersUnreachable": {
-    "description": "Above the message field of a group, when some of its members have no kind 10050",
+    "description": "Above the message field of a group, when no relay takes messages for some of its members",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "personUnannounced": "This person has not said where they receive messages, so yours go to the relays of their profile. They may not see them, and others may see that messages arrive.",
+  "membersUnannounced": "No message relays announced by {names}, so your messages go to the relays of their profile. They may go unseen there, and others may see that messages arrive.",
+  "@membersUnannounced": {
+    "description": "Above the message field of a group, when some of its members have no kind 10050, and their messages go to the relays of their kind 10002",
     "placeholders": {
       "names": {"type": "String"}
     }

@@ -106,6 +106,8 @@
   "personUnreachable": "Tämä henkilö ei ole kertonut, missä hän ottaa viestejä vastaan. Hänelle ei voi toistaiseksi lähettää mitään.",
   "groupUnreachable": "Kukaan tässä ryhmässä ei ole kertonut, missä ottaa viestejä vastaan. Mitään ei voi toistaiseksi lähettää.",
   "membersUnreachable": "Viestisi eivät tavoita näitä jäseniä: {names}. Viestireleitä ei ole ilmoitettu.",
+  "personUnannounced": "Tämä henkilö ei ole kertonut, missä hän ottaa viestejä vastaan, joten viestisi menevät hänen profiilinsa releille. Hän ei ehkä näe niitä, ja muut voivat nähdä, että viestejä saapuu.",
+  "membersUnannounced": "Näillä jäsenillä ei ole ilmoitettuja viestireleitä: {names}. Viestisi menevät heidän profiiliensa releille. Ne voivat jäädä näkemättä, ja muut voivat nähdä, että viestejä saapuu.",
   "today": "Tänään",
   "yesterday": "Eilen",
   "noMessages": "Ei vielä viestejä.",

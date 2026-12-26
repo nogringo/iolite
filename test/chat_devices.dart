@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/chat/file_servers.dart';
+import 'package:iolite/src/chat/message_relays.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
@@ -178,10 +179,12 @@ Future<Device> open({
     relayManager,
     store: MemoryPublishQueueStore(),
     publishTimeout: quickPublish,
-    relayListFn: fetcherUrlListFn(
-      nip65: nip65,
-      dmRelays: dmRelays,
-      blossomServers: blossomServers,
+    relayListFn: withMessageRelayFallback(
+      fetcherUrlListFn(
+        nip65: nip65,
+        dmRelays: dmRelays,
+        blossomServers: blossomServers,
+      ),
     ),
     authPolicyOf: (event, _) => switch (wrapKeys[event.id]) {
       final key? => AuthPolicy.allow(key),

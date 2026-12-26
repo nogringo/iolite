@@ -206,7 +206,7 @@ Anyone who knows a pubkey can write to it. A conversation is a request until one
 
 Until a request is accepted, iolite loads neither the profile picture of its sender nor the images, custom emojis and link previews of its messages. A stranger chooses the server that holds them, which would learn the IP address of the user and when they look. Their picture stays out of the list of blocked accounts too.
 
-The relays of a stranger could tell them the same. So until then, iolite looks for their name (kind 0) and their message relays (kind 10050) on the indexers alone, and leaves out the write relays of their relay list. When the indexers have no name, their npub shows. When they have no message relays, iolite does not conclude that the stranger has none: it asks their own relays once the request is accepted or answered.
+The relays of a stranger could tell them the same. So until then, iolite looks for their name (kind 0) and their message relays (kind 10050) on the indexers alone, and leaves out the write relays of their relay list. When the indexers have no name, their npub shows. When they have no message relays, iolite does not conclude that the stranger has none: it asks their own relays once the request is accepted or answered, and only then [falls back](#someone-without-message-relays) on their relay list.
 
 Accepting writes `accepted` in the settings of the conversation, so it is state of the data keys: the identity signs nothing and the sender is not told. Answering accepts as well, without writing anything. When the last message the user sent there disappears, the setting takes its place.
 
@@ -264,7 +264,7 @@ This tidies up, it does not protect: a recipient whose client ignores NIP-40 kee
 
 A text or a file can be sent at a date to come, up to a year ahead, whether the devices of the user are on or not. A [scheduler](https://github.com/nogringo/scheduler-dvm) holds it until then: a service that publishes a signed event at the time it is told (the Scheduler DVM spec, a NIP-90 kind 5905). iolite proposes the one of [iolite-server](services.md#3-scheduler), and the user may [pick others](#picking-schedulers), up to three at once.
 
-The rumor is made when the user schedules it, with the chosen time as its `created_at`, and the identity seals it at once. Each recipient has a gift wrap, and each wrap is a request of its own to each scheduler, with the message relays of that recipient. The seals and the wraps are dated up to two days before the chosen time, so nothing tells a recipient that the message was scheduled. The timer of the conversation counts from that time too.
+The rumor is made when the user schedules it, with the chosen time as its `created_at`, and the identity seals it at once. Each recipient has a gift wrap, and each wrap is a request of its own to each scheduler, with the message relays of that recipient, or [what takes their place](#someone-without-message-relays). The seals and the wraps are dated up to two days before the chosen time, so nothing tells a recipient that the message was scheduled. The timer of the conversation counts from that time too.
 
 Each request is signed by a key made for it alone. The scheduler sees the gift wrap, who it is for, the relays and the time. It learns neither who writes nor what, and nothing in two requests says that they come from the same person, though both reach its relay from the same network address. That is why the requests of a group are not signed by one key, nor by a data key, which the recipients would then point to the identity.
 
@@ -408,6 +408,17 @@ A page a relay does not give is asked again later, and the date is not kept unti
 
 A subscription that ends because the relay is out of reach opens again, after 2 seconds, then twice as long each time, up to 64. It opens at once when the app comes back in front, where the system may have cut its sockets. The last kind 10050 and kind 10002 of the identity are kept on the device, so a launch without a network knows which relays to listen to. Their lookup goes on until a relay answers.
 
+### Someone without message relays
+
+NIP-17 has senders write to nobody who lacks a kind 10050. iolite departs from it: when relays answered that someone has none, their messages go to the relays their kind 10002 reads. A client that reads the gift wraps there, as iolite does, finds them, even when it is installed later. This holds for a message, a file, a reaction, an edit, a deletion and a scheduled message.
+
+- A kind 10050 is the only place used as soon as there is one. One that names no relay is a refusal: nothing is sent.
+- While no relay answers, nothing is concluded, and the message waits.
+- The conversation says that they may not see the messages, and that others may see that some arrive: these relays often serve a gift wrap to anyone.
+- A call goes to the relays of a kind 10050 alone. Without one, the button is disabled.
+
+Someone without either list cannot be written to, and the conversation says so.
+
 ### Rotation
 
 1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.
@@ -492,4 +503,3 @@ A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxin
 - **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes, alone or with all the others.
 - **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself that a server did not delete in time, and the picture of the profile. A data key that another device holds alone asks nothing. When the private relays could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.
 - **Links, past the first version.** Windows, Linux and the web do not give iolite the `nostr:` links.
-- **Missing DM relays of a recipient.** A message to someone without a kind 10050 waits in the publish queue.

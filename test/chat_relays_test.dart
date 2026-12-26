@@ -672,11 +672,92 @@ void main() {
       a.chat.accept(conversation);
       await a.chat.findMessageRelays({carol.publicKey});
       expect(hers.clients, isNotEmpty);
-      expect(a.chat.canReach(conversation), isFalse);
+      expect(a.chat.unannouncedIn(conversation), {carol.publicKey});
 
       hers.publish(messageRelays);
       await a.chat.findMessageRelays({carol.publicKey}, refresh: true);
+      expect(a.chat.unannouncedIn(conversation), isEmpty);
       expect(a.chat.canReach(conversation), isTrue);
+    });
+
+    Future<Nip01Event> listOf(int kind, List<List<String>> tags) => carol.sign(
+      Nip01Event(pubkey: carol.publicKey, kind: kind, tags: tags, content: ''),
+    );
+
+    test('without a kind 10050, a message goes to the relays the kind 10002 '
+        'reads, and is read there', () async {
+      await hers.start();
+      final written = MockRelay();
+      final announced = MockRelay();
+      await written.start();
+      await announced.start();
+      addTearDown(written.stop);
+      addTearDown(announced.stop);
+      relay.publish(
+        await listOf(10002, [
+          ['r', hers.url, 'read'],
+          ['r', written.url, 'write'],
+        ]),
+      );
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final conversation = a.chat.conversationWith({carol.publicKey});
+      await a.chat.findMessageRelays({carol.publicKey});
+      expect(a.chat.canReach(conversation), isTrue);
+      expect(a.chat.unreachableIn(conversation), isEmpty);
+      expect(a.chat.unannouncedIn(conversation), {carol.publicKey});
+
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = conversation.last!;
+      await until(() => a.chat.deliveries.of(sent.id).isEmpty);
+      expect(wrapsFor(hers, carol.publicKey), hasLength(1));
+      expect(wrapsFor(written, carol.publicKey), isEmpty);
+      expect(wrapsFor(relay, carol.publicKey), isEmpty);
+
+      final c = await open(
+        identity: carol,
+        dataKeys: [_factory.createWithNewKeyPair()],
+      );
+      await until(() => c.chat.conversations.isNotEmpty);
+      expect(
+        [for (final m in c.chat.conversations.single.messages) m.content],
+        ['hello'],
+      );
+
+      // once she says it, nothing goes elsewhere
+      written.publish(
+        await listOf(10050, [
+          ['relay', announced.url],
+        ]),
+      );
+      await a.chat.findMessageRelays({carol.publicKey}, refresh: true);
+      expect(a.chat.unannouncedIn(conversation), isEmpty);
+      await a.chat.send({carol.publicKey}, 'still there?');
+      await until(() => wrapsFor(announced, carol.publicKey).isNotEmpty);
+      expect(wrapsFor(hers, carol.publicKey), hasLength(1));
+    });
+
+    test('a kind 10050 that names no relay is a refusal', () async {
+      await hers.start();
+      relay.publish(
+        await listOf(10002, [
+          ['r', hers.url],
+        ]),
+      );
+      relay.publish(await listOf(10050, const []));
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final conversation = a.chat.conversationWith({carol.publicKey});
+      await a.chat.findMessageRelays({carol.publicKey});
+      expect(a.chat.canReach(conversation), isFalse);
+      expect(a.chat.unannouncedIn(conversation), isEmpty);
+
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = conversation.last!;
+      await until(
+        () =>
+            a.chat.deliveries.of(sent.id)[carol.publicKey] ==
+            DeliveryState.failed,
+      );
+      expect(wrapsFor(hers, carol.publicKey), isEmpty);
     });
 
     test('a group tells who a message did not reach', () async {

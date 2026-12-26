@@ -579,6 +579,115 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('someone with a relay list alone is written to, and the user is '
+      'told what it means', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done(), isTrue);
+    }
+
+    const signers = Bip340SignerFactory();
+    final bob = signers.createWithNewKeyPair();
+    await tester.runAsync(() async {
+      relay.publish(
+        await bob.sign(
+          Nip01Event(
+            pubkey: bob.publicKey,
+            kind: 10002,
+            tags: [
+              ['r', relay.url],
+            ],
+            content: '',
+          ),
+        ),
+      );
+      final giftWrap = GiftWrap(
+        signer: () => bob,
+        eventVerifier: Bip340EventVerifier(),
+        signerFactory: signers,
+      );
+      await chat.receive(
+        await giftWrap.toGiftWrap(
+          rumor: giftWrap.createRumor(
+            content: 'hi',
+            kind: kChatMessageKind,
+            tags: [
+              ['p', chat.me],
+            ],
+          ),
+          recipientPubkey: chat.me,
+        ),
+      );
+    });
+    final conversation = chat.conversations.single;
+    final calls = fakeCallsOf(FakeCallChat(), FakeCallLinks());
+    addTearDown(calls.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+            calls: calls,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // the relays a stranger names are not asked
+    final notice = find.textContaining('go to the relays of their profile');
+    expect(chat.isRequest(conversation), isTrue);
+    expect(notice, findsNothing);
+
+    await tester.tap(find.text('Accept'));
+    await until(() => notice.evaluate().isNotEmpty);
+
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await until(
+      () => relay
+          .matchingEvents(Filter(kinds: const [1059], pTags: [bob.publicKey]))
+          .isNotEmpty,
+    );
+    await until(() => find.text('Try again').evaluate().isEmpty);
+    await tester.enterText(find.byType(TextField), 'are you there?');
+    await tester.pump();
+    expect(
+      tester.widget<IconButton>(find.byType(IconButton).last).onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<PopupMenuButton<bool>>(find.byType(PopupMenuButton<bool>))
+          .enabled,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('a group names who gets no message, and sends to the others', (
     tester,
   ) async {

@@ -309,6 +309,26 @@ void main() {
     expect(scheduler.jobs, isEmpty);
   });
 
+  test('goes to the relays someone reads, without message relays', () async {
+    relay.publish(
+      await dave.sign(
+        Nip01Event(
+          pubkey: dave.publicKey,
+          kind: 10002,
+          tags: [
+            ['r', 'wss://relay.example.com', 'read'],
+            ['r', relay.url, 'write'],
+          ],
+          content: '',
+        ),
+      ),
+    );
+    final a = await openAlice();
+    await a.schedule({dave.publicKey}, 'later', at: tomorrow());
+    await _until(() => scheduler.jobs.isNotEmpty);
+    expect(scheduler.jobs.single.relays, ['wss://relay.example.com']);
+  });
+
   test('a member of a group without message relays is shown as missed once '
       'it is out', () async {
     final a = await openAlice();
