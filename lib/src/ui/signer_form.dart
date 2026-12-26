@@ -13,6 +13,7 @@ import '../backup.dart';
 import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../services.dart';
+import '../signers/client_metadata.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'link_text.dart';
@@ -110,6 +111,7 @@ class _SignerFormState extends State<SignerForm> {
 
   LocalSignerFactory get _factory => widget.services.signerFactory;
   bool get _isData => widget.axis == KeyAxis.data;
+  Nip46ClientMetadata get _client => _isData ? dataClient : identityClient;
   VoidCallback? get _onBackButton => widget.intro == null ? _back : null;
 
   /// Android has NIP-55 for this, which needs no relay.
@@ -247,7 +249,7 @@ class _SignerFormState extends State<SignerForm> {
       connection = await widget.services.bunkers.connectWithBunkerUrl(
         _bunkerUrl.text.trim(),
         authCallback: widget.services.addBunkerAuthUrl,
-        clientMetadata: clientMetadata,
+        clientMetadata: _client,
         cancel: _cancel!.future,
       );
     } on ArgumentError {
@@ -273,7 +275,7 @@ class _SignerFormState extends State<SignerForm> {
     final bunkers = widget.services.bunkers;
     final invitation = bunkers.createNostrConnect(
       relays: nostrConnectRelays.map(RelayUrl.parse).toList(),
-      clientMetadata: clientMetadata,
+      clientMetadata: _client,
     );
     setState(() {
       _nostrConnect = invitation;
@@ -603,7 +605,13 @@ class _SignerFormState extends State<SignerForm> {
   List<Widget> _invitation(AppLocalizations l10n) {
     final url = _nostrConnect!.nostrConnectURL;
     return [
-      Center(child: QrCodeView(data: url)),
+      Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          // the permissions make it denser than the other codes
+          child: QrCodeView(data: url, size: 296),
+        ),
+      ),
       const SizedBox(height: 16),
       SecretBox(text: url, maxLines: 3),
       const SizedBox(height: 12),

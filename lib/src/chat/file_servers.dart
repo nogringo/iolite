@@ -11,7 +11,8 @@ import 'file_transfer.dart';
 /// others send them, in `server` tags.
 const kInboxServersKind = 11708;
 
-const _authorizationKind = 24242;
+/// BUD-11.
+const kFileAuthorizationKind = 24242;
 
 /// How long a token to read lasts. Without an `x` tag, one serves every file of
 /// its server.
@@ -35,7 +36,7 @@ Future<String> blossomAuthorization(
   ];
   final unsigned = Nip01Event(
     pubkey: signer.publicKey,
-    kind: _authorizationKind,
+    kind: kFileAuthorizationKind,
     tags: tags,
     content: verb,
     createdAt: now,

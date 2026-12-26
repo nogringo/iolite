@@ -5,6 +5,9 @@ import 'package:http/http.dart' as http;
 
 import '../chat/chat_service.dart';
 
+/// NIP-98.
+const kHttpAuthKind = 27235;
+
 /// A server that carries calls (TURN), as an `RTCIceServer` of WebRTC.
 typedef CallRelay = Map<String, dynamic>;
 
@@ -23,8 +26,6 @@ class CallRelays {
   final _pages = <RelayUrl, Uri?>{};
   final _asked = <RelayUrl, Future<Uri?>>{};
   final _given = <(String, Uri), (List<CallRelay>, DateTime)>{};
-
-  static const _httpAuthKind = 27235;
 
   /// What is left of the credentials when a call takes them: it has to open its
   /// relays with them.
@@ -115,7 +116,7 @@ class CallRelays {
     final signed = await identity.sign(
       Nip01Event(
         pubkey: identity.publicKey,
-        kind: _httpAuthKind,
+        kind: kHttpAuthKind,
         tags: [
           ['u', '$page'],
           ['method', 'GET'],

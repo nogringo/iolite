@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/sign_in_screen.dart';
+import 'package:iolite/src/ui/signer_form.dart';
+import 'package:iolite/src/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _factory = Bip340SignerFactory();
@@ -22,6 +24,7 @@ final _connection = BunkerConnection(
 /// Signers that answer when the test says so.
 class _Bunkers implements Bunkers {
   final asked = <String>[];
+  final told = <Nip46ClientMetadata?>[];
   var accepted = Completer<BunkerConnection>();
   var signer = Completer<Nip46Signer>();
 
@@ -36,6 +39,7 @@ class _Bunkers implements Bunkers {
       throw ArgumentError('Invalid bunker URL scheme');
     }
     asked.add(bunkerUrl);
+    told.add(clientMetadata);
     return Future.any([
       accepted.future,
       cancel!.then((_) => throw const BunkerConnectCancelledException()),
@@ -64,6 +68,7 @@ class _Bunkers implements Bunkers {
     Future<void>? cancel,
   }) {
     invited.add(nostrConnect);
+    told.add(nostrConnect.clientMetadata);
     return Future.any([
       accepted.future,
       cancel!.then((_) => throw const BunkerConnectCancelledException()),
@@ -254,6 +259,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(services.loggedIn, [signer]);
     expect(find.byType(SignInScreen), findsNothing);
+  });
+
+  testWidgets('a bunker is told what everyday use asks of the identity', (
+    tester,
+  ) async {
+    await open(tester);
+    await askBunker(tester);
+    await goBack(tester);
+    await tester.tap(find.text('Show a QR code'));
+    await tester.pump();
+    final [ofAddress, ofCode] = services.bunkers.told;
+    expect(ofCode!.perms, ofAddress!.perms);
+    expect(
+      ofCode.perms,
+      containsAll([
+        'nip44_encrypt',
+        'nip44_decrypt',
+        'sign_event:13',
+        'sign_event:22242',
+        'sign_event:25050',
+      ]),
+    );
+    for (final kind in [0, 3, 5, 62, 10002, 10050]) {
+      expect(ofCode.perms, isNot(contains('sign_event:$kind')));
+    }
+    await goBack(tester);
+  });
+
+  testWidgets('the bunker of a data key is told of its events alone', (
+    tester,
+  ) async {
+    services = _Services();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SignerForm(
+              services: services,
+              axis: KeyAxis.data,
+              onSigner: (_) async {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Show a QR code'));
+    await tester.pump();
+    final perms = services.bunkers.told.single!.perms;
+    expect(perms, containsAll(['sign_event:78', 'sign_event:30078']));
+    expect(perms, isNot(contains('sign_event:13')));
   });
 
   testWidgets('Enter uses a pasted nsec', (tester) async {

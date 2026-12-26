@@ -362,6 +362,8 @@ The identity and the data keys do not need the same signer type. An identity in 
 | NIP-07 fork | `key` | The extension selects the key from `pubkey` on the event and `current_user` on encryption. |
 | NIP-46 | `key` and `bunker` | The app opens a new connection to the bunker with a fresh client key, and the bunker approves it. The `BunkerConnection` stays in secure storage. |
 
+A bunker is told which permissions everyday use takes, so that the user can grant them once, when they connect it. Those of the identity seal and open the messages, log in to the relays and the file servers, set up the calls and the notifications, and keep the two lists of iolite. Those of a data key cover its events (kinds 78 and 30078) and the deletion of what it replaces. The profile, the public lists, the reports, and what the identity erases are not among them: the bunker asks the user when they come. See [client_metadata.dart](../lib/src/signers/client_metadata.dart).
+
 When iolite cannot reach an active key on this device, it says which one and how to add it. It keeps working with the keys it can reach, read-only for the scope if it reaches none.
 
 ## Flows
