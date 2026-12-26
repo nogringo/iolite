@@ -656,6 +656,93 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('a Cashu token someone sends is a card, which its menu copies '
+      'too', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    // 1 sat of https://mint.example.com, for nobody to claim
+    const token =
+        'cashuBo2FteBhodHRwczovL21pbnQuZXhhbXBsZS5jb21hdWNzYXRhdIGiYWlCAAFhcIGi'
+        'YWEBYXNmc2VjcmV0';
+    await tester.runAsync(() async {
+      final giftWrap = GiftWrap(
+        signer: () => bob,
+        eventVerifier: Bip340EventVerifier(),
+        signerFactory: const Bip340SignerFactory(),
+      );
+      await chat.receive(
+        await giftWrap.toGiftWrap(
+          rumor: Nip01Event(
+            pubkey: bob.publicKey,
+            kind: 14,
+            tags: [
+              ['p', chat.me],
+            ],
+            content: 'for the coffee:\n$token',
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          ),
+          recipientPubkey: chat.me,
+        ),
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: chat.conversations.single,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('for the coffee:'), findsOneWidget);
+    expect(find.text('1 sat'), findsOneWidget);
+    expect(find.textContaining('cashuB'), findsNothing);
+    expect(
+      find.bySemanticsLabel(RegExp('for the coffee:\nCashu token, 1 sat')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Message actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy the token of 1 sat'));
+    await tester.pumpAndSettle();
+    expect(copied, token);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('what comes while the app is out of sight stays unread', (
     tester,
   ) async {

@@ -21,6 +21,7 @@ import '../services.dart';
 import '../shares.dart';
 import '../storage/asked_files.dart';
 import 'backup_dialog.dart';
+import 'cashu_card.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
 import 'conversation_dialog.dart';
@@ -1129,7 +1130,7 @@ class _ConversationTile extends StatelessWidget {
     } else {
       final file = last.file;
       final content = file == null
-          ? plainTextOf(chat.textOf(last))
+          ? plainTextOf(nameCashuTokens(l10n, chat.textOf(last)))
           : fileLabel(l10n, file);
       preview = last.sender == chat.me
           ? l10n.ownMessagePreview(content)

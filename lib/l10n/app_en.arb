@@ -958,6 +958,26 @@
   "reactions": "Reactions",
   "seeReactions": "See the reactions",
   "copyText": "Copy the text",
+  "satoshis": "{count, plural, =1{1 sat} other{{count} sats}}",
+  "@satoshis": {
+    "placeholders": {
+      "count": { "type": "int", "format": "decimalPattern" }
+    }
+  },
+  "cashuToken": "Cashu token, {amount}",
+  "@cashuToken": {
+    "description": "Stands for a Cashu token where its text would not read, as in the list of conversations",
+    "placeholders": {
+      "amount": { "type": "String" }
+    }
+  },
+  "copyCashuToken": "Copy the token",
+  "copyCashuTokenOf": "Copy the token of {amount}",
+  "@copyCashuTokenOf": {
+    "placeholders": {
+      "amount": { "type": "String" }
+    }
+  },
   "removeMessageBody": "It leaves your devices and your message relays. The others keep it.",
   "deleteConversation": "Delete the conversation",
   "deleteConversationTitle": "Delete this conversation?",

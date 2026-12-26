@@ -74,6 +74,7 @@ dependencies:
   flutter_webrtc: ^1.8.0
   desktop_drop: ^0.8.0
   image_picker: ^1.2.4
+  cbor: ^6.5.7
 
 dev_dependencies:
   flutter_test:

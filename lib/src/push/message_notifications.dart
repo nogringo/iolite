@@ -8,6 +8,7 @@ import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
 import '../storage/local_store.dart';
+import '../ui/cashu_card.dart' show nameCashuTokens;
 import '../ui/file_widgets.dart' show fileLabel;
 import '../ui/markdown.dart' show plainTextOf;
 import 'notification_shelf.dart';
@@ -127,7 +128,7 @@ class MessageNotifications {
         message.subject!.isEmpty
             ? l10n.groupNameRemoved
             : l10n.groupNamed(message.subject!),
-      null => plainTextOf(chat.textOf(message)),
+      null => plainTextOf(nameCashuTokens(l10n, chat.textOf(message))),
     };
     await _post(
       tag,

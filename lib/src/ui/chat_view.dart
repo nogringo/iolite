@@ -10,6 +10,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../calls/calls.dart';
+import '../cashu_tokens.dart';
 import '../chat/chat_service.dart';
 import '../chat/deliveries.dart';
 import '../chat/file_transfer.dart';
@@ -22,6 +23,7 @@ import '../profiles.dart';
 import '../storage/asked_files.dart';
 import '../storage/local_file.dart';
 import 'camera_photos.dart';
+import 'cashu_card.dart';
 import 'custom_emoji.dart';
 import 'emoji_choice.dart';
 import 'file_widgets.dart';
@@ -107,7 +109,7 @@ String _excerptOf(
 ) => switch (message.file) {
   final file? => fileLabel(l10n, file),
   null => plainTextOf(
-    chat.textOf(message),
+    nameCashuTokens(l10n, chat.textOf(message)),
   ).replaceAll(RegExp(r'\s+'), ' ').trim(),
 };
 
@@ -2503,6 +2505,16 @@ class _Bubble extends StatelessWidget {
         child: Text(context.l10n.copyText),
       ),
     // a keyboard and a screen reader do not reach those in the text
+    if (message.file == null)
+      for (final (:token, start: _, end: _) in cashuTokensIn(
+        chat.textOf(message),
+      ).take(3))
+        MenuItem(
+          value: () => Clipboard.setData(ClipboardData(text: token.encoded)),
+          child: Text(
+            context.l10n.copyCashuTokenOf(cashuAmount(context.l10n, token)),
+          ),
+        ),
     for (final page in _pages.take(3))
       MenuItem(
         value: () => onOpenLink(page),
@@ -2648,7 +2660,7 @@ class _Bubble extends StatelessWidget {
               l10n.inReplyTo(answeredWho, excerpt)
             else if (message.replyTo != null)
               l10n.answeredMessageUnavailable,
-            if (file == null) chat.textOf(message),
+            if (file == null) nameCashuTokens(l10n, chat.textOf(message)),
             if (edited) l10n.edited,
             _hourOf(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
@@ -2727,41 +2739,72 @@ class _Bubble extends StatelessWidget {
         hour,
       );
     }
-    final text = LinkText(
-      chat.textOf(message),
-      style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
-      onOpen: onOpenLink,
-      emojis: loadsImage ? customEmojisOf(message.rumor) : const {},
-    );
+    final parts = _parts(foreground);
+    final content = parts.length == 1 && parts.single is LinkText
+        ? _beside(parts.single, hour)
+        : _stacked(parts, hour);
     final previews = this.previews;
     final page = previews == null ? null : _pages.firstOrNull;
-    if (previews == null || page == null) return _beside(text, hour);
+    if (previews == null || page == null) return content;
     return FutureBuilder(
       future: previews.of(page),
       initialData: previews.known(page),
       builder: (context, found) => switch (found.data) {
-        null => _beside(text, hour),
-        final preview => SizedBox(
-          width: 400,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              text,
-              const SizedBox(height: 6),
-              LinkPreviewCard(
-                preview: preview,
-                foreground: foreground,
-                onOpen: () => onOpenLink(page),
-              ),
-              const SizedBox(height: 4),
-              Align(alignment: Alignment.centerRight, child: hour),
-            ],
+        null => content,
+        final preview => _stacked([
+          ...parts,
+          LinkPreviewCard(
+            preview: preview,
+            foreground: foreground,
+            onOpen: () => onOpenLink(page),
           ),
-        ),
+        ], hour),
       },
     );
   }
+
+  /// The text, cut around the Cashu tokens, which show as cards.
+  List<Widget> _parts(Color foreground) {
+    final text = chat.textOf(message);
+    Widget words(String text) => LinkText(
+      text,
+      style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
+      onOpen: onOpenLink,
+      emojis: loadsImage ? customEmojisOf(message.rumor) : const {},
+    );
+    final tokens = cashuTokensIn(text);
+    if (tokens.isEmpty) return [words(text)];
+    final parts = <Widget>[];
+    var at = 0;
+    void addWords(int end) {
+      final between = text.substring(at, end).trim();
+      if (between.isNotEmpty) parts.add(words(between));
+    }
+
+    for (final (:start, :end, :token) in tokens) {
+      addWords(start);
+      parts.add(CashuCard(token: token, foreground: foreground));
+      at = end;
+    }
+    addWords(text.length);
+    return parts;
+  }
+
+  Widget _stacked(List<Widget> parts, Widget hour) => SizedBox(
+    width: parts.length == 1 ? 280 : 400,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (at, part) in parts.indexed) ...[
+          if (at > 0) const SizedBox(height: 6),
+          part,
+        ],
+        const SizedBox(height: 4),
+        Align(alignment: Alignment.centerRight, child: hour),
+      ],
+    ),
+  );
 
   Widget _beside(Widget content, Widget hour) => Wrap(
     alignment: WrapAlignment.end,
