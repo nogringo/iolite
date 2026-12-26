@@ -48,3 +48,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# The signer of zsp, which publishes on Zapstore
+.env
