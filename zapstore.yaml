@@ -1,28 +1,32 @@
 repository: https://github.com/nogringo/iolite
+release_source: https://github.com/nogringo/iolite
 match: '-android-arm64\.apk$'
 
 name: iolite
-summary: Private messages, files and calls on Nostr
+summary: Private messages, files and calls on Nostr, with no phone number
 description: |
-  iolite is a messenger for the private messages of Nostr (NIP-17), with no email and no phone number.
+  iolite is an encrypted messenger on Nostr, with no email and no phone number. It follows NIP-17, so you can write to people who use other apps.
+
+  - **Messages**, to one person or to a group: replies, reactions, edits, deletions, search, and messages that disappear or go out at a later date.
+  - **Files**, pictures, films and voice messages, encrypted, up to 100 MB each and ten at once. What a camera writes beside a picture, such as where it was taken, is taken out.
+  - **Voice and video calls** between two people, encrypted from one device to the other. A setting hides your IP address from the other.
+  - **Lightning invoices and Cashu tokens** show as cards, with their amount. One tap opens your wallet to pay an invoice, or copies a token.
+  - **Requests** of strangers wait apart, and nothing they send loads by itself until you accept them.
+  - **Notifications without Google**, through UnifiedPush, or a connection iolite keeps itself.
+  - **Your keys**: a new account in one tap, or your own with a signer app (NIP-55), a bunker (NIP-46) or an nsec. Several accounts on the same phone.
 
   Your identity key signs and opens only what involves other people. Data keys keep the rest: the copies of your messages, your drafts, what you read, who you blocked.
 
-  - **Messages**, to one person or to a group: replies, reactions, edits, deletions, search, and messages that disappear or go out at a later date.
-  - **Files**, pictures, films and voice messages, encrypted, up to 100 MB each. What a camera writes beside a picture, such as where it was taken, is taken out.
-  - **Voice and video calls** between two people, encrypted from one device to the other. A setting hides your IP address from the other.
-  - **Requests** of strangers wait apart, and nothing they send loads by itself until you accept them.
-  - **Notifications without Google**, through UnifiedPush, or a connection iolite keeps itself.
-  - **Your keys**: a new account in one tap, or your own with a signer app (NIP-55), a bunker (NIP-46) or an nsec.
+  In English, German, Spanish, Finnish, French, Italian, Japanese, Portuguese, Brazilian Portuguese, Russian and Simplified Chinese.
 
-  The keys stay on the device, and Android does not back them up. Back them up from the settings: uninstalling iolite erases them.
+  Good to know: other apps read your messages, but few of them read the calls, the edits or the timers. The keys stay on the device, and Android does not back them up. Back them up from the settings: uninstalling iolite erases them.
 license: MIT
 website: https://iolite.uid.ovh
-tags: [nostr, messenger, chat, dm, calls, privacy]
+tags: [nostr, messaging, chat, groups, calls, encryption, privacy]
 images:
   - ./assets/images/phone-messages.png
   - ./assets/images/phone-chat.png
   - ./assets/images/phone-call.png
   - ./assets/images/phone-request.png
-supported_nips: ["05", "09", "11", "17", "19", "21", "25", "30", "37", "40", "42", "44", "46", "49", "55", "56", "59", "62", "65", "78"]
+supported_nips: ["01", "02", "05", "09", "10", "11", "17", "19", "21", "25", "30", "37", "40", "42", "44", "46", "49", "55", "56", "59", "62", "65", "78", "89", "90", "98", "B7"]
 metadata_sources: [github]
