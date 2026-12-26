@@ -43,6 +43,6 @@ final dataClient = _clientWith([
 Nip46ClientMetadata _clientWith(List<int> kinds) => Nip46ClientMetadata(
   name: appName,
   url: appUrl,
-  image: '$appUrl/icons/Icon-192.png',
+  image: '$appUrl/icons/Icon-maskable-192.png',
   perms: [..._encryption, for (final kind in kinds) 'sign_event:$kind'],
 );
