@@ -56,8 +56,50 @@
 
   <title>iolite</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- For the loading screen: Flutter puts its own in its place. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- The logo and the colors of IoliteTheme, until the app draws itself. -->
+  <style>
+    body { background: #fbfafd }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    /* no SVG: its animation would stop while the browser reads the app */
+    #loading span {
+      width: 28px;
+      height: 28px;
+      border-radius: 5.6px;
+      transform: rotate(45deg);
+      background: #474b9c;
+      animation: wait 1.6s ease-in-out infinite;
+    }
+    #loading span + span {
+      background: #856313;
+      animation-delay: .4s;
+    }
+    @keyframes wait { 50% { opacity: .25 } }
+    @media (prefers-color-scheme: dark) {
+      body { background: #13131d }
+      #loading span { background: #b4b7f2 }
+      #loading span + span { background: #e3be6a }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #loading span { animation: none }
+    }
+  </style>
 </head>
 <body>
+  <div id="loading" role="progressbar" aria-label="iolite"><span></span><span></span></div>
+  <script>
+    addEventListener('flutter-first-frame', () => document.getElementById('loading').remove(), { once: true });
+  </script>
+
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
