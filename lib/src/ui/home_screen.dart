@@ -204,6 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
               chat: _chat,
               profiles: _profiles,
               conversation: conversation,
+              isListed: _isListedRequest(conversation),
               showBack: true,
               target: target,
               onRemoved: () => Navigator.of(context).pop(),
@@ -386,6 +387,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               chat: _chat,
                               profiles: _profiles,
                               conversation: open,
+                              isListed: _isListedRequest(open),
                               target: _target,
                               onRemoved: () => setState(() => _openId = null),
                               linkPreviews: _linkPreviews,
@@ -1240,7 +1242,13 @@ class _ConversationTile extends StatelessWidget {
           ),
           if (others.length == 1 && others.single != chat.me && subject == null)
             _Homonym(chat: chat, profiles: profiles, pubkey: others[0]),
-          if (isListed) Text(l10n.onAllowlist, style: _timeStyle(theme)),
+          if (isListed)
+            Text(
+              chat.isGroup(conversation)
+                  ? l10n.groupOnAllowlist
+                  : l10n.onAllowlist,
+              style: _timeStyle(theme),
+            ),
         ],
       ),
       subtitle: Row(

@@ -467,6 +467,9 @@ class ChatView extends StatefulWidget {
   final ChatService chat;
   final Profiles profiles;
   final Conversation conversation;
+
+  /// Whether it is a request from someone on the allowlist.
+  final bool isListed;
   final bool showBack;
 
   /// Null to open at the latest message.
@@ -493,6 +496,7 @@ class ChatView extends StatefulWidget {
     required this.chat,
     required this.profiles,
     required this.conversation,
+    this.isListed = false,
     this.showBack = false,
     this.target,
     this.onRemoved,
@@ -1529,6 +1533,11 @@ class _ChatViewState extends State<ChatView> {
         if (!blocked && _chat.isRequest(_conversation))
           _RequestBar(
             text: isGroup ? l10n.requestFromGroup : l10n.requestFromPerson,
+            reputation: !widget.isListed
+                ? null
+                : isGroup
+                ? l10n.groupOnAllowlist
+                : l10n.onAllowlist,
             onDelete: _chat.canWrite ? _removeConversation : null,
             onBlock: isGroup || !_chat.canWrite
                 ? null
@@ -2063,11 +2072,15 @@ class _NpubUnderName extends StatelessWidget {
 class _RequestBar extends StatelessWidget {
   final String text;
 
+  /// Null when none of them is on the allowlist.
+  final String? reputation;
+
   /// Null where the user cannot, or where there is not one account to block.
   final VoidCallback? onDelete, onBlock, onAccept;
 
   const _RequestBar({
     required this.text,
+    required this.reputation,
     required this.onDelete,
     required this.onBlock,
     required this.onAccept,
@@ -2085,6 +2098,11 @@ class _RequestBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(text),
+          if (reputation case final reputation?) ...[
+            const SizedBox(height: 8),
+            Text(reputation),
+            Details(l10n.allowlistDetails),
+          ],
           const SizedBox(height: 4),
           Align(
             alignment: Alignment.centerRight,

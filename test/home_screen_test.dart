@@ -455,7 +455,7 @@ void main() {
     await tester.pump();
     double topOf(String text) => tester.getTopLeft(find.text(text)).dy;
     expect(topOf('from bob'), greaterThan(topOf('from carol')));
-    expect(find.text('On nostr-allowlist'), findsNothing);
+    expect(find.text('Good reputation'), findsNothing);
 
     await tester.runAsync(allowlist.keepUp);
     await tester.pump();
@@ -464,19 +464,45 @@ void main() {
     expect(
       find.descendant(
         of: find.widgetWithText(ListTile, 'from bob'),
-        matching: find.text('On nostr-allowlist'),
+        matching: find.text('Good reputation'),
       ),
       findsOneWidget,
     );
-    expect(find.text('On nostr-allowlist'), findsOneWidget);
+    expect(find.text('Good reputation'), findsOneWidget);
+
+    // the request itself says it again, and where it comes from once asked
+    await tester.tap(find.text('from bob'));
+    await until(() => find.text('Accept').evaluate().isNotEmpty);
+    expect(find.text('Good reputation'), findsOneWidget);
+    expect(find.textContaining('nostr-allowlist'), findsNothing);
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    expect(find.textContaining('nostr-allowlist'), findsOneWidget);
+    await tester.pageBack();
+    await until(() => find.text('Accept').evaluate().isEmpty);
+
+    // of a group, it does not speak for everyone there
+    const ofGroup = 'Someone with a good reputation writes here';
+    expect(find.text(ofGroup), findsNothing);
+    await tester.runAsync(() => bob.send({chat.me, carol.me}, 'bob, to both'));
+    await until(() => find.text(ofGroup).evaluate().isNotEmpty);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'bob, to both'),
+        matching: find.text(ofGroup),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Good reputation'), findsOneWidget);
 
     // still a stranger until the user accepts them
     expect(chat.isStranger(bob.me), isTrue);
     expect(chat.known, isNot(contains(bob.me)));
     chat.accept(chat.conversationWith({bob.me}));
-    await until(() => find.text('2 requests').evaluate().isNotEmpty);
+    await until(() => find.text('1 request').evaluate().isNotEmpty);
     expect(find.text('from bob'), findsOneWidget);
-    expect(find.text('On nostr-allowlist'), findsNothing);
+    expect(find.text('Good reputation'), findsNothing);
+    expect(find.text(ofGroup), findsNothing);
     expect(tester.takeException(), isNull);
 
     for (final close in [close, closeBob, closeCarol]) {

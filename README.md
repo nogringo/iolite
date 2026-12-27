@@ -86,7 +86,7 @@ A new conversation starts with a name, an address or a QR code. A name is looked
 
 ## Message requests
 
-What comes from someone the user neither follows, wrote to nor accepted waits among the message requests. Those from people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), a public list of keys that take part in good faith, come first and say so.
+What comes from someone the user neither follows, wrote to nor accepted waits among the message requests. Those from people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), a public list of keys that take part in good faith, come first and read "Good reputation". The request itself names the list, behind Details.
 
 - The list changes nothing else. Someone on it is still a stranger: their call does not ring, and their picture, the images they send and their link previews wait until the user accepts them.
 - Someone who is not on the list is unknown, not bad: a friend who just arrived on Nostr is not on it. Their request is shown and notified as before.

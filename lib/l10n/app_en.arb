@@ -1221,10 +1221,15 @@
   "@requests": {
     "description": "Title of the list of message requests, where a longer one does not fit"
   },
-  "onAllowlist": "On nostr-allowlist",
+  "onAllowlist": "Good reputation",
   "@onAllowlist": {
-    "description": "Under the name of who sent a message request, when they are on the public list nostr-allowlist of those that take part in good faith. It does not say that their identity was verified."
+    "description": "Under the name of who sent a message request, when they are on nostr-allowlist, a public list of those that take part in good faith. It must not say that their identity was verified, nor that there is a person behind it."
   },
+  "groupOnAllowlist": "Someone with a good reputation writes here",
+  "@groupOnAllowlist": {
+    "description": "The same as onAllowlist for a group, where at least one of those who wrote is on the list"
+  },
+  "allowlistDetails": "The good reputation comes from nostr-allowlist, a public list of Nostr accounts reviewed one by one for how they behave. It does not confirm who is behind them.",
   "requestCount": "{count, plural, =1{1 request} other{{count} requests}}",
   "@requestCount": {
     "placeholders": {
