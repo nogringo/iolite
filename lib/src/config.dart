@@ -175,6 +175,16 @@ const allowlistSource = String.fromEnvironment(
   defaultValue: 'https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt',
 );
 
+/// Finds people by their name (NIP-50) when the user starts a conversation. It
+/// learns the names typed there. None does when it is empty.
+///
+/// It only has the people of the list above and those they follow
+/// (https://github.com/nogringo/agate), so someone it does not find may exist.
+const searchRelay = String.fromEnvironment(
+  'SEARCH_RELAY',
+  defaultValue: 'wss://agate.uid.ovh',
+);
+
 /// How someone runs a scheduler of their own.
 const schedulerGuide =
     'https://github.com/nogringo/scheduler-dvm#a-dvm-for-yourself';

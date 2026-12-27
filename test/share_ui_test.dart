@@ -9,6 +9,7 @@ import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
+import 'package:iolite/src/people_search.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/shares.dart';
@@ -31,6 +32,9 @@ class _Services implements Services {
 
   @override
   final Nip05Resolver nip05 = Nip05Resolver();
+
+  @override
+  final PeopleSearch? peopleSearch = null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

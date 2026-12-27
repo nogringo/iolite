@@ -46,6 +46,7 @@ import 'language.dart';
 import 'link_previews.dart';
 import 'links.dart';
 import 'message_relay_checks.dart';
+import 'people_search.dart';
 import 'platform.dart';
 import 'private_relays.dart';
 import 'profile_editor.dart';
@@ -89,6 +90,9 @@ class Services {
   final Blossom blossom;
   final Profiles profiles;
   final Nip05Resolver nip05;
+
+  /// Null when this build has no relay that searches.
+  final PeopleSearch? peopleSearch;
 
   /// What the relays say of themselves.
   final RelayInfoRepository relayInfo;
@@ -196,6 +200,7 @@ class Services {
     required this.blossom,
     required this.profiles,
     required this.nip05,
+    required this.peopleSearch,
     required this.relayInfo,
     required this.bunkers,
     required this.secureStorage,
@@ -317,6 +322,9 @@ class Services {
         isStranger: (pubkey) => services._isStranger(pubkey),
       ),
       nip05: Nip05Resolver(),
+      peopleSearch: searchRelay == ''
+          ? null
+          : PeopleSearch(reqs: reqs, relay: RelayUrl.parse(searchRelay)),
       relayInfo: CachedRelayInfoRepository(
         HttpRelayInfoRepository(http.Client()),
         maxAge: const Duration(hours: 1),

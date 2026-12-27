@@ -67,6 +67,20 @@ void main() {
     return signer.publicKey;
   }
 
+  test('what a search gave shows until the profile is read', () async {
+    final bob = await someone('Bob', on: theirs);
+    final carol = _factory.createWithNewKeyPair().publicKey;
+    profiles
+      ..showMeanwhile(bob, const Profile(name: 'Bobby'))
+      ..showMeanwhile(carol, const Profile(name: 'Carol'));
+    expect(profiles.known(bob)?.name, 'Bobby');
+    expect((await profiles.of(bob))?.name, 'Bob');
+    expect((await profiles.of(carol))?.name, 'Carol');
+
+    profiles.showMeanwhile(bob, const Profile(name: 'Bobby'));
+    expect(profiles.known(bob)?.name, 'Bob');
+  });
+
   test('a stranger is looked for on the indexers alone', () async {
     final bob = await someone('Bob', on: indexer);
     final carol = await someone('Carol', on: theirs);

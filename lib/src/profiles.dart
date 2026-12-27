@@ -9,7 +9,10 @@ class Profile {
   final String? name;
   final String? picture;
 
-  const Profile({this.name, this.picture});
+  /// The name@domain address they claim (NIP-05), which nothing checked.
+  final String? address;
+
+  const Profile({this.name, this.picture, this.address});
 
   /// A content that is not a JSON object reads as an empty profile.
   factory Profile.fromContent(String content) {
@@ -31,6 +34,7 @@ class Profile {
       picture: picture != null && picture.startsWith('https://')
           ? picture
           : null,
+      address: text('nip05'),
     );
   }
 }
@@ -65,6 +69,13 @@ class Profiles extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows [profile], which a search gave, until the one of [pubkey] is read.
+  void showMeanwhile(String pubkey, Profile profile) {
+    if (_known.containsKey(pubkey)) return;
+    _known[pubkey] = profile;
+    notifyListeners();
+  }
+
   Future<Profile?> _load(String pubkey) async {
     final fetcher = _isStranger?.call(pubkey) ?? false ? _indexed! : _fetcher;
     final event = await fetcher.fetch(pubkey);
@@ -73,7 +84,7 @@ class Profiles extends ChangeNotifier {
     if (event == null) {
       // asked again by the next widget that shows this pubkey
       _lookups.remove(pubkey);
-      return null;
+      return _known[pubkey];
     }
     final profile = _known[pubkey] = Profile.fromContent(event.content);
     notifyListeners();

@@ -18,6 +18,7 @@ import 'package:http/testing.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
+import 'package:iolite/src/people_search.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/chat_view.dart';
@@ -49,6 +50,23 @@ class _Names implements MetadataFetcher {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Search implements PeopleSearch {
+  final asked = <String>[];
+
+  /// What it gives for each name. A null answer is a relay that is silent.
+  Future<List<FoundPerson>?> Function(String name) answer = (_) async =>
+      const [];
+
+  @override
+  Future<List<FoundPerson>?> find(String name) {
+    asked.add(name);
+    return answer(name);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Services implements Services {
   @override
   final LinkPreviews? linkPreviews = null;
@@ -59,7 +77,10 @@ class _Services implements Services {
   @override
   final Nip05Resolver nip05;
 
-  _Services(this.nip05, this.profiles);
+  @override
+  final PeopleSearch peopleSearch;
+
+  _Services(this.nip05, this.profiles, this.peopleSearch);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -177,11 +198,13 @@ void main() {
   late Future<http.Response> Function(Uri url) answer;
   late List<Uri> asked;
   late NostrLinks links;
+  late _Search search;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     asked = [];
     links = NostrLinks();
+    search = _Search();
     answer = (_) async => http.Response(
       jsonEncode({
         'names': {'bob': bob},
@@ -231,7 +254,7 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: HomeScreen(
-          session: Session(_Services(nip05, profiles), chat.identity)
+          session: Session(_Services(nip05, profiles, search), chat.identity)
             ..chat = chat,
           links: links,
         ),
@@ -250,6 +273,11 @@ void main() {
   Future<void> type(WidgetTester tester, String typed) async {
     await tester.enterText(field, typed);
     await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> searched(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
   }
 
@@ -551,12 +579,152 @@ void main() {
     expect(offered('Bob'), findsOneWidget);
 
     await type(tester, 'zed');
-    expect(find.text('Nothing found for "zed".'), findsOneWidget);
+    await searched(tester);
+    expect(find.textContaining('Nobody found for "zed".'), findsOneWidget);
     expect(canStart(tester), isFalse);
 
     // an address is not a name to look for
     await type(tester, 'zed@example');
-    expect(find.textContaining('Nothing found'), findsNothing);
+    expect(find.textContaining('Nobody found'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('someone the user never wrote to is found by their name', (
+    tester,
+  ) async {
+    final liar = newPubkey();
+    final russ = newPubkey();
+    answer = (_) async => http.Response(
+      jsonEncode({
+        'names': {'russ': russ, '_': russ},
+      }),
+      200,
+    );
+    search.answer = (_) async => [
+      (
+        pubkey: russ,
+        profile: const Profile(name: 'Russ', address: '_@russ.example'),
+      ),
+      (
+        pubkey: liar,
+        profile: const Profile(name: 'Russ', address: 'russ@example.com'),
+      ),
+    ];
+    await openDialog(tester);
+    await type(tester, 'ru');
+    await type(tester, 'russ');
+    expect(search.asked, isEmpty);
+    expect(find.bySemanticsLabel('Working'), findsOneWidget);
+    await searched(tester);
+    await tester.pumpAndSettle();
+    expect(search.asked, ['russ']);
+
+    // only the address its domain confirms shows
+    expect(offered('Russ'), findsNWidgets(2));
+    expect(offered('russ.example'), findsOneWidget);
+    expect(offered('russ@example.com'), findsNothing);
+    expect(offered(shortNpub(liar)), findsOneWidget);
+
+    await enter(tester);
+    expect(chip('Russ'), findsOneWidget);
+    expect(typed(tester), isEmpty);
+    expect(offered('Russ'), findsNothing);
+    await tester.tap(find.text('Start'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(openedWith(tester), {russ});
+    await finish(tester);
+  });
+
+  testWidgets('the search leaves out the user, those they blocked and those '
+      'already offered', (tester) async {
+    await openDialog(
+      tester,
+      wroteTo: [
+        {bob},
+        {dave},
+      ],
+      blocked: {dave},
+    );
+    search.answer = (_) async => [
+      for (final pubkey in [carol, chat.me, dave, bob])
+        (pubkey: pubkey, profile: const Profile(name: 'Bobby')),
+    ];
+    await type(tester, 'bob');
+    await searched(tester);
+    final names = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(ListTile),
+            ),
+            matching: find.byType(Text),
+          ),
+        )
+        .map((text) => text.data)
+        .where((text) => text!.startsWith('Bob'));
+    // who the user talks to comes first
+    expect(names, ['Bob', 'Bobby']);
+    await finish(tester);
+  });
+
+  testWidgets('Enter picks nobody found for another name', (tester) async {
+    final late = Completer<List<FoundPerson>?>();
+    search.answer = (name) => name == 'russ'
+        ? Future.value([(pubkey: carol, profile: const Profile(name: 'Russ'))])
+        : late.future;
+    await openDialog(tester);
+    await type(tester, 'russ');
+    await searched(tester);
+    await type(tester, 'russell');
+    await enter(tester);
+    expect(offered('Russ'), findsOneWidget);
+    expect(find.byType(InputChip), findsNothing);
+
+    late.complete([(pubkey: dave, profile: const Profile(name: 'Russell'))]);
+    await tester.pump();
+    await tester.pump();
+    expect(offered('Russ'), findsNothing);
+    await enter(tester);
+    expect(find.byType(InputChip), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(openedWith(tester), {dave});
+    await finish(tester);
+  });
+
+  testWidgets('says when the search is silent, and Enter asks it again', (
+    tester,
+  ) async {
+    search.answer = (_) async => null;
+    await openDialog(tester);
+    await type(tester, 'russ');
+    await searched(tester);
+    expect(find.textContaining('The search did not answer.'), findsOneWidget);
+
+    search.answer = (_) async => const [];
+    await enter(tester);
+    await tester.pump();
+    expect(search.asked, ['russ', 'russ']);
+    expect(find.textContaining('Nobody found for "russ".'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('only a name is searched for, never a key or an address', (
+    tester,
+  ) async {
+    await openDialog(tester);
+    for (final text in [
+      'nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5',
+      'my key is nsec1vl029mg',
+      Npub(bob).encode().substring(0, 30),
+      'bob@example.com',
+      'A message that was copied from another conversation by mistake',
+    ]) {
+      await type(tester, text);
+      await searched(tester);
+    }
+    expect(search.asked, isEmpty);
     await finish(tester);
   });
 

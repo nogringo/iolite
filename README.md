@@ -74,6 +74,15 @@ The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_
 
 The packages of Android are signed with the key in the secrets `ANDROID_KEYSTORE_BASE64` (a PKCS #12 file, whose key is named `iolite`) and `ANDROID_KEYSTORE_PASSWORD`. Android only updates iolite with a package signed by that same key. A build from source takes the debug key, unless `android/key.properties` names another.
 
+## Finding people
+
+A new conversation starts with a name, an address or a QR code. A name is looked for among the people the user already talks to, then on [Agate](https://github.com/nogringo/agate), a relay that searches the profiles (NIP-50) of the people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist) and of those they follow.
+
+- Agate learns the names typed there and the IP address of the device, not the identity of the user: iolite does not authenticate to it. What looks like a key, an address or a longer text is not sent.
+- Someone it does not find may exist, such as a friend who just arrived on Nostr. Their address or their QR code still works.
+- Many people go by the same name. Agate does not check the addresses of the profiles (NIP-05), so iolite asks their domain and shows an address only once confirmed, and the npub otherwise. That domain and the server of the picture learn the IP address of the device. Neither is asked about someone who waits among the message requests.
+- `SEARCH_RELAY` names another relay. An empty one leaves the search out.
+
 ## Message requests
 
 What comes from someone the user neither follows, wrote to nor accepted waits among the message requests. Those from people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), a public list of keys that take part in good faith, come first and say so.
@@ -110,6 +119,7 @@ Voice and video calls between two people follow [NIP-AC](https://github.com/nost
 - [lib/src/calls/](lib/src/calls/): the calls. [calls.dart](lib/src/calls/calls.dart) follows a call from its offer to its end, [call_signals.dart](lib/src/calls/call_signals.dart) has the events of NIP-AC, and [webrtc_link.dart](lib/src/calls/webrtc_link.dart) the connection between the two devices. [call_relays.dart](lib/src/calls/call_relays.dart) finds the server that carries it when needed. [call_network.dart](lib/src/calls/call_network.dart) keeps that connection to the VPN of the user, with [CallNetworks.kt](android/app/src/main/kotlin/com/nogringo/iolite/CallNetworks.kt) and [CallNetworks.swift](apple/Runner/CallNetworks.swift). [call_alerts.dart](lib/src/calls/call_alerts.dart) rings and notifies, on Android through [SystemCalls.kt](android/app/src/main/kotlin/com/nogringo/iolite/SystemCalls.kt), which shows a call over the lock screen and keeps it when the user leaves, and on iOS through CallKit ([SystemCalls.swift](ios/Runner/SystemCalls.swift)), which decides when the sound begins. The simulator has no CallKit to show, so there iolite takes the sound by itself.
 - [lib/src/media_metadata.dart](lib/src/media_metadata.dart): takes out of a photo or a film what its camera wrote beside it.
 - [lib/src/link_previews.dart](lib/src/link_previews.dart): the preview of the first page a message names, which the device reads from the page itself (Open Graph). Its site learns who reads it, as the server of an image does, so it is shown under the same conditions: for the messages of the user and of the conversations they accepted. Only an address of the internet is asked, never one of the device or of its network. Not on the web, where few sites let another page read theirs.
+- [lib/src/people_search.dart](lib/src/people_search.dart): how someone is found by their name (see [Finding people](#finding-people)).
 - [lib/src/allowlist.dart](lib/src/allowlist.dart): the list whose keys have their message requests first (see [Message requests](#message-requests)).
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web. A file is beside the database rather than in it, but on the web ([local_file.dart](lib/src/storage/local_file.dart)).

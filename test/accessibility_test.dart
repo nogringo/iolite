@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
+import 'package:iolite/src/people_search.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/home_screen.dart';
@@ -45,6 +46,8 @@ class _Services implements Services {
   final LinkPreviews? linkPreviews = null;
   @override
   final nip05 = Nip05Resolver();
+  @override
+  final PeopleSearch? peopleSearch = null;
   @override
   final Profiles profiles;
   @override
@@ -225,12 +228,15 @@ void main() {
 
   testWidgets('a search that finds nothing says so', (tester) async {
     await _withHome(tester, () async {
-      Future<void> expectSaid(Finder field) async {
+      Future<void> expectSaid(
+        Finder field, [
+        String said = 'Nothing found for "zzzz".',
+      ]) async {
         await tester.enterText(field, 'zzzz');
         await tester.pumpAndSettle();
         expect(
-          tester.getSemantics(find.text('Nothing found for "zzzz".').last),
-          isSemantics(label: 'Nothing found for "zzzz".', isLiveRegion: true),
+          tester.getSemantics(find.text(said).last),
+          isSemantics(label: said, isLiveRegion: true),
         );
       }
 
@@ -238,7 +244,11 @@ void main() {
 
       await tester.tap(find.byTooltip('New conversation'));
       await tester.pumpAndSettle();
-      await expectSaid(find.byType(TextField).last);
+      await expectSaid(
+        find.byType(TextField).last,
+        'Nobody found for "zzzz". Ask this person for their address, or scan '
+        'their QR code.',
+      );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 

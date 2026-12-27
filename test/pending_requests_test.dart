@@ -225,6 +225,7 @@ void main() {
         chat: chat,
         profiles: profiles,
         nip05: _NoAddress(),
+        search: null,
       ),
       TextField,
     );

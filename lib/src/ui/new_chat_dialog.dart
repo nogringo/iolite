@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/search.dart';
+import '../people_search.dart';
 import '../profiles.dart';
 import 'l10n.dart';
 import 'pending_requests.dart';
@@ -11,29 +14,37 @@ import 'profile_widgets.dart';
 import 'scan_screen.dart';
 
 /// Has the user pick who a conversation is with: the people they already talk
-/// to are offered, anyone else is added by their key or their address. Gives
-/// null when the user gave up.
+/// to are offered, then those [search] finds by their name, and anyone is added
+/// by their key or their address. Gives null when the user gave up.
 Future<Set<String>?> showNewChatDialog(
   BuildContext context, {
   required ChatService chat,
   required Profiles profiles,
   required Nip05Resolver nip05,
+  required PeopleSearch? search,
 }) => showDialog<Set<String>>(
   context: context,
   // the dialog keeps clear of the notch itself, and covers it on a phone
   useSafeArea: false,
-  builder: (_) => _NewChatDialog(chat: chat, profiles: profiles, nip05: nip05),
+  builder: (_) => _NewChatDialog(
+    chat: chat,
+    profiles: profiles,
+    nip05: nip05,
+    search: search,
+  ),
 );
 
 class _NewChatDialog extends StatefulWidget {
   final ChatService chat;
   final Profiles profiles;
   final Nip05Resolver nip05;
+  final PeopleSearch? search;
 
   const _NewChatDialog({
     required this.chat,
     required this.profiles,
     required this.nip05,
+    required this.search,
   });
 
   @override
@@ -43,6 +54,7 @@ class _NewChatDialog extends StatefulWidget {
 class _NewChatDialogState extends State<_NewChatDialog> {
   static final _separators = RegExp(r'[\s,]+');
   static final _hex = RegExp(r'^[0-9a-f]{64}$');
+  static const _typingPause = Duration(milliseconds: 300);
 
   /// Those the user already talks to, the latest first.
   late final _people = {
@@ -58,6 +70,16 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   var _busy = false;
   String? _error;
 
+  /// Those the search found for [_foundFor], null when it did not answer. They
+  /// stay while a longer name is looked for.
+  List<FoundPerson>? _found = const [];
+  String? _foundFor;
+  Timer? _typing;
+
+  /// Whether a name was typed: the window then has room for a list, and keeps
+  /// it.
+  late var _hasList = _people.isNotEmpty;
+
   String get _me => widget.chat.me;
 
   List<String> get _parts => [
@@ -65,8 +87,17 @@ class _NewChatDialogState extends State<_NewChatDialog> {
       if (part.isNotEmpty) part,
   ];
 
+  /// The name to search for, null when what is typed is none.
+  String? get _name {
+    final typed = _typed.text.trim();
+    return widget.search != null && PeopleSearch.mayBeName(typed)
+        ? typed
+        : null;
+  }
+
   @override
   void dispose() {
+    _typing?.cancel();
     _typed.dispose();
     _focus.dispose();
     super.dispose();
@@ -102,6 +133,37 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     ];
   }
 
+  /// Those the search adds to [offered].
+  List<FoundPerson> _suggested(List<String> offered) => [
+    if (_name != null)
+      for (final person in _found ?? const <FoundPerson>[])
+        if (person.pubkey != _me &&
+            !_picked.contains(person.pubkey) &&
+            !offered.contains(person.pubkey) &&
+            !widget.chat.isBlocked(person.pubkey))
+          person,
+  ];
+
+  /// Searches for the name typed, after [pause] without another letter.
+  void _look({Duration pause = _typingPause}) {
+    _typing?.cancel();
+    final name = _name;
+    if (name == null) {
+      _found = const [];
+      _foundFor = null;
+      return;
+    }
+    if (name == _foundFor && _found != null) return;
+    _typing = Timer(pause, () async {
+      final found = await widget.search!.find(name);
+      if (!mounted || _name != name) return;
+      setState(() {
+        _found = found;
+        _foundFor = name;
+      });
+    });
+  }
+
   /// The list only asks for the names it shows, and a search reads them all.
   void _loadNames() {
     if (_namesAsked) return;
@@ -129,9 +191,12 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     }
     setState(() {
       _error = null;
-      if (keys.isEmpty) return;
-      _picked.addAll(keys);
-      _setTyped(rest.join(' '));
+      if (keys.isNotEmpty) {
+        _picked.addAll(keys);
+        _setTyped(rest.join(' '));
+      }
+      _hasList |= _parts.isNotEmpty && !_typed.text.contains('@');
+      _look();
     });
     // a pasted list, or Enter where it breaks the line
     if (text.contains('\n')) _addTyped();
@@ -142,8 +207,14 @@ class _NewChatDialogState extends State<_NewChatDialog> {
       _picked.add(pubkey);
       _error = null;
       _setTyped('');
+      _look();
     });
     _focus.requestFocus();
+  }
+
+  void _pickFound(FoundPerson person) {
+    widget.profiles.showMeanwhile(person.pubkey, person.profile);
+    _pick(person.pubkey);
   }
 
   Future<void> _scan() async {
@@ -214,11 +285,23 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     final parts = _parts;
     if (parts.isEmpty) {
       _start();
-    } else if (_offered() case [final first, ...]
-        when !parts.every(_isAddress)) {
-      _pick(first);
-    } else {
+      return;
+    }
+    if (parts.every(_isAddress)) {
       _addTyped();
+      return;
+    }
+    final offered = _offered();
+    final name = _name;
+    if (offered.isNotEmpty) {
+      _pick(offered.first);
+    } else if (name == null) {
+      _addTyped();
+    } else if (name != _foundFor || _found == null) {
+      setState(() => _foundFor = null);
+      _look(pause: Duration.zero);
+    } else if (_suggested(offered) case [final first, ...]) {
+      _pickFound(first);
     }
   }
 
@@ -233,6 +316,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
 
   Widget _chip(String pubkey) => FutureBuilder(
     key: ValueKey(pubkey),
+    initialData: widget.profiles.known(pubkey),
     future: widget.profiles.of(pubkey),
     builder: (context, snapshot) {
       final name = snapshot.data?.name ?? shortNpub(pubkey);
@@ -250,58 +334,85 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     },
   );
 
-  Widget _list(bool addressTyped) {
-    final scheme = Theme.of(context).colorScheme;
-    final offered = _offered();
-    if (offered.isEmpty) {
-      // neither an address nor the start of one is a name nobody has
-      if (_typed.text.trim().isEmpty ||
-          addressTyped ||
-          _typed.text.contains('@')) {
-        return const SizedBox();
-      }
-      return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Semantics(
-          liveRegion: true,
-          child: Text(
-            context.l10n.nothingFound(_typed.text.trim()),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: scheme.onSurfaceVariant),
-          ),
-        ),
+  /// In place of an empty list: that the search goes on, or what it came to.
+  Widget _noOne(String typed) {
+    final l10n = context.l10n;
+    final name = _name;
+    if (name != null && name != _foundFor) {
+      return Center(
+        child: CircularProgressIndicator(semanticsLabel: l10n.working),
       );
     }
-    // the one Enter picks
-    final marked = _typed.text.trim().isEmpty || addressTyped
-        ? null
-        : offered.first;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          _found == null ? l10n.searchSilent : l10n.nobodyFound(typed),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _list(bool addressTyped) {
+    final scheme = Theme.of(context).colorScheme;
+    final typed = _typed.text.trim();
+    final offered = _offered();
+    final suggested = _suggested(offered);
+    if (offered.isEmpty && suggested.isEmpty) {
+      // neither an address nor the start of one is a name nobody has
+      return typed.isEmpty || addressTyped || typed.contains('@')
+          ? const SizedBox()
+          : _noOne(typed);
+    }
+    // the one Enter picks, which is not known while the search goes on
+    final marked =
+        typed.isNotEmpty &&
+        !addressTyped &&
+        (offered.isNotEmpty || _name == _foundFor);
     // its own Material, or the tiles would paint past the list as it scrolls
     return Material(
       type: MaterialType.transparency,
-      child: ListView.builder(
-        padding: EdgeInsets.zero,
-        itemCount: offered.length,
-        itemBuilder: (context, index) {
-          final pubkey = offered[index];
-          return ListTile(
-            key: ValueKey(pubkey),
-            enabled: !_busy,
-            selected: pubkey == marked,
-            selectedTileColor: scheme.surfaceContainerHighest,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            leading: Avatar(
-              chat: widget.chat,
-              profiles: widget.profiles,
-              pubkey: pubkey,
-            ),
-            title: ProfileName(profiles: widget.profiles, pubkey: pubkey),
-            onTap: () => _pick(pubkey),
-          );
-        },
+      child: ListTileTheme.merge(
+        selectedTileColor: scheme.surfaceContainerHighest,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: ListView.builder(
+          padding: EdgeInsets.zero,
+          itemCount: offered.length + suggested.length,
+          itemBuilder: (context, index) {
+            final selected = marked && index == 0;
+            if (index >= offered.length) {
+              final person = suggested[index - offered.length];
+              return _FoundTile(
+                key: ValueKey(person.pubkey),
+                person: person,
+                nip05: widget.nip05,
+                isStranger: widget.chat.isStranger(person.pubkey),
+                enabled: !_busy,
+                selected: selected,
+                onTap: () => _pickFound(person),
+              );
+            }
+            final pubkey = offered[index];
+            return ListTile(
+              key: ValueKey(pubkey),
+              enabled: !_busy,
+              selected: selected,
+              leading: Avatar(
+                chat: widget.chat,
+                profiles: widget.profiles,
+                pubkey: pubkey,
+              ),
+              title: ProfileName(profiles: widget.profiles, pubkey: pubkey),
+              onTap: () => _pick(pubkey),
+            );
+          },
+        ),
       ),
     );
   }
@@ -358,7 +469,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   Widget _content(bool addressTyped) => LayoutBuilder(
     builder: (context, constraints) {
       // a phone on its side with its keyboard open only has room for the field
-      final listed = _people.isNotEmpty && constraints.maxHeight >= 160;
+      final listed = _hasList && constraints.maxHeight >= 160;
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -436,7 +547,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         content: SizedBox(
           width: 420,
           // the same height whatever is found, so that nothing moves
-          height: _people.isEmpty ? null : 380,
+          height: _hasList ? 380 : null,
           child: _content(addressTyped),
         ),
         actions: [
@@ -447,6 +558,78 @@ class _NewChatDialogState extends State<_NewChatDialog> {
           start,
         ],
       ),
+    );
+  }
+}
+
+/// Someone the search found. Many go by the same name, so their address tells
+/// them apart once their domain confirms it, and their npub until then.
+class _FoundTile extends StatefulWidget {
+  final FoundPerson person;
+  final Nip05Resolver nip05;
+
+  /// Whether they wait among the requests: no server is told who looks.
+  final bool isStranger;
+  final bool enabled;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FoundTile({
+    super.key,
+    required this.person,
+    required this.nip05,
+    required this.isStranger,
+    required this.enabled,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_FoundTile> createState() => _FoundTileState();
+}
+
+class _FoundTileState extends State<_FoundTile> {
+  String? _address;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.isStranger) _checkAddress();
+  }
+
+  Future<void> _checkAddress() async {
+    final (:pubkey, :profile) = widget.person;
+    final address = Nip05.canonicalIdentifier(profile.address ?? '');
+    if (address == null) return;
+    final result = await widget.nip05.check(nip05: address, pubkey: pubkey);
+    if (!mounted || result is! Nip05Verified) return;
+    // the address of a whole domain is shown as the domain alone
+    setState(() => _address = address.replaceFirst(RegExp('^_@'), ''));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (:pubkey, :profile) = widget.person;
+    final picture = widget.isStranger ? null : profile.picture;
+    return ListTile(
+      enabled: widget.enabled,
+      selected: widget.selected,
+      leading: AvatarCircle(
+        pubkey: pubkey,
+        name: profile.name,
+        picture: picture == null ? null : NetworkImage(picture),
+      ),
+      title: Text(
+        profile.name ?? shortNpub(pubkey),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        _address ?? shortNpub(pubkey),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: widget.onTap,
     );
   }
 }

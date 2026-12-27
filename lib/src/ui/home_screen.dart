@@ -314,6 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
     chat: _chat,
     profiles: _profiles,
     nip05: widget.session.services.nip05,
+    search: widget.session.services.peopleSearch,
   );
 
   Future<void> _newChat({required bool wide}) async {

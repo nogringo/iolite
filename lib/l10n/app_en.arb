@@ -247,7 +247,18 @@
   "@recipients": {
     "description": "Label of the field that takes who a new conversation is with"
   },
-  "recipientsHelper": "An npub, or an address like name@domain.",
+  "recipientsHelper": "A name, or the address this person gave you.",
+  "nobodyFound": "Nobody found for \"{query}\". Ask this person for their address, or scan their QR code.",
+  "@nobodyFound": {
+    "description": "In place of the people to start a conversation with, when no one goes by the name typed",
+    "placeholders": {
+      "query": {"type": "String"}
+    }
+  },
+  "searchSilent": "The search did not answer. Try again, or ask this person for their address.",
+  "@searchSilent": {
+    "description": "In place of the people to start a conversation with, when the relay that looks for them by their name did not answer"
+  },
   "addPerson": "Add {who}",
   "@addPerson": {
     "description": "Tooltip of the button that adds the name@domain address typed to a new conversation",
