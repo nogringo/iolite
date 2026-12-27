@@ -620,6 +620,27 @@ class ChatService extends ChangeNotifier {
 
   bool isBlocked(String pubkey) => blocked.contains(pubkey);
 
+  /// The name the user gave [pubkey], which they alone see. Null without one.
+  String? nameGivenTo(String pubkey) {
+    final name = settingsIn(_state[personOf(pubkey)]?.content)[kGivenName];
+    return name is String && name.isNotEmpty ? name : null;
+  }
+
+  /// What the user wrote down about [pubkey], which they alone see.
+  String noteOn(String pubkey) =>
+      switch (settingsIn(_state[personOf(pubkey)]?.content)[kPersonNote]) {
+        final String note => note,
+        _ => '',
+      };
+
+  /// Those the user gave a name.
+  List<String> get named => [
+    for (final state in _state.keys)
+      if (pubkeyOfPerson(state) case final pubkey?
+          when nameGivenTo(pubkey) != null)
+        pubkey,
+  ];
+
   bool everyoneBlocked(Conversation conversation) =>
       conversation.othersThan(me).every(isBlocked);
 
@@ -4136,6 +4157,19 @@ class ChatService extends ChangeNotifier {
       }
     }
     unawaited(_writing(_readLasts()));
+  }
+
+  /// Gives [pubkey] a [name] and a [note], on each device of the user and
+  /// nowhere else. Null leaves one as it is, and an empty one goes.
+  void describe(String pubkey, {String? name, String? note}) {
+    if (!canWrite) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    String? kept(String text) => text.isEmpty ? null : text;
+    _setSetting(personOf(pubkey), {
+      if (name != null) kGivenName: kept(cleanSubject(name)),
+      if (note != null) kPersonNote: kept(note.trim()),
+    });
   }
 
   /// Publishes a NIP-56 report of [pubkey], public and signed by the

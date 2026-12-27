@@ -179,6 +179,7 @@ State is a kind 30078 signed by the data key, under one of these names:
 | `iolite:conversation:<conversation>` | JSON object of the settings of the conversation: `disappearAfter`, a number of seconds; `accepted`, `true` for one the user takes part in (see [Requests](#requests)); `pinned`, `true` for one at the top of the list; `muted`, `true` when its notifications are silent for good, or the time in seconds when they ring again; `archived`, the time of its last message when the user archived it, in milliseconds. An archived conversation is out of the list until a later message comes, unless it is muted: then it stays there whatever comes. The entries a client does not know are kept |
 | `iolite:settings` | JSON object of the app settings: `schedulers`, an array with the `pubkey`, the `relay` and the `name` of each one the user picked (see [Scheduled messages](#scheduled-messages)), absent for the one iolite proposes alone. The entries a client does not know are kept |
 | `iolite:blocked` | JSON array of the blocked pubkeys |
+| `iolite:person:<pubkey>` | JSON object of what the user keeps about someone (see [Names and notes](#names-and-notes)): `name`, the name they gave them, and `note`, a text. Each is absent when there is none. The entries a client does not know are kept |
 
 `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
 
@@ -333,6 +334,14 @@ What a file goes through on its way, in clear or encrypted, is in a folder of th
 A file that was opened, sent or scheduled stays on the device, decrypted, as its message does, and leaves with it. It is in a folder beside the database, and in the database on the web. Each launch deletes the files there that no message has. A new device downloads it again, and says so when no server has it any more: some keep files four weeks.
 
 When a message that disappears carried a file, the device asks its servers to delete the blob. Only the key that uploaded it can, so the key made for the file tries first, then every `dm` key this device reaches in turn. This tidies up, as the rest does: a server that was not reached keeps a blob whose key went with the message.
+
+### Names and notes
+
+The user gives someone a name and a note, for themselves alone. Both are state under the data keys, one per person, so that two devices that name two people at once do not undo each other. The identity signs nothing, and neither the relays nor the person learn of it. The pubkey is in the name of the state, which is encrypted.
+
+The name takes the place of the public one wherever iolite names that person: the conversations, the calls and the notifications. The public name stays under the field where the user gives theirs, and a search finds both. The note shows in that dialog alone. Each identity of a device has its own names. Blocking someone or deleting their conversation keeps what the user wrote about them.
+
+No other app reads them, since no standard fits. The petname of NIP-02 is public, holds only for the people the user follows, costs the identity a signature each time and has no place for a note. The [contact cards](https://github.com/nostr-protocol/nips/pull/761) are not merged: the private one (kind 31382) derives its `d` tag from the private key, which a remote signer does not do, and the other (kind 30382) says in clear who the contacts are, under a kind that NIP-85 took.
 
 ### Blocking and reporting
 

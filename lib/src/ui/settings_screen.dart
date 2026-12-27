@@ -120,9 +120,8 @@ class SettingsScreen extends StatelessWidget {
               entry(
                 const Icon(Icons.block),
                 l10n.blockedAccounts,
-                () => open(
-                  BlockedScreen(chat: chat, profiles: services.profiles),
-                ),
+                () =>
+                    open(BlockedScreen(chat: chat, profiles: session.profiles)),
               ),
               _HiddenAddressTile(services: services, chat: chat, shape: shape),
               entry(

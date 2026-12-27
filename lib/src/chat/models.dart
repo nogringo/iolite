@@ -644,6 +644,22 @@ String draftReplyOf(String conversationId) => 'iolite:reply:$conversationId';
 String settingsOf(String conversationId) =>
     'iolite:conversation:$conversationId';
 const kBlockedState = 'iolite:blocked';
+const _personPrefix = 'iolite:person:';
+
+/// What the user keeps about [pubkey], for themselves alone, read with
+/// [settingsIn].
+String personOf(String pubkey) => '$_personPrefix$pubkey';
+
+/// Who the [personOf] entry [state] is about, null when it is another one.
+String? pubkeyOfPerson(String state) => state.startsWith(_personPrefix)
+    ? state.substring(_personPrefix.length)
+    : null;
+
+/// The name the user gave someone, in place of the one of their profile.
+const kGivenName = 'name';
+
+/// What the user wrote down about someone.
+const kPersonNote = 'note';
 
 /// The settings of the app, read with [settingsIn].
 const kSettingsState = 'iolite:settings';

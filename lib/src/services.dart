@@ -46,6 +46,7 @@ import 'language.dart';
 import 'link_previews.dart';
 import 'links.dart';
 import 'message_relay_checks.dart';
+import 'named_profiles.dart';
 import 'people_search.dart';
 import 'platform.dart';
 import 'private_relays.dart';
@@ -876,6 +877,12 @@ class Session extends ChangeNotifier {
   SelfList<DataKeyList>? _lists;
   SelfList<PrivateRelays>? _privateRelaysList;
   ChatService? chat;
+
+  /// Those of [services], under the names the identity gave people.
+  Profiles get profiles => switch (chat) {
+    final chat? => NamedProfiles(services.profiles, chat.nameGivenTo, chat),
+    null => services.profiles,
+  };
   ProfileEditor? profile;
   RelayListEditor? relayList;
 

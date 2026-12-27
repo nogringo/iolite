@@ -973,7 +973,29 @@
     }
   },
   "accountReported": "Account reported",
-  "reportOrBlock": "Report or block",
+  "personActions": "Actions for this person",
+  "@personActions": {
+    "description": "Tooltip of the button that opens the menu of a member of a group"
+  },
+  "nameAndNote": "Name and note",
+  "@nameAndNote": {
+    "description": "Menu entry, and title of its dialog, where the user names someone and writes something down about them, for themselves alone"
+  },
+  "nameAndNoteBody": "Only you see them, on all your devices.",
+  "@nameAndNoteBody": {
+    "description": "About the name and the note the user gives someone"
+  },
+  "publicName": "Public name: {name}",
+  "@publicName": {
+    "description": "Under the field where the user names someone: the name that person gave themselves",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "note": "Note",
+  "@note": {
+    "description": "Label of the field where the user writes something down about someone"
+  },
   "blocked": "Blocked",
   "@blocked": {
     "description": "Under the name of a member of a group the user blocked"

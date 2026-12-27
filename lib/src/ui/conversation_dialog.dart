@@ -71,7 +71,7 @@ class _ConversationDialogState extends State<ConversationDialog> {
                 if (conversation.othersThan(_chat.me).contains(_chat.me))
                   context.l10n.notesToYourself,
                 for (final pubkey in conversation.othersThan(_chat.me))
-                  ?widget.profiles.known(pubkey)?.name,
+                  ...?widget.profiles.known(pubkey)?.names,
               ], conversation.othersThan(_chat.me))))
         conversation,
   ];

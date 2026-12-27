@@ -118,6 +118,20 @@ void main() {
     expect(taps, 2);
   });
 
+  testWidgets('a call shows the name the user gave who makes it', (
+    tester,
+  ) async {
+    await show(tester);
+    chat.friendName = 'Mum';
+    await offer(tester);
+    expect(find.text('Mum'), findsOneWidget);
+    expect(find.text('Alice'), findsNothing);
+    expect(find.text('For Alice'), findsOneWidget);
+    await press(tester, find.text('Answer'));
+    await press(tester, find.text('Hang up'));
+    await end(tester);
+  });
+
   testWidgets('a video call can be answered without the camera', (
     tester,
   ) async {

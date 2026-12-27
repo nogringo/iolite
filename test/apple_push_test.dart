@@ -368,11 +368,14 @@ void main() {
 
       chat
         ..accept(conversation)
-        ..mute(conversation.id);
+        ..mute(conversation.id)
+        ..describe(alice.publicKey, name: 'Mum', note: 'Call on Sunday');
       await book.write();
       identity = (written()['identities'] as Map)[me.publicKey] as Map;
       expect(identity['accepted'], [conversation.id]);
       expect(identity['known'], [alice.publicKey]);
+      expect(identity['names'], {alice.publicKey: 'Mum'});
+      expect(apple.book, isNot(contains('Sunday')));
       expect(identity['muted'], {conversation.id: 0});
       expect(identity['name'], isNull, reason: 'the only identity');
       expect(identity['relays'], [relay.url]);

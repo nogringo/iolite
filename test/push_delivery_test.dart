@@ -243,6 +243,16 @@ void main() {
     expect(relay.clients, isEmpty, reason: 'no relay is asked');
   });
 
+  test('a notification calls people as the user does', () async {
+    await withChat(
+      me.publicKey,
+      (chat) async => chat.describe(alice.publicKey, name: 'Mum'),
+    );
+    await push(await wrap(alice, rumor(alice, 'Hello')));
+    await push(await wrap(bob, rumor(bob, 'Other')));
+    expect(tray.titles, unorderedEquals(['Mum', 'Bob']));
+  });
+
   test('a conversation has one notification, which grows', () async {
     await push(await wrap(alice, rumor(alice, 'One', ago: 2)));
     await push(await wrap(alice, rumor(alice, 'Two', ago: 1)));

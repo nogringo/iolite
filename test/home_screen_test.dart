@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
@@ -182,6 +183,89 @@ void main() {
     var closed = false;
     unawaited(close().whenComplete(() => closed = true));
     await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('someone goes by the name the user gives them, until it is '
+      'taken away', (tester) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final bob = const Bip340SignerFactory().createWithNewKeyPair().publicKey;
+    await tester.runAsync(() async {
+      await chat.send({bob}, 'Hello');
+      // what it tells the screens waits on a timer out of the time of the test
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> openFrom(Finder tile) async {
+      await tester.longPress(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Name and note'));
+      await tester.pumpAndSettle();
+    }
+
+    final name = find.widgetWithText(TextField, 'Name');
+    final note = find.widgetWithText(TextField, 'Note');
+    Future<void> save() async {
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+    }
+
+    await openFrom(find.text('Zoé'));
+    expect(find.text('Public name: Zoé'), findsOneWidget);
+    await tester.enterText(name, 'Uncle Marc');
+    await tester.enterText(note, 'Met in Lisbon');
+    await save();
+    expect(find.text('Zoé'), findsNothing);
+    await tester.tap(find.text('Uncle Marc'));
+    await tester.pumpAndSettle();
+    expect(find.text('Uncle Marc'), findsNWidgets(2), reason: 'and its title');
+
+    final search = find.widgetWithIcon(TextField, Icons.search);
+    for (final words in ['marc', 'zoe']) {
+      await tester.enterText(search, words);
+      await tester.pumpAndSettle();
+      expect(find.text('Conversations'), findsOneWidget, reason: words);
+    }
+    await tester.tap(find.byTooltip('Clear the search'));
+    await tester.pumpAndSettle();
+
+    await openFrom(find.text('Uncle Marc').first);
+    expect(find.text('Public name: Zoé'), findsOneWidget);
+    expect(find.text('Met in Lisbon'), findsOneWidget);
+    await tester.enterText(name, '');
+    await save();
+    expect(find.text('Uncle Marc'), findsNothing);
+    expect(find.text('Zoé'), findsNWidgets(2));
+    expect(chat.noteOn(bob), 'Met in Lisbon');
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
     await tester.runAsync(relay.stop);
   });
 

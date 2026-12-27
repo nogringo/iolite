@@ -238,6 +238,7 @@ void main() {
     List<Set<String>> wroteTo = const [],
     Set<String> blocked = const {},
     Set<String> follows = const {},
+    Map<String, String> named = const {},
     Size size = const Size(1000, 700),
   }) async {
     // the relay is on this machine: a widget test refuses every connection
@@ -261,6 +262,7 @@ void main() {
     for (final pubkey in blocked) {
       chat.setBlocked(pubkey, true);
     }
+    named.forEach((pubkey, name) => chat.describe(pubkey, name: name));
     final profiles = Profiles(names);
     final nip05 = Nip05Resolver(
       httpClient: MockClient((request) {
@@ -647,6 +649,25 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(openedWith(tester), {zoe});
+    await finish(tester);
+  });
+
+  testWidgets('someone the user named is found by either name, without a '
+      'conversation', (tester) async {
+    await openDialog(
+      tester,
+      wroteTo: [
+        {carol},
+      ],
+      named: {bob: 'Uncle Marc'},
+    );
+    expect(listed(tester), ['Notes to yourself', 'Carole Été', 'Uncle Marc']);
+    await type(tester, 'marc');
+    expect(listed(tester), ['Uncle Marc']);
+    await type(tester, 'bob');
+    expect(listed(tester), ['Uncle Marc']);
+    await enter(tester);
+    expect(chip('Uncle Marc'), findsOneWidget);
     await finish(tester);
   });
 

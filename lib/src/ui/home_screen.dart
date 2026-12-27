@@ -110,7 +110,7 @@ class _HomeScreenState extends State<HomeScreen> {
   StreamSubscription<List<ChatMessage>>? _searching;
 
   ChatService get _chat => widget.session.chat!;
-  Profiles get _profiles => widget.session.services.profiles;
+  Profiles get _profiles => widget.session.profiles;
   LinkPreviews? get _linkPreviews => widget.session.services.linkPreviews;
 
   @override
@@ -167,7 +167,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final unknown = {
       for (final conversation in _chat.conversations)
         for (final pubkey in conversation.othersThan(_chat.me))
-          if (_profiles.known(pubkey) == null) pubkey,
+          if (_profiles.known(pubkey)?.publicName == null) pubkey,
     };
     for (final pubkey in unknown) {
       _profiles.of(pubkey).then((profile) {
@@ -724,7 +724,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final SearchResults(:conversations, :messages) = search(
       _chat,
       query,
-      nameOf: (pubkey) => _profiles.known(pubkey)?.name,
+      namesOf: (pubkey) => _profiles.known(pubkey)?.names ?? const [],
       notesName: l10n.notesToYourself,
       older: _found,
     );
@@ -1072,7 +1072,7 @@ class _ConversationTile extends StatelessWidget {
     }
   }
 
-  /// Pin, mute, archive, report, block and delete without opening the
+  /// Pin, mute, archive, name, report, block and delete without opening the
   /// conversation, which would mark it read.
   Future<void> _menu(BuildContext context, Offset at) async {
     final others = conversation.othersThan(chat.me);

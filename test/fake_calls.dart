@@ -19,6 +19,9 @@ class FakeCallChat implements ChatService {
   final NostrSigner friend = _signers.createWithNewKeyPair();
   var isFriendMuted = false;
 
+  /// The name the user gave [friend].
+  String? friendName;
+
   @override
   late final ChatStore store = ChatStore(SqliteLocalStore.inMemory());
 
@@ -33,6 +36,10 @@ class FakeCallChat implements ChatService {
 
   @override
   bool isBlocked(String pubkey) => false;
+
+  @override
+  String? nameGivenTo(String pubkey) =>
+      pubkey == friend.publicKey ? friendName : null;
 
   @override
   Conversation? heldWith(String pubkey) => Conversation('held', {me, pubkey});

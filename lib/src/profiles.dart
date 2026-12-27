@@ -6,13 +6,19 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/foundation.dart';
 
 class Profile {
+  /// What shows: the name the user gave them, or else [publicName].
   final String? name;
+
+  /// The name they gave themselves.
+  final String? publicName;
   final String? picture;
 
   /// The name@domain address they claim (NIP-05), which nothing checked.
   final String? address;
 
-  const Profile({this.name, this.picture, this.address});
+  const Profile({this.name, this.picture, this.address}) : publicName = name;
+
+  const Profile._(this.name, this.publicName, this.picture, this.address);
 
   /// A content that is not a JSON object reads as an empty profile.
   factory Profile.fromContent(String content) {
@@ -37,6 +43,18 @@ class Profile {
       address: text('nip05'),
     );
   }
+
+  /// All the names they are found by.
+  Set<String> get names => {?name, ?publicName};
+
+  /// The same, as shows someone the user calls [given].
+  Profile underName(String given) =>
+      Profile._(given, publicName, picture, address);
+}
+
+extension ProfileNames on Profiles {
+  /// What [pubkey] is called now: a name, or their shortened npub.
+  String nameOf(String pubkey) => known(pubkey)?.name ?? shortNpub(pubkey);
 }
 
 /// The names and pictures of the people the user talks to, read from their

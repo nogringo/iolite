@@ -166,9 +166,9 @@ class CallAlerts {
   };
 
   Future<void> _findName(Call call) async {
-    final profile = await profiles.of(call.peer);
+    final name = call.peerName ?? (await profiles.of(call.peer))?.name;
     if (!identical(call, _call)) return;
-    _name = profile?.name;
+    _name = name;
     update();
   }
 

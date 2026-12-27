@@ -308,7 +308,8 @@ class NotificationBook {
         for (final conversation in conversations)
           ...conversation.othersThan(chat.me),
       })
-        if (profiles.known(pubkey)?.name case final name? when name.isNotEmpty)
+        if (chat.nameGivenTo(pubkey) ?? profiles.known(pubkey)?.name
+            case final name? when name.isNotEmpty)
           pubkey: name,
     };
     return {

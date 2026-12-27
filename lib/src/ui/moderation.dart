@@ -8,6 +8,7 @@ import 'form_widgets.dart';
 import 'l10n.dart';
 import 'menu_item.dart';
 import 'pending_requests.dart';
+import 'person_dialog.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
 
@@ -54,9 +55,9 @@ Future<void> blockAccount(
   if (removed ?? false) onRemoved?.call();
 }
 
-/// Report and block for [pubkey], as the entries of a menu whose value is
-/// called once picked. [onRemoved] is called when the conversation with them
-/// was deleted on the way.
+/// Name and note, report and block for [pubkey], as the entries of a menu whose
+/// value is called once picked. [onRemoved] is called when the conversation
+/// with them was deleted on the way.
 List<PopupMenuEntry<VoidCallback>> accountActions(
   BuildContext context, {
   required ChatService chat,
@@ -67,6 +68,15 @@ List<PopupMenuEntry<VoidCallback>> accountActions(
   final blocked = chat.isBlocked(pubkey);
   final l10n = context.l10n;
   return [
+    MenuItem(
+      enabled: chat.canWrite,
+      value: () => showDialog<void>(
+        context: context,
+        builder: (_) =>
+            PersonDialog(chat: chat, profiles: profiles, pubkey: pubkey),
+      ),
+      child: Text(l10n.nameAndNote),
+    ),
     MenuItem(
       value: () => _report(context, chat, profiles, pubkey, onRemoved),
       child: Text(l10n.report),
@@ -86,7 +96,7 @@ List<PopupMenuEntry<VoidCallback>> accountActions(
   ];
 }
 
-/// Report and block, for one account.
+/// The [accountActions] of one account.
 class AccountMenu extends StatelessWidget {
   final ChatService chat;
   final Profiles profiles;
@@ -101,7 +111,7 @@ class AccountMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopupMenuButton<VoidCallback>(
-    tooltip: context.l10n.reportOrBlock,
+    tooltip: context.l10n.personActions,
     onSelected: (action) => action(),
     itemBuilder: (_) =>
         accountActions(context, chat: chat, profiles: profiles, pubkey: pubkey),

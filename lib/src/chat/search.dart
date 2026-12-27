@@ -130,13 +130,13 @@ bool _isFound(ChatService chat, SearchQuery query, ChatMessage message) =>
 
 /// The conversations [query] names, by the name of their group, of a member
 /// or by an npub, and the messages whose text holds it: those that were read,
-/// and those of [older], which [searchOlder] gave. [nameOf] gives the name of
-/// an account when this device knows it, and [notesName] is the one of the notes
-/// to oneself. What a blocked account wrote stays hidden.
+/// and those of [older], which [searchOlder] gave. [namesOf] gives the names of
+/// an account this device knows, and [notesName] is the one of the notes to
+/// oneself. What a blocked account wrote stays hidden.
 SearchResults search(
   ChatService chat,
   SearchQuery query, {
-  required String? Function(String pubkey) nameOf,
+  required Iterable<String> Function(String pubkey) namesOf,
   required String notesName,
   Iterable<ChatMessage> older = const [],
 }) {
@@ -152,7 +152,7 @@ SearchResults search(
     final names = [
       ?chat.subjectOf(conversation),
       if (others.contains(chat.me)) notesName,
-      for (final pubkey in others) ?nameOf(pubkey),
+      for (final pubkey in others) ...namesOf(pubkey),
     ];
     if (query.matchesPeople(names, others)) conversations.add(conversation);
     for (final message in chat.messagesOf(conversation)) {

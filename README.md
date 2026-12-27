@@ -33,7 +33,7 @@ The [latest release](https://github.com/nogringo/iolite/releases/latest) has the
 - One signature when the servers where it receives files (kind 11708) change.
 - One signature a day for each of those servers, the first time the user opens a file sent there. Nothing to open a file sent by link.
 
-The copy of each message and reaction, sent or received, the scheduled messages, the read markers, the drafts, what the user set for each conversation (its timer, and whether it is accepted, pinned, muted or archived) and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a key made for it, or by a data key to the servers the identity lists, so it costs the identity no more than a text. The device keeps the files it opened or sent.
+The copy of each message and reaction, sent or received, the scheduled messages, the read markers, the drafts, what the user set for each conversation (its timer, and whether it is accepted, pinned, muted or archived), the names and the notes the user gives people and the blocked accounts are events the data keys sign and encrypt to themselves (NIP-78), on the private relays of the identity. A file is encrypted, then uploaded to Blossom by a key made for it, or by a data key to the servers the identity lists, so it costs the identity no more than a text. The device keeps the files it opened or sent.
 
 ## Run
 

@@ -59,11 +59,13 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   static const _typingPause = Duration(milliseconds: 300);
   static const _namesPatience = Duration(seconds: 2);
 
-  /// Those the user already talks to, the latest first.
+  /// Those the user already talks to, the latest first, then the others they
+  /// gave a name.
   late final _people = {
     for (final conversation in widget.chat.conversations)
       if (!widget.chat.isRequest(conversation))
         ...conversation.othersThan(widget.chat.me),
+    ...widget.chat.named,
   }.where((pubkey) => pubkey != _me && !widget.chat.isBlocked(pubkey)).toList();
 
   /// Those the user follows besides [_people], by their name. They come all at
@@ -195,7 +197,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         if (!_picked.contains(pubkey) &&
             (query.isEmpty ||
                 query.matchesPeople(
-                  [?widget.profiles.known(pubkey)?.name],
+                  widget.profiles.known(pubkey)?.names ?? const [],
                   [pubkey],
                 )))
           pubkey,
@@ -239,7 +241,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     if (_namesAsked) return;
     _namesAsked = true;
     for (final pubkey in _people) {
-      if (widget.profiles.known(pubkey) != null) continue;
+      if (widget.profiles.known(pubkey)?.publicName != null) continue;
       widget.profiles.of(pubkey).then((profile) {
         if (profile != null && mounted) setState(() {});
       }).ignore();
@@ -392,8 +394,8 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     key: ValueKey(pubkey),
     initialData: widget.profiles.known(pubkey),
     future: widget.profiles.of(pubkey),
-    builder: (context, snapshot) {
-      final name = snapshot.data?.name ?? shortNpub(pubkey);
+    builder: (context, _) {
+      final name = widget.profiles.nameOf(pubkey);
       return InputChip(
         avatar: Avatar(
           chat: widget.chat,

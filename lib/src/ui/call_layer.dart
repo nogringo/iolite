@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../calls/calls.dart';
+import '../named_profiles.dart';
 import '../profiles.dart';
 import 'l10n.dart';
 import 'profile_widgets.dart';
@@ -56,6 +57,9 @@ class _CallLayerState extends State<CallLayer> {
       final call = widget.calls.current;
       final isBar = call != null && call.id == _left;
       final isFull = call != null && !isBar;
+      final profiles = call == null
+          ? widget.profiles
+          : NamedProfiles(widget.profiles, call.nameGivenTo);
       return Stack(
         children: [
           Column(
@@ -80,7 +84,7 @@ class _CallLayerState extends State<CallLayer> {
                 _CallBar(
                   calls: widget.calls,
                   call: call,
-                  profiles: widget.profiles,
+                  profiles: profiles,
                   onOpen: () => setState(() => _left = null),
                 ),
             ],
@@ -90,7 +94,7 @@ class _CallLayerState extends State<CallLayer> {
               child: _CallScreen(
                 calls: widget.calls,
                 call: call,
-                profiles: widget.profiles,
+                profiles: profiles,
                 forIdentity: widget.hasSeveralIdentities(),
                 isPhone: widget.isPhone,
                 onAnswer: widget.onAnswer,

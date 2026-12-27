@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
@@ -377,6 +379,38 @@ void main() {
     await until(() => other.chat.conversations.isNotEmpty);
   });
 
+  test('the name and the note given to someone follow the user to their other '
+      'device, and nobody else learns them', () async {
+    final a = await open(identity: alice, dataKeys: [aliceData]);
+    expect(a.chat.nameGivenTo(bob.publicKey), isNull);
+    expect(a.chat.noteOn(bob.publicKey), '');
+
+    a.chat.describe(bob.publicKey, name: ' Uncle\nBob ', note: 'Owes me\n5 ');
+    expect(a.chat.nameGivenTo(bob.publicKey), 'Uncle Bob');
+    expect(a.chat.noteOn(bob.publicKey), 'Owes me\n5');
+    expect(a.chat.named, [bob.publicKey]);
+
+    final other = await open(identity: alice, dataKeys: [aliceData]);
+    await until(() => other.chat.nameGivenTo(bob.publicKey) == 'Uncle Bob');
+    expect(other.chat.noteOn(bob.publicKey), 'Owes me\n5');
+
+    final byIdentity = relay.matchingEvents(Filter(authors: [alice.publicKey]));
+    expect(byIdentity.map((event) => event.kind).toSet(), {10002, 10050});
+    final [state] = dataOf(relay, aliceData.publicKey);
+    expect(state.kind, kDataStateKind);
+    expect(
+      jsonEncode(state.toJson()),
+      allOf(isNot(contains(bob.publicKey)), isNot(contains('Uncle'))),
+    );
+
+    // each is changed without the other
+    other.chat.describe(bob.publicKey, name: '');
+    expect(other.chat.nameGivenTo(bob.publicKey), isNull);
+    expect(other.chat.named, isEmpty);
+    await until(() => a.chat.nameGivenTo(bob.publicKey) == null);
+    expect(a.chat.noteOn(bob.publicKey), 'Owes me\n5');
+  });
+
   test('a group keeps the messages of those who are not blocked', () async {
     final carol = _factory.createWithNewKeyPair();
     (await relayListsOf(relay, carol)).forEach(relay.publish);
@@ -462,7 +496,7 @@ void main() {
     SearchResults find(String text) => search(
       a.chat,
       SearchQuery(text),
-      nameOf: (pubkey) => pubkey == bob.publicKey ? 'Bob Élan' : null,
+      namesOf: (pubkey) => [if (pubkey == bob.publicKey) 'Bob Élan'],
       notesName: 'My notes',
     );
 
@@ -1429,7 +1463,7 @@ void main() {
       SearchResults found(List<ChatMessage> older) => search(
         a.chat,
         query,
-        nameOf: (_) => null,
+        namesOf: (_) => const [],
         notesName: 'Notes',
         older: older,
       );
@@ -1690,6 +1724,7 @@ void main() {
     expect(a.chat.unreachableKeys.single.pubkey, aliceData.publicKey);
     expect(() => a.chat.send({bob.publicKey}, 'x'), throwsStateError);
     expect(() => a.chat.setBlocked(bob.publicKey, true), throwsStateError);
+    expect(() => a.chat.describe(bob.publicKey, name: 'x'), throwsStateError);
     expect(() => a.chat.setDisappearAfter('any', 60), throwsStateError);
     final conversation = a.chat.conversationWith({bob.publicKey});
     expect(() => a.chat.setPinned(conversation, true), throwsStateError);

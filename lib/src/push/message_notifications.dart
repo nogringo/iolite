@@ -116,7 +116,7 @@ class MessageNotifications {
     final shown = unread.skip(max(0, unread.length - _maxShown)).toList();
     final names = {
       for (final sender in {for (final message in shown) message.sender})
-        sender: await _nameOf(sender, store),
+        sender: await nameOf(sender, chat),
     };
     final isGroup = chat.isGroup(conversation);
     final title = isGroup
@@ -283,15 +283,14 @@ class MessageNotifications {
   Future<String> _membersOf(ChatService chat, Conversation conversation) async {
     final others = conversation.othersThan(chat.me).toList();
     final names = [
-      for (final pubkey in others.take(3))
-        await _nameOf(pubkey, chat.store.store),
+      for (final pubkey in others.take(3)) await nameOf(pubkey, chat),
     ];
     final more = others.length - names.length;
     return '${names.join(', ')}${more > 0 ? ' +$more' : ''}';
   }
 
-  Future<String> nameOf(String pubkey, ChatService chat) =>
-      _nameOf(pubkey, chat.store.store);
+  Future<String> nameOf(String pubkey, ChatService chat) async =>
+      chat.nameGivenTo(pubkey) ?? await _nameOf(pubkey, chat.store.store);
 
   /// The name of [pubkey], kept in [store] so that most pushes ask no relay
   /// about who wrote.

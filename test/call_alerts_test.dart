@@ -192,6 +192,17 @@ void main() {
     expect(shelf.posted.values.single.payload, contains('held'));
   });
 
+  test('a call goes by the name the user gave who makes it', () async {
+    launch();
+    isInFront = false;
+    chat.friendName = 'Mum';
+    await tellFrom(chat, calls, CallSignalKind.offer, callId: 'one');
+    expect(shelf.texts, ['Mum: Voice call']);
+    await tellFrom(chat, calls, CallSignalKind.hangup, callId: 'one');
+    await pumpEventQueue();
+    expect(shelf.texts, ['Mum: Missed call']);
+  });
+
   test('a call that comes while the user leaves is notified then', () async {
     launch();
     await tellFrom(chat, calls, CallSignalKind.offer);

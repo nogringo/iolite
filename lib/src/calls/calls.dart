@@ -103,6 +103,9 @@ class Call {
   final String id;
   final String me;
   final String peer;
+
+  /// The name the user gave [peer], null without one.
+  final String? peerName;
   final bool isIncoming;
 
   /// Whether it began as a video call.
@@ -118,12 +121,16 @@ class Call {
     required this.id,
     required this.me,
     required this.peer,
+    required this.peerName,
     required this.isIncoming,
     required this.isVideo,
     this.isSilent = false,
     this._offer,
   }) : _phase = isIncoming ? CallPhase.ringing : CallPhase.offering,
        _speakerOn = isVideo;
+
+  /// The name the user gave [pubkey], when it is the one of [peer].
+  String? nameGivenTo(String pubkey) => pubkey == peer ? peerName : null;
 
   CallPhase get phase => _phase;
   CallPhase _phase;
@@ -477,6 +484,7 @@ class Calls extends ChangeNotifier {
           id: callId,
           me: chat.me,
           peer: sender,
+          peerName: chat.nameGivenTo(sender),
           isIncoming: true,
           isVideo: signal.isVideo,
           isSilent: conversation != null && chat.isMuted(conversation.id),
@@ -509,6 +517,7 @@ class Calls extends ChangeNotifier {
       id: _newId(),
       me: chat.me,
       peer: peer,
+      peerName: chat.nameGivenTo(peer),
       isIncoming: false,
       isVideo: isVideo,
     );

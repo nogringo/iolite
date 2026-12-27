@@ -41,13 +41,14 @@ class Avatar extends StatelessWidget {
       key: ValueKey(pubkey),
       initialData: profiles.known(pubkey),
       future: profiles.of(pubkey),
-      builder: (context, snapshot) {
+      builder: (context, _) {
+        final profile = profiles.known(pubkey);
         final picture = chat?.isStranger(pubkey) ?? false
             ? null
-            : snapshot.data?.picture;
+            : profile?.picture;
         return AvatarCircle(
           pubkey: pubkey,
-          name: snapshot.data?.name,
+          name: profile?.name,
           picture: picture == null ? null : NetworkImage(picture),
           radius: radius,
         );
@@ -158,8 +159,8 @@ class ProfileName extends StatelessWidget {
       key: ValueKey(pubkey),
       initialData: profiles.known(pubkey),
       future: profiles.of(pubkey),
-      builder: (context, snapshot) {
-        final name = snapshot.data?.name ?? shortNpub(pubkey);
+      builder: (context, _) {
+        final name = profiles.nameOf(pubkey);
         return Text(
           sentence?.call(name) ?? name,
           style: style,

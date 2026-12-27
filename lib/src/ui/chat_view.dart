@@ -1939,7 +1939,7 @@ class _Renamed extends StatelessWidget {
     builder: (context, snapshot) {
       final l10n = context.l10n;
       final theme = Theme.of(context);
-      final who = snapshot.data?.name ?? shortNpub(message.sender);
+      final who = profiles.nameOf(message.sender);
       final name = message.subject!;
       return Padding(
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
@@ -2194,10 +2194,7 @@ class _Names extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder(
     future: Future.wait(pubkeys.map(profiles.of)),
     builder: (context, _) => builder(
-      [
-        for (final pubkey in pubkeys)
-          profiles.known(pubkey)?.name ?? shortNpub(pubkey),
-      ].join(', '),
+      [for (final pubkey in pubkeys) profiles.nameOf(pubkey)].join(', '),
     ),
   );
 }
@@ -2389,12 +2386,10 @@ class _ReplyBar extends StatelessWidget {
               children: [
                 FutureBuilder(
                   future: profiles.of(message.sender),
-                  builder: (context, snapshot) => Text(
+                  builder: (context, _) => Text(
                     mine
                         ? l10n.replyingToYourself
-                        : l10n.replyingTo(
-                            snapshot.data?.name ?? shortNpub(message.sender),
-                          ),
+                        : l10n.replyingTo(profiles.nameOf(message.sender)),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelMedium?.copyWith(
@@ -2775,12 +2770,10 @@ class _Bubble extends StatelessWidget {
       future: answered == null ? null : profiles.of(answered!.sender),
       builder: (context, answeredSender) {
         final l10n = context.l10n;
-        String nameOf(String pubkey, Profile? profile) =>
-            pubkey == chat.me ? l10n.you : profile?.name ?? shortNpub(pubkey);
+        String nameOf(String pubkey) =>
+            pubkey == chat.me ? l10n.you : profiles.nameOf(pubkey);
         final answered = this.answered;
-        final answeredWho = answered == null
-            ? ''
-            : nameOf(answered.sender, answeredSender.data);
+        final answeredWho = answered == null ? '' : nameOf(answered.sender);
         final excerpt = answered == null
             ? null
             : _excerptOf(l10n, chat, answered);
@@ -2796,7 +2789,7 @@ class _Bubble extends StatelessWidget {
               (answered == null ||
                   answeredSender.connectionState == ConnectionState.done),
           label: [
-            nameOf(message.sender, sender.data),
+            nameOf(message.sender),
             if (excerpt != null)
               l10n.inReplyTo(answeredWho, excerpt)
             else if (message.replyTo != null)
