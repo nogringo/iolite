@@ -551,22 +551,26 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 children: [
                   ...problems,
-                  if (widget.session.backupDue && conversations.isNotEmpty)
-                    _Notice(
-                      axis: widget.session.identityBackupDue
-                          ? KeyAxis.identity
-                          : KeyAxis.data,
-                      text: widget.session.identityBackupDue
-                          ? l10n.backupNotice
-                          : holdsIdentityKey(widget.session)
-                          ? l10n.ownKeyBackupNotice
-                          : l10n.dataKeyBackupNotice,
-                      action: l10n.backUp,
-                      onAction: () => showBackupDialog(context, widget.session),
-                    )
-                  else if (widget.push case final push?
-                      when conversations.isNotEmpty)
-                    ?_pushNotice(push, offers: problems.isEmpty),
+                  if (conversations.isNotEmpty) ...[
+                    if (_pushStopped) _pushNotice(isOffer: false),
+                    // first: whoever just wrote waits for an answer
+                    if (problems.isEmpty && _offersPush)
+                      _pushNotice(isOffer: true)
+                    else if (widget.session.backupDue)
+                      _Notice(
+                        axis: widget.session.identityBackupDue
+                            ? KeyAxis.identity
+                            : KeyAxis.data,
+                        text: widget.session.identityBackupDue
+                            ? l10n.backupNotice
+                            : holdsIdentityKey(widget.session)
+                            ? l10n.ownKeyBackupNotice
+                            : l10n.dataKeyBackupNotice,
+                        action: l10n.backUp,
+                        onAction: () =>
+                            showBackupDialog(context, widget.session),
+                      ),
+                  ],
                 ],
               ),
             ),
@@ -644,22 +648,33 @@ class _HomeScreenState extends State<HomeScreen> {
     sliver: SliverList.builder(itemCount: count, itemBuilder: builder),
   );
 
+  bool get _pushStopped {
+    final push = widget.push;
+    return push != null &&
+        push.isWanted(_chat.me) &&
+        !push.isOn(_chat.me) &&
+        !push.isSettling(_chat.me);
+  }
+
+  /// Whether the user has yet to say if they want the notifications.
+  bool get _offersPush {
+    final push = widget.push;
+    return push != null &&
+        !push.isWanted(_chat.me) &&
+        !push.isDeclined(_chat.me);
+  }
+
   /// Offers the notifications, or says that they stopped.
-  /// The offer of notifications waits until nothing else needs the user.
-  Widget? _pushNotice(PushSubscriptions push, {required bool offers}) {
-    final me = _chat.me;
-    final isBroken =
-        push.isWanted(me) && !push.isOn(me) && !push.isSettling(me);
-    final isOffer = offers && !push.isWanted(me) && !push.isDeclined(me);
-    if (!isBroken && !isOffer) return null;
+  Widget _pushNotice({required bool isOffer}) {
     final l10n = context.l10n;
+    final push = widget.push!;
     return _Notice(
       axis: KeyAxis.identity,
-      text: isBroken ? l10n.notificationsBroken : l10n.notificationsOffer,
-      action: isBroken ? l10n.tryAgain : l10n.turnOn,
+      text: isOffer ? l10n.notificationsOffer : l10n.notificationsBroken,
+      action: isOffer ? l10n.turnOn : l10n.tryAgain,
       onAction: () =>
           showNotificationsDialog(context, _chat, push, turnsOn: true),
-      onDismiss: isOffer ? () => push.decline(me) : null,
+      onDismiss: isOffer ? () => push.decline(_chat.me) : null,
     );
   }
 

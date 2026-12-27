@@ -51,6 +51,13 @@ class _Services implements Services {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Session extends Session {
+  @override
+  final bool backupDue;
+
+  _Session(super.services, super.account, {required this.backupDue});
+}
+
 void main() {
   late MockRelay relay;
   late ChatService chat;
@@ -76,6 +83,7 @@ void main() {
     WidgetTester tester, {
     bool withMessages = true,
     bool withRelays = true,
+    bool backupDue = false,
   }) async {
     tester.view.physicalSize = const Size(500, 900);
     tester.view.devicePixelRatio = 1;
@@ -132,7 +140,8 @@ void main() {
       },
     );
     await tester.runAsync(push.open);
-    final session = Session(_Services(), chat.identity)..chat = chat;
+    final session = _Session(_Services(), chat.identity, backupDue: backupDue)
+      ..chat = chat;
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -203,6 +212,33 @@ void main() {
     await tester.runAsync(() => chat.publishDmRelays([relay.url]));
     await until(tester, () => problem.evaluate().isEmpty);
     expect(offer, findsOneWidget);
+    await close(tester);
+  });
+
+  final backup = find.textContaining('only on this device');
+
+  testWidgets('the backup is asked once the user answered the offer', (
+    tester,
+  ) async {
+    await show(tester, backupDue: true);
+    expect(offer, findsOneWidget);
+    expect(backup, findsNothing);
+
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(offer, findsNothing);
+    expect(backup, findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('the backup does not wait for an offer that waits itself', (
+    tester,
+  ) async {
+    await show(tester, withRelays: false, backupDue: true);
+    final problem = find.textContaining('Nobody can write to you yet');
+    await until(tester, () => problem.evaluate().isNotEmpty);
+    expect(offer, findsNothing);
+    expect(backup, findsOneWidget);
     await close(tester);
   });
 
