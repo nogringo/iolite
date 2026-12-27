@@ -36,7 +36,7 @@
   "languageName": "Italiano",
 
   "editProfile": "Modifica il profilo",
-  "profileIsPublic": "Il tuo nome e la tua immagine sono pubblici. La tua identità firma il profilo e il caricamento di una nuova immagine.",
+  "profileIsPublic": "Il tuo nome e la tua immagine sono pubblici.",
   "choosePicture": "Scegli un'immagine",
   "removePicture": "Rimuovi l'immagine",
   "notAnImage": "Questo file non è un'immagine che iolite può leggere.",

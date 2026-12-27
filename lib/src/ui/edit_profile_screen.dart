@@ -15,7 +15,6 @@ import 'l10n.dart';
 import 'lost_files.dart';
 import 'pending_requests.dart';
 import 'profile_widgets.dart';
-import 'theme.dart';
 
 /// Opens the profile, with the [name] typed and the picture [given] before
 /// Android ended iolite.
@@ -265,21 +264,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ),
       ),
       const SizedBox(height: 20),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 5, right: 12),
-            child: KeyMark(KeyAxis.identity),
-          ),
-          Expanded(
-            child: Text(
-              l10n.profileIsPublic,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        ],
-      ),
+      Text(l10n.profileIsPublic, style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 20),
       Align(
         alignment: Alignment.centerRight,

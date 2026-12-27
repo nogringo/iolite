@@ -84,7 +84,7 @@
   },
 
   "editProfile": "Edit profile",
-  "profileIsPublic": "Your name and your picture are public. Your identity signs the profile, and the upload of a new picture.",
+  "profileIsPublic": "Your name and your picture are public.",
   "choosePicture": "Choose a picture",
   "removePicture": "Remove the picture",
   "notAnImage": "This file is not an image iolite can read.",

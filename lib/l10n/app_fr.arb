@@ -36,7 +36,7 @@
   "languageName": "Français",
 
   "editProfile": "Modifier le profil",
-  "profileIsPublic": "Votre nom et votre image sont publics. Votre identité signe le profil, et l'envoi d'une nouvelle image.",
+  "profileIsPublic": "Votre nom et votre image sont publics.",
   "choosePicture": "Choisir une image",
   "removePicture": "Retirer l'image",
   "notAnImage": "Ce fichier n'est pas une image qu'iolite sait lire.",

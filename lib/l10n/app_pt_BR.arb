@@ -36,7 +36,7 @@
   "languageName": "Português (Brasil)",
 
   "editProfile": "Editar perfil",
-  "profileIsPublic": "Seu nome e sua imagem são públicos. Sua identidade assina o perfil e o envio de uma nova imagem.",
+  "profileIsPublic": "Seu nome e sua imagem são públicos.",
   "choosePicture": "Escolher uma imagem",
   "removePicture": "Remover a imagem",
   "notAnImage": "Este arquivo não é uma imagem que o iolite consiga ler.",

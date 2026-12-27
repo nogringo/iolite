@@ -36,7 +36,7 @@
   "languageName": "Deutsch",
 
   "editProfile": "Profil bearbeiten",
-  "profileIsPublic": "Dein Name und dein Bild sind öffentlich. Deine Identität signiert das Profil und das Hochladen eines neuen Bildes.",
+  "profileIsPublic": "Dein Name und dein Bild sind öffentlich.",
   "choosePicture": "Bild auswählen",
   "removePicture": "Bild entfernen",
   "notAnImage": "Diese Datei ist kein Bild, das iolite lesen kann.",

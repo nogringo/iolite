@@ -36,7 +36,7 @@
   "languageName": "Suomi",
 
   "editProfile": "Muokkaa profiilia",
-  "profileIsPublic": "Nimesi ja kuvasi ovat julkisia. Identiteettisi allekirjoittaa profiilin ja uuden kuvan lähetyksen.",
+  "profileIsPublic": "Nimesi ja kuvasi ovat julkisia.",
   "choosePicture": "Valitse kuva",
   "removePicture": "Poista kuva",
   "notAnImage": "Tämä tiedosto ei ole kuva, jota iolite osaa lukea.",

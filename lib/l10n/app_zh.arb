@@ -36,7 +36,7 @@
   "languageName": "简体中文",
 
   "editProfile": "编辑个人资料",
-  "profileIsPublic": "你的名称和头像是公开的。你的身份会为个人资料签名，也会为新头像的上传签名。",
+  "profileIsPublic": "你的名称和头像是公开的。",
   "choosePicture": "选择图片",
   "removePicture": "移除图片",
   "notAnImage": "iolite 无法将此文件作为图片读取。",
