@@ -325,6 +325,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _open(_chat.conversationWith(others), wide: wide);
   }
 
+  void _openNotes({required bool wide}) =>
+      _open(_chat.conversationWith({_chat.me}), wide: wide);
+
   Future<void> _removeRequests(List<Conversation> requests) async {
     if (!await confirmRemoveRequests(context, _chat, requests)) return;
     if (mounted && requests.any((request) => request.id == _openId)) {
@@ -398,6 +401,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 session: widget.session,
                                 wide: true,
                                 onNew: () => _newChat(wide: true),
+                                onNotes: () => _openNotes(wide: true),
                               ),
                             )
                           : _Quiet(context.l10n.pickConversation),
@@ -608,6 +612,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   session: widget.session,
                   wide: false,
                   onNew: () => _newChat(wide: false),
+                  onNotes: () => _openNotes(wide: false),
                 ),
               ),
           ],
@@ -1432,11 +1437,13 @@ class _Welcome extends StatefulWidget {
   /// with the room to show the QR code at once.
   final bool wide;
   final VoidCallback onNew;
+  final VoidCallback onNotes;
 
   const _Welcome({
     required this.session,
     required this.wide,
     required this.onNew,
+    required this.onNotes,
   });
 
   @override
@@ -1490,6 +1497,11 @@ class _WelcomeState extends State<_Welcome> {
           const SizedBox(height: 8),
         ],
         TextButton(onPressed: widget.onNew, child: Text(l10n.writeToSomeone)),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: widget.onNotes,
+          child: Text(l10n.notesToYourself),
+        ),
       ],
     );
   }

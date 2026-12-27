@@ -689,6 +689,55 @@ void main() {
     await tester.runAsync(relay.stop);
   }, variant: given);
 
+  final widths = ValueVariant({1000.0, 400.0});
+  testWidgets('who has no conversation opens their notes in one tap', (
+    tester,
+  ) async {
+    tester.view.physicalSize = Size(widths.currentValue!, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(TextButton, 'Notes to yourself'));
+    await tester.pumpAndSettle();
+    final view = find.byType(ChatView);
+    expect(
+      tester.widget<ChatView>(view).conversation,
+      chat.conversationWith({chat.me}),
+    );
+    expect(
+      find.descendant(of: view, matching: find.text('Notes to yourself')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
+    await tester.runAsync(relay.stop);
+  }, variant: widths);
+
   testWidgets('the notices leave their place to the search on a phone on its '
       'side', (tester) async {
     tester.view.physicalSize = const Size(800, 360);
