@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dostr_core/dostr_core.dart';
@@ -13,6 +14,7 @@ import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/relay_repair.dart';
 import 'package:iolite/src/services.dart';
+import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/ui/data_relays_screen.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/keys_screen.dart';
@@ -232,6 +234,36 @@ void main() {
       () => refusal.evaluate().isEmpty && other.events.isNotEmpty,
     );
     expect(chat.dataRelayRefusals, isEmpty);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a relay that loses the data shows on both screens, until it is '
+      'tried again', (tester) async {
+    await show(tester, () => HomeScreen(session: session, links: NostrLinks()));
+    chat.setDataRelays([relay.url, other.url]);
+    await tester.runAsync(() async {
+      await chat.store.store.write(Tables.privateRelays, {
+        'checks': jsonEncode({
+          other.url: {'at': 0, 'given': [], 'hasLost': true, 'forgets': true},
+        }),
+      });
+      await chat.start();
+    });
+    final notice = find.text('The copy of your messages is incomplete.');
+    await until(tester, () => notice.evaluate().isNotEmpty);
+    expect(find.text('Repair'), findsOneWidget);
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final note = find.text('Does not keep your data');
+    expect(note, findsOneWidget);
+    expect(find.textContaining('This device still has it'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Replace'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Try again'));
+    await until(tester, () => note.evaluate().isEmpty);
+    expect(chat.forgetfulDataRelays, isEmpty);
     expect(tester.takeException(), isNull);
     await close(tester);
   });

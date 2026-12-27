@@ -19,8 +19,8 @@ class NoRelayWorksException implements Exception {
   String toString() => 'None of the relays to offer works';
 }
 
-/// Takes the relays that refuse the user off their lists and puts others in
-/// their place, for whoever does not know what a relay is.
+/// Takes the relays that refuse the user, or lose their data, off their lists
+/// and puts others in their place, for whoever does not know what a relay is.
 class RelayRepair {
   final Session session;
   final RelayOffer forMessages;
@@ -47,10 +47,11 @@ class RelayRepair {
 
   ChatService get _chat => session.chat!;
 
-  /// Whether a data relay takes the data keys. Otherwise the only copy of
-  /// some messages may be on those that refuse, and the user decides.
-  bool get canRepairData =>
-      _chat.dataRelayRefusals.length < _chat.dataRelays.length;
+  /// Whether a data relay does its job. Otherwise the only copy of some
+  /// messages may be on those that do not, and the user decides.
+  bool get canRepairData => !_chat.dataRelays.every(
+    {..._chat.dataRelayRefusals.keys, ..._chat.forgetfulDataRelays}.contains,
+  );
 
   /// One identity signature, or none when it is enough to ask again.
   Future<void> repairMessages() async {
@@ -74,14 +75,14 @@ class RelayRepair {
   /// One identity encryption and one signature, or none when it is enough to
   /// ask again.
   Future<void> repairData() async {
-    final refusing = _refusingForGood(
-      _chat.dataRelayRefusals,
-      _chat.writableKeys,
-    );
-    if (refusing.isEmpty) return _chat.retryDataRelays();
+    final failing = {
+      ..._refusingForGood(_chat.dataRelayRefusals, _chat.writableKeys),
+      ..._chat.forgetfulDataRelays,
+    };
+    if (failing.isEmpty) return _chat.retryDataRelays();
     await session.setDataRelays(
       await _replace(
-        refusing,
+        failing,
         among: _chat.dataRelays,
         apartFrom: _chat.identityRelays,
         offer: forData,

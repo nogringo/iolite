@@ -22,6 +22,9 @@ class Delays {
   /// deleted.
   final Duration noteFiles;
 
+  /// For a data relay to be asked again whether it still holds what it took.
+  final Duration dataRelayCheck;
+
   const Delays({
     this.state = const Duration(seconds: 2),
     this.deletion = const Duration(seconds: 5),
@@ -30,5 +33,6 @@ class Delays {
     this.otherSchedulers = const Duration(seconds: 3),
     this.vanish = const Duration(seconds: 8),
     this.noteFiles = const Duration(seconds: 20),
+    this.dataRelayCheck = const Duration(days: 7),
   });
 }

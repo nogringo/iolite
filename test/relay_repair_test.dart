@@ -23,6 +23,8 @@ class _Chat extends ChangeNotifier implements ChatService {
   @override
   Map<RelayUrl, String> dataRelayRefusals = {};
   @override
+  Set<RelayUrl> forgetfulDataRelays = {};
+  @override
   List<NostrSigner> writableKeys = [
     const Bip340SignerFactory().createWithNewKeyPair(),
   ];
@@ -72,6 +74,10 @@ class _Session implements Session {
   NostrSigner account = const Bip340SignerFactory().createWithNewKeyPair();
 
   @override
+  Future<void> setDataRelays(List<RelayUrl> relays) async =>
+      chat.dataRelays = relays;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -86,6 +92,7 @@ void main() {
     repair = RelayRepair(
       session,
       forMessages: (recommended: _relays('r1 r2'), others: _relays('o1 o2')),
+      forData: (recommended: const [], others: const []),
     );
   });
 
@@ -170,5 +177,19 @@ void main() {
     expect(repair.canRepairData, isTrue);
     chat.dataRelayRefusals = {_relay('a'): '', _relay('b'): ''};
     expect(repair.canRepairData, isFalse);
+    chat
+      ..dataRelayRefusals = {_relay('a'): ''}
+      ..forgetfulDataRelays = {_relay('b')};
+    expect(repair.canRepairData, isFalse);
+  });
+
+  test('a data relay that loses the data is taken off too', () async {
+    chat
+      ..dataRelays = _relays('mine leaky')
+      ..forgetfulDataRelays = {_relay('leaky')};
+    expect(repair.canRepairData, isTrue);
+    await repair.repairData();
+    expect(chat.dataRelays, _relays('mine'));
+    expect(chat.retries, 0);
   });
 }

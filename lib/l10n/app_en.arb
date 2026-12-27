@@ -886,6 +886,11 @@
   "dataRelaysBody": "Where your data keys store their encrypted data. These are the private relays of your identity: other apps use them too.",
   "dataRelayRefuses": "Refuses your data key",
   "dataRelaysRefuseHelp": "If this relay is for its members, give it the npub of your data key, then try again. Otherwise, replace it.",
+  "dataRelayForgets": "Does not keep your data",
+  "@dataRelayForgets": {
+    "description": "Under a relay that lost what the data keys stored there, more than once"
+  },
+  "dataRelayForgetsHelp": "It lost your data more than once. This device still has it, and copies it to the relay you choose instead.",
   "chooseDataRelays": "Choose your data relays",
   "chooseDataRelaysBody": "They store your data, encrypted: a copy of the messages you send and receive, your drafts, what you have read.",
   "chooseDataRelaysAdvice": "A relay of your own is best, or one that gives your data to nobody else. Prefer relays other than your message relays, which would see both your identity and your data key.",

@@ -100,7 +100,7 @@ Whoever wants another one opens a list of relays that passed the same check, but
 
 Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises other relays when the user has some. Its own defaults have one in common, the relay of iolite. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
 
-iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the three cases below rely on.
+iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the four cases below rely on.
 
 ### No list yet
 
@@ -128,6 +128,14 @@ The list belongs to the identity, so a relay that filters by pubkey may know the
 The message relays (kind 10050) that do not give the identity its messages are repaired the same way. The relay that takes the place first passes the [check of the message relays](../lib/src/message_relay_checks.dart): it gives a message to its recipient and shows it to nobody else.
 
 A relay that does not answer refuses nothing: the publish queue tries again.
+
+### A relay loses the data
+
+A relay may lose events after it took them: it purges some kinds, its operator starts again from an empty database, or it limits the size of an account. So iolite asks each private relay, once a week, for up to 50 of the events of the data keys that this device keeps: the 20 oldest, which a purge takes first, and others at random. It asks once the relays gave what they hold, so that what another device replaced or deleted does not seem lost. The events that expire are left out, and so is what the relay has yet to take. The data keys do this: the identity is asked nothing.
+
+A relay that lacks one of them is sent again all this device keeps, as they were signed. Another device may simply not have sent it there yet, so this counts as a loss only for an event the relay took from this device or gave at the last check.
+
+A relay that loses some again after that does not keep the data. iolite treats it as one that refuses: the main screen offers to repair, which replaces it, and the details say that it does not keep the data. It is not sent everything a third time, unless the user tries it again. A relay that does not answer lost nothing: it is asked at the next occasion.
 
 ## What iolite stores under a data key
 

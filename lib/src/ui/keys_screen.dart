@@ -1135,6 +1135,7 @@ class _DataRelaysState extends State<_DataRelays>
     final relays = _relays;
     final messageRelays = chat?.identityRelays ?? const <RelayUrl>[];
     final refusals = chat?.dataRelayRefusals ?? const {};
+    final forgetful = chat?.forgetfulDataRelays ?? const {};
     final active = [
       for (final key in widget.keys)
         if (key.isActive) key,
@@ -1163,6 +1164,10 @@ class _DataRelaysState extends State<_DataRelays>
       notes: {
         for (final relay in relays)
           relay: ?switch (refusals[relay]) {
+            null when forgetful.contains(relay) => (
+              level: RelayNoteLevel.problem,
+              text: l10n.dataRelayForgets,
+            ),
             null => _silenceOf(relay, l10n),
             final reason => (
               level: RelayNoteLevel.problem,
@@ -1179,8 +1184,12 @@ class _DataRelaysState extends State<_DataRelays>
           ? null
           : (relay) => _RelayFix(
               relay: relay,
-              help: refusals[relay] == null ? null : l10n.dataRelaysRefuseHelp,
-              npub: active.length == 1
+              help: refusals.containsKey(relay)
+                  ? l10n.dataRelaysRefuseHelp
+                  : forgetful.contains(relay)
+                  ? l10n.dataRelayForgetsHelp
+                  : null,
+              npub: refusals.containsKey(relay) && active.length == 1
                   ? Npub(active.single.pubkey).encode()
                   : null,
               onRetry: () {

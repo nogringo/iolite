@@ -300,6 +300,8 @@
   "dataRelaysBody": "你的数据密钥存放加密数据的地方。它们是你的身份的私有中继：其他应用也会使用它们。",
   "dataRelayRefuses": "拒绝你的数据密钥",
   "dataRelaysRefuseHelp": "如果此中继仅限会员使用，请向其提供你的数据密钥的 npub，然后重试。否则，请更换它。",
+  "dataRelayForgets": "不保留你的数据",
+  "dataRelayForgetsHelp": "它不止一次丢失了你的数据。此设备上仍有这些数据，并会复制到你改用的中继。",
   "chooseDataRelays": "选择你的数据中继",
   "chooseDataRelaysBody": "它们以加密形式存放你的数据：你收发消息的副本、草稿和已读记录。",
   "chooseDataRelaysAdvice": "最好使用你自己的中继，或不向其他任何人提供你的数据的中继。建议不要与消息中继相同，否则它会同时看到你的身份和数据密钥。",

@@ -60,6 +60,9 @@ class DataOutbox {
   /// False until [fill] ran on this device with all it has to keep.
   bool get wasFilled => _filled != null;
 
+  /// Whether [fill] sent [relay] all this device keeps.
+  bool wasSentAll(RelayUrl relay) => _filled?.contains(relay) ?? false;
+
   /// Why [relay] refuses a data key, as it said it.
   String? refusalOf(RelayUrl relay) =>
       _refused.values.map((refused) => refused[relay]).nonNulls.firstOrNull;
@@ -120,7 +123,7 @@ class DataOutbox {
 
   /// Keeps [event], which a data key signed here or on another device.
   Future<void> keep(Nip01Event event) async {
-    final key = _keyOf(event);
+    final key = keyOf(event);
     if (event.kind == kDataStateKind) {
       final kept = await store.read(Tables.dataEvents, key);
       if (kept != null && _eventOf(kept).createdAt > event.createdAt) return;
@@ -159,6 +162,58 @@ class DataOutbox {
     });
   });
 
+  /// Some of the events of [keys] that [relay] should hold: the [oldest], and
+  /// [others] at random. Those that expire are left out, since a relay may
+  /// drop them early.
+  Future<List<Nip01Event>> sampleOf(
+    RelayUrl relay, {
+    required Set<String> keys,
+    required int oldest,
+    required int others,
+  }) async {
+    final kept = [
+      for (final value in (await store.readAll(Tables.dataEvents)).values)
+        if (_eventOf(value) case final event
+            when keys.contains(event.pubkey) &&
+                event.getFirstTag('expiration') == null)
+          event,
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final picked = [
+      ...kept.take(oldest),
+      ...(kept.skip(oldest).toList()..shuffle()).take(others),
+    ];
+    return [
+      for (final event in picked)
+        if (!await _isOwed(event.id, relay)) event,
+    ];
+  }
+
+  /// Whether the queue did not get [relay] to take the event [eventId].
+  Future<bool> _isOwed(String eventId, RelayUrl relay) async {
+    final record = await queue.get(eventId, account: account);
+    return record != null &&
+        record.relays.contains(relay) &&
+        !record.ackedRelays.contains(relay);
+  }
+
+  /// Whether [relay] took the event [eventId], as long as the queue remembers.
+  Future<bool> wasTaken(String eventId, RelayUrl relay) async =>
+      (await queue.get(
+        eventId,
+        account: account,
+      ))?.ackedRelays.contains(relay) ??
+      false;
+
+  /// Sends [relay] all this device keeps, what it took already included, and
+  /// says whether it got to the end before [close].
+  Future<bool> sendAllAgain(RelayUrl relay) async {
+    var isDone = false;
+    await _serially(() async {
+      isDone = await _send({relay}, evenTaken: true);
+    });
+    return isDone;
+  }
+
   /// Sends again what the relays refused.
   Future<void> retry() => _serially(() async {
     final refused = Map.of(_refused);
@@ -171,8 +226,13 @@ class DataOutbox {
   });
 
   /// Queues what this device keeps for [relays], and says whether it got to
-  /// the end before [close].
-  Future<bool> _send(Set<RelayUrl> relays, {String? lane}) async {
+  /// the end before [close]. What they all took is left out, unless
+  /// [evenTaken].
+  Future<bool> _send(
+    Set<RelayUrl> relays, {
+    String? lane,
+    bool evenTaken = false,
+  }) async {
     if (relays.isEmpty) return true;
     final keys = this.keys();
     final last = <String, Nip01Event>{};
@@ -182,15 +242,24 @@ class DataOutbox {
       if (!keys.contains(event.pubkey) || _isExpired(event)) continue;
       if (lane != null && _laneOf(event) != lane) continue;
       final record = await queue.get(event.id, account: account);
-      if (record != null && relays.every(record.ackedRelays.contains)) continue;
-      final wasRefused =
-          record != null && relays.any(record.terminalErrors.containsKey);
-      // the queue never asks again a relay that refused
-      if (wasRefused) await queue.remove(event.id, account: account);
+      if (!evenTaken &&
+          record != null &&
+          relays.every(record.ackedRelays.contains)) {
+        continue;
+      }
+      // the queue never asks again a relay that took it or refused
+      final isSettled =
+          record != null &&
+          relays.any(
+            (relay) =>
+                record.terminalErrors.containsKey(relay) ||
+                evenTaken && record.ackedRelays.contains(relay),
+          );
+      if (isSettled) await queue.remove(event.id, account: account);
       await queue.publish(
         event,
         relaySet: UrlSet.explicit(
-          {...relays, if (wasRefused) ...record.remainingRelays}.toList(),
+          {...relays, if (isSettled) ...record.remainingRelays}.toList(),
         ),
         account: account,
       );
@@ -255,7 +324,8 @@ class DataOutbox {
   static Nip01Event _eventOf(String json) =>
       Nip01Event.fromJson(jsonDecode(json) as Map);
 
-  static String _keyOf(Nip01Event event) => event.kind == kDataStateKind
+  /// What [event] is kept under: an id, or the address of a state.
+  static String keyOf(Nip01Event event) => event.kind == kDataStateKind
       ? addressOfState(event.pubkey, event.dTag ?? '')
       : event.id;
 

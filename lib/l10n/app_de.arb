@@ -300,6 +300,8 @@
   "dataRelaysBody": "Dort speichern deine Datenschlüssel ihre verschlüsselten Daten. Das sind die privaten Relays deiner Identität: Andere Apps nutzen sie auch.",
   "dataRelayRefuses": "Lehnt deinen Datenschlüssel ab",
   "dataRelaysRefuseHelp": "Wenn dieses Relay nur für Mitglieder ist, gib ihm den npub deines Datenschlüssels und versuche es dann erneut. Ansonsten ersetze es.",
+  "dataRelayForgets": "Behält deine Daten nicht",
+  "dataRelayForgetsHelp": "Es hat deine Daten mehr als einmal verloren. Dieses Gerät hat sie noch und kopiert sie auf das Relay, das du stattdessen wählst.",
   "chooseDataRelays": "Wähle deine Daten-Relays",
   "chooseDataRelaysBody": "Sie speichern deine Daten, verschlüsselt: eine Kopie der Nachrichten, die du sendest und erhältst, deine Entwürfe und was du gelesen hast.",
   "chooseDataRelaysAdvice": "Am besten ist ein eigenes Relay oder eines, das deine Daten niemand anderem gibt. Nimm lieber andere Relays als deine Nachrichten-Relays, die sonst deine Identität und deinen Datenschlüssel sehen würden.",

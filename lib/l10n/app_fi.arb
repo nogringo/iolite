@@ -300,6 +300,8 @@
   "dataRelaysBody": "Tänne data-avaimesi tallentavat salatut tietonsa. Nämä ovat identiteettisi yksityiset releet: myös muut sovellukset käyttävät niitä.",
   "dataRelayRefuses": "Ei hyväksy data-avaintasi",
   "dataRelaysRefuseHelp": "Jos tämä rele on vain jäsenilleen, anna sille data-avaimesi npub ja yritä sitten uudelleen. Muussa tapauksessa vaihda se.",
+  "dataRelayForgets": "Ei säilytä tietojasi",
+  "dataRelayForgetsHelp": "Se on kadottanut tietosi useammin kuin kerran. Ne ovat yhä tällä laitteella, joka kopioi ne tilalle valitsemallesi releelle.",
   "chooseDataRelays": "Valitse datareleesi",
   "chooseDataRelaysBody": "Ne tallentavat tietosi salattuina: kopion lähettämistäsi ja saamistasi viesteistä, luonnoksesi ja sen, mitä olet lukenut.",
   "chooseDataRelaysAdvice": "Paras on oma rele tai sellainen, joka ei anna tietojasi kenellekään muulle. Suosi muita releitä kuin viestireleitäsi, jotka näkisivät sekä identiteettisi että data-avaimesi.",

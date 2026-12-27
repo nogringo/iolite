@@ -300,6 +300,8 @@
   "dataRelaysBody": "Là où vos clés de données stockent leurs données chiffrées. Ce sont les relais privés de votre identité : d'autres applications les utilisent aussi.",
   "dataRelayRefuses": "Refuse votre clé de données",
   "dataRelaysRefuseHelp": "Si ce relais est réservé à ses membres, donnez-lui le npub de votre clé de données, puis réessayez. Sinon, remplacez-le.",
+  "dataRelayForgets": "Ne garde pas vos données",
+  "dataRelayForgetsHelp": "Il a perdu vos données plus d'une fois. Cet appareil les a encore, et les copie sur le relais que vous choisissez à la place.",
   "chooseDataRelays": "Choisissez vos relais de données",
   "chooseDataRelaysBody": "Ils stockent vos données, chiffrées : une copie des messages que vous envoyez et recevez, vos brouillons, ce que vous avez lu.",
   "chooseDataRelaysAdvice": "Le mieux est un relais à vous, ou un relais qui ne donne vos données à personne d'autre. Préférez d'autres relais que vos relais de messages, qui verraient à la fois votre identité et votre clé de données.",

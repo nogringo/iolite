@@ -19,6 +19,7 @@ import '../config.dart';
 import '../data_keys/data_events.dart';
 import '../data_keys/data_key_list.dart';
 import '../data_keys/data_outbox.dart';
+import '../data_keys/data_relay_checks.dart';
 import '../data_keys/data_signers.dart';
 import '../delays.dart';
 import '../deletions.dart';
@@ -146,6 +147,15 @@ class ChatService extends ChangeNotifier {
     keys: () => list.trustedPubkeysOf(kDmScope),
     onChanged: _changed,
     onTaken: _subscribe,
+  );
+
+  late final _dataRelayChecks = DataRelayChecks(
+    reqs: reqs,
+    store: store.store,
+    outbox: outbox,
+    signerOf: dataSigners.signerOf,
+    every: delays.dataRelayCheck,
+    onChanged: _changed,
   );
 
   late final deliveries = Deliveries(
@@ -453,6 +463,9 @@ class ChatService extends ChangeNotifier {
     for (final relay in dataRelays)
       relay: ?(outbox.refusalOf(relay) ?? _unread[relay]),
   };
+
+  /// The data relays that do not keep what they take.
+  Set<RelayUrl> get forgetfulDataRelays => _dataRelayChecks.forgetful;
 
   /// The active `dm` keys this device can sign with.
   List<NostrSigner> get writableKeys => [
@@ -946,6 +959,7 @@ class ChatService extends ChangeNotifier {
   /// Takes out of the store what the chat keeps there.
   Future<void> _openStore() async {
     await outbox.open();
+    await _dataRelayChecks.open();
     for (final MapEntry(key: eventId, value: rumorId)
         in (await store.knownEvents()).entries) {
       _knownEvents.add(eventId);
@@ -1531,8 +1545,10 @@ class ChatService extends ChangeNotifier {
     await outbox.fill(isWhole: isWhole);
   });
 
-  /// Asks again the data relays that refused a data key.
+  /// Asks again the data relays that refused a data key, or lost what they
+  /// took.
   Future<void> retryDataRelays() async {
+    await _dataRelayChecks.forgive();
     _subscribe();
     await outbox.retry();
   }
@@ -1628,7 +1644,10 @@ class ChatService extends ChangeNotifier {
   }
 
   void _onDataRead(String pubkey) {
-    if (!_dataUnread.remove(pubkey) || _dataUnread.isNotEmpty) return;
+    final isFirst = _dataUnread.remove(pubkey);
+    if (_dataUnread.isNotEmpty) return;
+    unawaited(_dataRelayChecks.run());
+    if (!isFirst) return;
     _dataRead = true;
     _copyLater();
   }
@@ -4324,7 +4343,9 @@ class ChatService extends ChangeNotifier {
     _disposed = true;
     await Future.wait(_writes.toList());
     await Future.wait(_cutDownloads.values.map((cut) => cut.discard()));
+    // first, since a check waits for the outbox
     await outbox.close();
+    await _dataRelayChecks.close();
     deliveries.close();
     _ownHttpClient?.close();
     _notifyTimer?.cancel();

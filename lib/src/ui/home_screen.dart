@@ -503,7 +503,8 @@ class _HomeScreenState extends State<HomeScreen> {
           action: l10n.tryAgain,
           onAction: widget.session.refreshDataRelays,
         )
-      else if (_chat.dataRelayRefusals.isNotEmpty)
+      else if (_chat.dataRelayRefusals.isNotEmpty ||
+          _chat.forgetfulDataRelays.isNotEmpty)
         widget.session.relayRepair.canRepairData
             ? _RepairNotice(
                 key: const ValueKey(KeyAxis.data),

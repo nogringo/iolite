@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
@@ -301,6 +303,141 @@ void main() {
       a.chat.setDataRelays([one.url, two.url]);
       await Future<void>.delayed(const Duration(seconds: 1));
       expect(a.chat.dataRelayRefusals, isEmpty);
+    });
+
+    group('checks:', () {
+      late LocalStore store;
+
+      Future<Device> launch() => open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [one.url],
+        store: store,
+      );
+
+      Future<Map<String, Object?>?> lastCheck() async {
+        final saved = await store.read(Tables.privateRelays, 'checks');
+        if (saved == null) return null;
+        return (jsonDecode(saved) as Map)[one.url] as Map<String, Object?>?;
+      }
+
+      /// Until the check that this launch makes is over.
+      Future<Device> launchAndCheck() async {
+        final before = (await lastCheck())?['at'];
+        final device = await launch();
+        await until(() async => (await lastCheck())?['at'] != before);
+        return device;
+      }
+
+      Future<void> quit() => devices.removeLast().close();
+
+      setUp(() => store = newStore());
+
+      test('one that lost the data gets it back', () async {
+        await withData(store: store);
+        final ids = idsOn(one);
+        await quit();
+        one.events.clear();
+
+        final a = await launch();
+        await until(() => idsOn(one).length == 2);
+        expect(idsOn(one), ids);
+        expect(a.chat.forgetfulDataRelays, isEmpty);
+      });
+
+      test('one that lost a part of it gets that back', () async {
+        await withData(store: store);
+        final ids = idsOn(one);
+        await quit();
+        one.events.removeWhere((event) => event.kind == kDataStateKind);
+
+        await launch();
+        await until(() => idsOn(one).length == 2);
+        expect(idsOn(one), ids);
+      });
+
+      test('one that keeps losing it is said not to keep it, until it is '
+          'tried again', () async {
+        await withData(store: store);
+        await quit();
+        for (final isLast in [false, true]) {
+          // it shows that it has them
+          await launchAndCheck();
+          await quit();
+          one.events.clear();
+          final a = await launchAndCheck();
+          expect(a.chat.forgetfulDataRelays, isLast ? {one.url} : isEmpty);
+          if (!isLast) await until(() => idsOn(one).length == 2);
+          await quit();
+        }
+
+        // it is known at the next launch too
+        final a = await launch();
+        expect(a.chat.forgetfulDataRelays, {one.url});
+        expect(a.chat.dataRelayRefusals, isEmpty);
+        expect(idsOn(one), isEmpty);
+
+        await a.chat.retryDataRelays();
+        await until(() => idsOn(one).length == 2);
+        expect(a.chat.forgetfulDataRelays, isEmpty);
+      });
+
+      test(
+        'one that takes events and serves none does not keep them',
+        () async {
+          final a = await withData(store: store).then((opened) => opened.$1);
+          one.onMessage = (_, message) {
+            one.events.clear();
+            return false;
+          };
+          for (var i = 0; i < 20 && a.chat.forgetfulDataRelays.isEmpty; i++) {
+            await one.dropConnections();
+            a.chat.updateList(a.chat.list);
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+          expect(a.chat.forgetfulDataRelays, {one.url});
+        },
+      );
+
+      test('what another device did not send there yet is not lost', () async {
+        await withData(store: store);
+        await quit();
+        await launchAndCheck();
+        // what this device read elsewhere
+        final foreign = await sealData(
+          aliceData,
+          kind: kDataRecordKind,
+          content: const {},
+          createdAt: 1,
+        );
+        for (var i = 0; i < 3; i++) {
+          await quit();
+          one.events.removeWhere((event) => event.id == foreign.id);
+          await store.write(Tables.dataEvents, {
+            foreign.id: foreign.toJsonString(),
+          });
+          final a = await launch();
+          await until(() => idsOn(one).contains(foreign.id));
+          expect(a.chat.forgetfulDataRelays, isEmpty);
+          expect((await lastCheck())?['hasLost'] ?? false, isFalse);
+        }
+      });
+
+      test('one that does not answer is left as it is', () async {
+        await withData(store: store);
+        await quit();
+        await launchAndCheck();
+        final before = await lastCheck();
+        await quit();
+        one.answerRequests = false;
+        one.events.clear();
+
+        final a = await launch();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect(await lastCheck(), before);
+        expect(a.chat.forgetfulDataRelays, isEmpty);
+        expect(idsOn(one), isEmpty);
+      });
     });
   });
 

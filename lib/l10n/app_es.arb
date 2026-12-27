@@ -300,6 +300,8 @@
   "dataRelaysBody": "Donde tus claves de datos guardan sus datos cifrados. Son los relays privados de tu identidad: otras apps también los usan.",
   "dataRelayRefuses": "Rechaza tu clave de datos",
   "dataRelaysRefuseHelp": "Si este relay es solo para sus miembros, dale el npub de tu clave de datos y vuelve a intentarlo. Si no, reemplázalo.",
+  "dataRelayForgets": "No conserva tus datos",
+  "dataRelayForgetsHelp": "Perdió tus datos más de una vez. Este dispositivo aún los tiene y los copia al relay que elijas en su lugar.",
   "chooseDataRelays": "Elige tus relays de datos",
   "chooseDataRelaysBody": "Guardan tus datos, cifrados: una copia de los mensajes que envías y recibes, tus borradores, lo que has leído.",
   "chooseDataRelaysAdvice": "Lo mejor es un relay tuyo, o uno que no dé tus datos a nadie más. Es preferible que no sean tus relays de mensajes, que verían a la vez tu identidad y tu clave de datos.",
