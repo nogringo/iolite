@@ -230,7 +230,7 @@ void main() {
     final run = BackgroundRun(() => lookupAppLocalizations(const Locale('en')));
     await run.keep();
     expect(asked.single.arguments, {
-      'title': 'Connected to your message relays',
+      'title': 'Waiting for your messages',
       'channelName': 'Connection',
     });
     asked.clear();

@@ -188,7 +188,7 @@ void main() {
     await show(tester, width: 1200);
     session.notifyListeners();
     await tester.pumpAndSettle();
-    expect(find.text('Back up data key'), findsOneWidget);
+    expect(find.text('Back up messages'), findsOneWidget);
     expect(find.text('Back up account'), findsNothing);
   });
 

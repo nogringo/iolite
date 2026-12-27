@@ -549,7 +549,11 @@ class _SignerFormState extends State<SignerForm> {
       controller: _secret,
       autofocus: autofocus,
       obscureText: true,
-      decoration: InputDecoration(labelText: label, helperText: helper),
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: helper,
+        helperMaxLines: 3,
+      ),
       textInputAction: _isEncrypted
           ? TextInputAction.next
           : TextInputAction.done,

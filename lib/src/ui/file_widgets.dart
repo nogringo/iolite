@@ -42,9 +42,7 @@ String fileProblemText(
   String? details,
 ]) => switch (problem) {
   ChatFileProblem.tooLarge => l10n.fileTooLarge(kMaxFileBytes ~/ 1000000),
-  ChatFileProblem.tooLargeForServers => l10n.fileTooLargeForServers(
-    details ?? '',
-  ),
+  ChatFileProblem.tooLargeForServers => l10n.fileTooLargeForServers,
   ChatFileProblem.notUploaded => l10n.fileNotUploaded(details ?? ''),
   ChatFileProblem.notFound => l10n.fileNotFound,
   ChatFileProblem.gone => l10n.fileGone,

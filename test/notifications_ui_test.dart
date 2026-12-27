@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/config.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
@@ -57,6 +58,7 @@ void main() {
   late FakeDevice device;
   late PushSubscriptions push;
   late bool isCalling;
+  late bool isIoliteCalling;
   FakeBackground? background;
   final toOpen = ValueNotifier<NotificationTarget?>(null);
 
@@ -102,9 +104,14 @@ void main() {
         cache: chat.dmRelaysFetcher.cache,
       ),
       client: MockClient(
-        (_) async => http.Response(
+        (request) async => http.Response(
           jsonEncode({
-            'supported_nips': [if (isCalling) '9a'],
+            'supported_nips': [
+              if (request.url.host == Uri.parse(ioliteRelay).host
+                  ? isIoliteCalling
+                  : isCalling)
+                '9a',
+            ],
           }),
           200,
         ),
@@ -154,6 +161,7 @@ void main() {
     relay = MockRelay();
     device = FakeDevice();
     isCalling = true;
+    isIoliteCalling = false;
     background = null;
     toOpen.value = null;
   });
@@ -219,7 +227,7 @@ void main() {
     }
 
     await openDialog();
-    expect(find.textContaining('iolite.example'), findsOneWidget);
+    expect(find.textContaining('not who wrote it'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Turn on'));
     await until(tester, () => push.isOn(chat.me));
     await tester.pumpAndSettle();
@@ -288,15 +296,40 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('message relays that cannot are said so', (tester) async {
+  final failure = find.text('Notifications do not work for now.');
+
+  testWidgets('message relays that cannot are only named in the details', (
+    tester,
+  ) async {
     isCalling = false;
     await show(tester);
     await tester.tap(turnOn);
-    await until(
-      tester,
-      () => find.textContaining('None of your message').evaluate().isNotEmpty,
-    );
-    expect(find.text('Try again'), findsNothing);
+    await until(tester, () => failure.evaluate().isNotEmpty);
+    expect(find.textContaining('relay'), findsNothing);
+    expect(chat.identityRelays, [relay.url]);
+
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    expect(find.textContaining('None of your message relays'), findsOneWidget);
+
+    isCalling = true;
+    await tester.tap(find.text('Try again'));
+    await until(tester, () => push.isOn(chat.me));
+    await close(tester);
+  });
+
+  testWidgets('the relay of iolite joins message relays that cannot', (
+    tester,
+  ) async {
+    isCalling = false;
+    isIoliteCalling = true;
+    await show(tester);
+    await tester.tap(turnOn);
+    await until(tester, () => chat.identityRelays.length == 2);
+    expect(chat.identityRelays, [relay.url, ioliteRelay]);
+    // it is out of reach of the tests
+    await until(tester, () => failure.evaluate().isNotEmpty);
+    expect(chat.identityRelays, hasLength(2));
     await close(tester);
   });
 

@@ -12,6 +12,7 @@ import 'src/self_list.dart';
 import 'src/services.dart';
 import 'src/ui/call_layer.dart';
 import 'src/ui/data_relays_screen.dart';
+import 'src/ui/form_widgets.dart';
 import 'src/ui/home_screen.dart';
 import 'src/ui/identity_menu.dart';
 import 'src/ui/keyring_screen.dart';
@@ -149,6 +150,7 @@ class _Root extends StatelessWidget {
             session: session,
             title: context.l10n.dataKeysUnreadable,
             body: _problemText(context.l10n, session.problem),
+            details: _detailsOf(context.l10n, session.problem),
             onRetry: session.refresh,
           ),
           SessionStatus.needsDataKey => SetupScreen(session: session),
@@ -174,22 +176,33 @@ String _problemText(
 ) => switch (unknown) {
   null => '',
   SelfListUnknown(:final problem, :final detail) => switch (problem) {
-    SelfListProblem.relaysNotRead => l10n.relaysNotRead(detail),
+    SelfListProblem.relaysNotRead => l10n.checkConnection,
     SelfListProblem.notDecrypted => l10n.listNotDecrypted(detail),
     SelfListProblem.malformed => l10n.listMalformed(detail),
   },
+};
+
+String? _detailsOf(
+  AppLocalizations l10n,
+  SelfListUnknown<DataKeyList>? unknown,
+) => switch (unknown) {
+  SelfListUnknown(problem: SelfListProblem.relaysNotRead, :final detail) =>
+    l10n.relaysNotRead(detail),
+  _ => null,
 };
 
 class _Message extends StatelessWidget {
   final Session session;
   final String title;
   final String body;
+  final String? details;
   final VoidCallback? onRetry;
 
   const _Message({
     required this.session,
     required this.title,
     required this.body,
+    this.details,
     this.onRetry,
   });
 
@@ -214,6 +227,7 @@ class _Message extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(body),
+              if (details case final details?) Details(details),
               const SizedBox(height: 24),
               if (onRetry != null)
                 FilledButton(

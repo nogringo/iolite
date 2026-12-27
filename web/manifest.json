@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#FBFAFD",
     "theme_color": "#FBFAFD",
-    "description": "Private messages on Nostr. Your identity signs what others read. A separate key keeps what only you read.",
+    "description": "Private messages, files and calls, with no email and no phone number.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

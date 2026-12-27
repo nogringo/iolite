@@ -1574,19 +1574,10 @@ class _ChatViewState extends State<ChatView> {
             ),
           if (_chat.unannouncedIn(_conversation) case final unannounced
               when unannounced.isNotEmpty)
-            _ComposerBar(
-              text: Semantics(
-                liveRegion: true,
-                child: !isGroup
-                    ? Text(l10n.personUnannounced)
-                    : _Names(
-                        profiles: widget.profiles,
-                        pubkeys: unannounced,
-                        builder: (names) =>
-                            Text(l10n.membersUnannounced(names)),
-                      ),
-              ),
-              action: null,
+            _UnannouncedBar(
+              profiles: widget.profiles,
+              pubkeys: unannounced,
+              isGroup: isGroup,
             ),
           if (_attachments.isNotEmpty || _coming > 0) _waitingFiles(),
           if (_replyTo case final replyTo?)
@@ -1988,6 +1979,57 @@ class _ComposerBar extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Says that [pubkeys] may miss the messages, and why once asked.
+class _UnannouncedBar extends StatefulWidget {
+  final Profiles profiles;
+  final Set<String> pubkeys;
+  final bool isGroup;
+
+  const _UnannouncedBar({
+    required this.profiles,
+    required this.pubkeys,
+    required this.isGroup,
+  });
+
+  @override
+  State<_UnannouncedBar> createState() => _UnannouncedBarState();
+}
+
+class _UnannouncedBarState extends State<_UnannouncedBar> {
+  var _isDetailed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return _ComposerBar(
+      text: Semantics(
+        liveRegion: true,
+        child: !widget.isGroup
+            ? Text(
+                _isDetailed
+                    ? l10n.personUnannounced
+                    : l10n.personMayMissMessages,
+              )
+            : _Names(
+                profiles: widget.profiles,
+                pubkeys: widget.pubkeys,
+                builder: (names) => Text(
+                  _isDetailed
+                      ? l10n.membersUnannounced(names)
+                      : l10n.membersMayMissMessages(names),
+                ),
+              ),
+      ),
+      action: _isDetailed
+          ? null
+          : TextButton(
+              onPressed: () => setState(() => _isDetailed = true),
+              child: Text(l10n.details),
+            ),
+    );
+  }
 }
 
 /// What tells a stranger from someone whose name and picture they took. Their

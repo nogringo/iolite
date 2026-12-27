@@ -47,7 +47,8 @@
     "description": "Read by a screen reader as the sender of a message the user wrote"
   },
 
-  "dataKeysUnreadable": "Your data keys can't be read right now",
+  "dataKeysUnreadable": "Your messages can't be read right now",
+  "checkConnection": "Check your connection, then try again.",
   "relaysNotRead": "The relays could not be read: {detail}",
   "@relaysNotRead": {
     "description": "Why the data key list is unknown. The detail comes from the relays, in English",
@@ -116,7 +117,7 @@
     "description": "Takes the place of getStarted for a user who is logged in and adds an account"
   },
   "getStartedHint": "Creates an account right away. Nothing to fill in.",
-  "haveKey": "I already have a Nostr key",
+  "haveKey": "I already have an account",
   "invited": "You are invited to talk on iolite.",
   "@invited": {
     "description": "On the first screen of someone who opened the address of a user whose name is not known"
@@ -139,8 +140,8 @@
     }
   },
   "logIn": "Log in",
-  "loginKey": "Your Nostr key",
-  "loginKeyHint": "nsec, backup or bunker:// address",
+  "loginKey": "Your backup",
+  "loginKeyHint": "Coming from another Nostr app? Paste your nsec or your bunker:// address.",
   "@loginKeyHint": {
     "description": "Under the field of the login: what it takes"
   },
@@ -157,7 +158,11 @@
   "lastStepBody": "iolite sets up a copy of your messages that only you can read.",
   "signerAsksToApprove": "Your signer will ask you to approve.",
   "continueSetup": "Continue",
-  "haveDataKey": "I already have a data key",
+  "haveDataKey": "I already have the backup of my messages",
+  "messagesBackup": "The backup of your messages",
+  "@messagesBackup": {
+    "description": "The title of the screen where the user points at the data key they already have"
+  },
   "relaysSilentAtSetup": "{count, plural, =1{One of your relays did not answer} other{{count} of your relays did not answer}}: {relays}. If you have already used iolite elsewhere, try again later: continuing now could make you lose the copy of your messages.",
   "@relaysSilentAtSetup": {
     "description": "Shown before iolite makes a data key for an identity that may already have one",
@@ -251,7 +256,7 @@
       "query": {"type": "String"}
     }
   },
-  "notAPubkey": "\"{input}\" is not an npub, nprofile, hex key or name@domain address.",
+  "notAPubkey": "\"{input}\" is not an address.",
   "@notAPubkey": {
     "placeholders": {
       "input": {"type": "String"}
@@ -264,7 +269,7 @@
       "address": {"type": "String"}
     }
   },
-  "addressNotLookedUp": "\"{address}\" could not be looked up. Try again, or ask this person for their npub.",
+  "addressNotLookedUp": "\"{address}\" could not be looked up. Try again later.",
   "@addressNotLookedUp": {
     "description": "The domain of a name@domain address (NIP-05) did not answer, or its answer could not be read",
     "placeholders": {
@@ -360,9 +365,20 @@
   },
   "personUnreachable": "This person has not said where they receive messages. Nothing can be sent to them for now.",
   "groupUnreachable": "Nobody in this group has said where they receive messages. Nothing can be sent for now.",
-  "membersUnreachable": "Your messages will not reach {names}: no message relays announced.",
+  "membersUnreachable": "{names} will not receive your messages.",
   "@membersUnreachable": {
     "description": "Above the message field of a group, when no relay takes messages for some of its members",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "personMayMissMessages": "This person may not see your messages.",
+  "@personMayMissMessages": {
+    "description": "Above the message field, next to a button that shows personUnannounced"
+  },
+  "membersMayMissMessages": "{names} may not see your messages.",
+  "@membersMayMissMessages": {
+    "description": "Above the message field of a group, next to a button that shows membersUnannounced",
     "placeholders": {
       "names": {"type": "String"}
     }
@@ -533,20 +549,18 @@
       "megabytes": {"type": "int"}
     }
   },
-  "fileTooLargeForServers": "No file server takes a file this large: {servers}",
+  "fileTooLargeForServers": "This file is too large.",
   "@fileTooLargeForServers": {
-    "placeholders": {
-      "servers": {"type": "String", "example": "files.example.com, media.example.com"}
-    }
+    "description": "When every file server refuses it for its size"
   },
-  "fileNotUploaded": "No file server took the file: {details}",
+  "fileNotUploaded": "The file could not be sent: {details}",
   "@fileNotUploaded": {
     "placeholders": {
       "details": {"type": "String"}
     }
   },
-  "fileNotFound": "This file is no longer on its servers.",
-  "fileGone": "This file is no longer on its servers: some keep files for four weeks only.",
+  "fileNotFound": "This file is no longer available.",
+  "fileGone": "This file is no longer available: some are kept for four weeks only.",
   "fileDamaged": "This file is damaged and cannot be opened.",
   "fileNotRead": "This file could not be read.",
   "fileNotSaved": "This file could not be saved.",
@@ -682,7 +696,7 @@
     "description": "Label of the field where the backup of the account is pasted"
   },
   "backUpAccount": "Back up account",
-  "backUpDataKey": "Back up data key",
+  "backUpDataKey": "Back up messages",
   "notBackedUpYet": "Not backed up yet",
   "backedUp": "Backed up",
   "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
@@ -690,7 +704,7 @@
   "@ownKeyBackupNotice": {
     "description": "Takes the place of backupNotice for someone who logged in with their own nsec"
   },
-  "dataKeyBackupNotice": "Your data key is only on this device. Back it up so you don't lose the copy of your messages.",
+  "dataKeyBackupNotice": "The key that opens your messages is only on this device. Back it up so you don't lose them.",
   "backupWhy": "iolite keeps the keys of this account on this device only. If you lose it without a backup, nobody can give you the account back.",
   "backupWhyInBrowser": "iolite keeps the keys of this account in this browser only. If you clear its data without a backup, nobody can give you the account back.",
   "@backupWhyInBrowser": {
@@ -700,11 +714,11 @@
   "@backupWhyOwnKey": {
     "description": "Takes the place of backupWhy for someone who logged in with their own nsec"
   },
-  "backupHow": "Paste the backup into your password manager. Whoever has it can write as you and read your messages. To restore it on another device, choose \"I already have a Nostr key\" there.",
+  "backupHow": "Paste the backup into your password manager. Whoever has it can write as you and read your messages. To restore it on another device, choose \"I already have an account\" there.",
   "@backupHow": {
     "description": "Quotes haveKey"
   },
-  "dataKeyBackupHow": "Whoever has it can read your messages, but cannot write as you. On another device, paste it when iolite asks for your data key.",
+  "dataKeyBackupHow": "Whoever has it can read your messages, but cannot write as you. On another device, paste it when iolite asks for the backup of your messages.",
   "copyBackup": "Copy the backup",
   "backupIdentityLine": "iolite, identity: {nsec}",
   "@backupIdentityLine": {
@@ -726,14 +740,22 @@
   "deleteAccount": "Delete account",
   "deleteAccountTitle": "Delete this account?",
   "deleteFromDevice": "From this device",
-  "deleteFromDeviceBody": "Its keys and its messages are erased here. Nothing changes on Nostr, and its key opens it again.",
-  "deleteFromNostr": "From this device and from Nostr",
-  "deleteFromNostrBody": "Relays are also asked to erase all that this account published in every Nostr app: profile, posts, messages. People keep the messages they received from it, and so do your other devices until you delete the account there.",
+  "deleteFromDeviceBody": "The account and its messages are erased here. Nothing changes elsewhere, and you can log in to it again.",
+  "deleteFromNostr": "Everywhere",
+  "deleteFromNostrBody": "What this account published in every app is also erased wherever possible: profile, posts, messages. People keep the messages they received from it, and so do your other devices until you delete the account there.",
   "deletionUnderstood": "I understand that nobody can undo this",
-  "deleteNotBackedUp": "This account is not backed up. Without its keys, nobody can open it again.",
-  "deleteDataKeyNotBackedUp": "Your data key is not backed up. Without it, the copy of your messages is lost.",
-  "noRelayDeleted": "No relay accepted the request, so the account is still here. Check your connection and try again.",
+  "deleteNotBackedUp": "This account is not backed up. Without a backup, nobody can open it again.",
+  "deleteDataKeyNotBackedUp": "Your messages are not backed up. Without a backup, they are lost.",
+  "noRelayDeleted": "The account could not be deleted everywhere, so it is still here. Check your connection and try again.",
   "accountDeleted": "Account deleted",
+  "publishedErased": "What this account published is erased too.",
+  "@publishedErased": {
+    "description": "Once an account is deleted everywhere, when every relay says that it erases what the account published"
+  },
+  "publishedMayRemain": "Some of what this account published may remain online.",
+  "@publishedMayRemain": {
+    "description": "Once an account is deleted everywhere, when some relays may keep what the account published"
+  },
   "relaysErasedAll": "{erased, plural, =0{No relay says that it erases everything} =1{1 relay erases everything} other{{erased} relays erase everything}}, out of the {asked} that were asked.",
   "@relaysErasedAll": {
     "description": "Relays that announce NIP-62 and accepted the request",
@@ -1038,12 +1060,12 @@
   "detailsArePublic": "Public, like the rest of the report",
   "alsoBlock": "Also block this account",
   "alsoDeleteConversation": "Also delete the conversation",
-  "alsoDeleteConversationHelper": "All the messages, yours included, leave your devices and your message relays for good. The other person keeps them.",
+  "alsoDeleteConversationHelper": "All the messages, yours included, leave all your devices for good. The other person keeps them.",
   "blockTitle": "Block this account?",
   "blockBody": "Their messages are hidden, in groups too, until you unblock them.",
-  "reportIsPublic": "This report is public and comes from you. Relays and apps do what they want with it.",
+  "reportIsPublic": "This report is public and comes from you. Apps do what they want with it.",
   "nobodyBlocked": "You have not blocked anyone.",
-  "blockedListBody": "Their messages are hidden. This list is kept by your data keys: only you can read it.",
+  "blockedListBody": "Their messages are hidden. Only you can read this list.",
 
   "bunkerAsksApproval": "Your bunker asks you to approve at:",
   "@bunkerAsksApproval": {
@@ -1056,7 +1078,7 @@
       "count": { "type": "int" }
     }
   },
-  "dataSignerWaiting": "{count, plural, =1{Approve the request in your data key signer} other{Approve the {count} requests in your data key signer}}",
+  "dataSignerWaiting": "{count, plural, =1{Approve the request in the signer that keeps your messages} other{Approve the {count} requests in the signer that keeps your messages}}",
   "@dataSignerWaiting": {
     "placeholders": {
       "count": { "type": "int" }
@@ -1073,7 +1095,7 @@
   },
   "wrongPassword": "Wrong password, or a damaged ncryptsec.",
   "notABunkerAddress": "This is not a complete bunker:// address. Copy it again from your signer.",
-  "notAPrivateKey": "This is not an nsec, an ncryptsec or a backup of iolite. Check that you copied all of it.",
+  "notAPrivateKey": "This is neither a backup nor a key. Check that you copied all of it.",
   "isAnNpub": "This is an npub, the public part of a key. Paste the nsec, or use a signer app.",
   "createKeyOnDevice": "Create a key on this device",
   "createKeyOnDeviceHint": "Fastest. You save its nsec in your password manager.",
@@ -1090,9 +1112,9 @@
   "pasteBunker": "Paste a bunker address",
   "pasteBunkerDataHint": "The bunker:// address of your data account, not your identity.",
   "pasteNsec": "Paste an nsec",
-  "pasteNsecDataHint": "For a data key you already saved. Also takes an ncryptsec.",
+  "pasteNsecDataHint": "For a key you already saved. Also takes an ncryptsec.",
   "saveKeyBeforeContinue": "Save this key before you continue",
-  "dataKeyBackupBody": "It opens the copy of your messages, your drafts and your read markers. iolite never publishes it, so your password manager is the only way to get it back on another device.",
+  "dataKeyBackupBody": "This key opens the copy of your messages, your drafts and your read markers. iolite never publishes it, so your password manager is the only way to get it back on another device.",
   "nsecOrNcryptsec": "nsec or ncryptsec",
   "password": "Password",
   "useThisKey": "Use this key",
@@ -1178,14 +1200,14 @@
     }
   },
   "noWalletOpened": "No wallet opened on this device. Copy the invoice to pay it from another one.",
-  "removeMessageBody": "It leaves your devices and your message relays. The others keep it.",
+  "removeMessageBody": "It leaves all your devices. The others keep it.",
   "deleteConversation": "Delete the conversation",
   "deleteConversationTitle": "Delete this conversation?",
-  "deleteConversationBody": "All its messages leave your devices and your message relays. The others keep them. It comes back if someone writes there again.",
-  "deleteNotesBody": "All it holds leaves your devices and your data relays.",
+  "deleteConversationBody": "Its messages leave all your devices. The others keep them. It comes back if someone writes there again.",
+  "deleteNotesBody": "Everything in it leaves all your devices.",
   "scanQrCode": "Scan a QR code",
-  "scanHelper": "Show the camera the QR code of a Nostr profile.",
-  "codeNamesNobody": "This code is not the one of a Nostr profile.",
+  "scanHelper": "Point the camera at the QR code of the person.",
+  "codeNamesNobody": "This is not the QR code of a person.",
   "cameraRefused": "iolite may not use the camera. Allow it in the settings of your device, then try again.",
   "cameraFailed": "The camera did not start: {error}",
   "@cameraFailed": {
@@ -1193,7 +1215,7 @@
       "error": { "type": "String" }
     }
   },
-  "linkNamesNobody": "iolite opens the Nostr links of people only.",
+  "linkNamesNobody": "This link does not lead to a person.",
   "messageRequests": "Message requests",
   "requests": "Requests",
   "@requests": {
@@ -1221,41 +1243,31 @@
   },
   "notificationsOffer": "iolite can tell you about new messages while it is closed.",
   "notificationsBroken": "This device is no longer told about new messages.",
+  "notificationsFailed": "Notifications do not work for now.",
+  "@notificationsFailed": {
+    "description": "When a push server or the message relays are the reason, which a button next to it shows"
+  },
   "turnOn": "Turn on",
   "turnOff": "Turn off",
   "notificationsOff": "iolite can tell you about new messages while it is closed. An app you choose receives the notifications for it.",
   "notificationsOffBrowser": "iolite can tell you about new messages while it is closed. Your browser receives the notifications for it.",
   "notificationsOffApple": "iolite can tell you about new messages while it is closed. Apple delivers the notifications for it.",
-  "notificationsPrivacy": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. The app that receives the notifications only knows when one comes.",
+  "notificationsPrivacy": "The services that carry your notifications know when a message reaches you, not who wrote it or what it says.",
   "@notificationsPrivacy": {
-    "placeholders": {
-      "server": { "type": "String" }
-    }
+    "description": "The message relays, the push server and what delivers its pushes: Apple, a browser or an Android app"
   },
   "notificationsOn": "This device is told about new messages, even while iolite is closed.",
-  "notificationsOffConnected": "iolite can tell you about new messages while it is closed. No app on this device receives notifications for it, so it would stay connected to your message relays by itself. Android then shows a permanent notification, which you can hide.",
+  "notificationsOffConnected": "iolite can tell you about new messages while it is closed. No app on this device receives notifications for it, so it would stay connected by itself. Android then shows a permanent notification, which you can hide.",
   "connectionCostOff": "An app such as ntfy or Sunup uses less battery. With one installed, iolite uses it instead.",
-  "notificationsOnConnected": "iolite stays connected to your message relays to tell you about new messages, even while it is closed. You can hide the permanent notification in the settings of Android.",
+  "notificationsOnConnected": "iolite stays connected to tell you about new messages, even while it is closed. You can hide the permanent notification in the settings of Android.",
   "connectionCostOn": "An app such as ntfy or Sunup uses less battery. Once you have one, turn the notifications off, then on again.",
-  "connectedToRelays": "Connected to your message relays",
+  "connectedToRelays": "Waiting for your messages",
   "@connectedToRelays": {
     "description": "The permanent notification of Android while iolite listens to the message relays by itself"
   },
   "connection": "Connection",
   "@connection": {
     "description": "Name of the channel of that notification in the settings of Android, next to Messages and Calls"
-  },
-  "notificationsPrivacyBrowser": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. The push service of your browser only knows when one comes.",
-  "@notificationsPrivacyBrowser": {
-    "placeholders": {
-      "server": { "type": "String" }
-    }
-  },
-  "notificationsPrivacyApple": "Your message relays and {server} know when a message reaches you, not who wrote it or what it says. Apple only knows when one comes.",
-  "@notificationsPrivacyApple": {
-    "placeholders": {
-      "server": { "type": "String" }
-    }
   },
   "notificationsTurningOn": "Turning the notifications on",
   "trayOpen": "Open iolite",
@@ -1281,12 +1293,6 @@
   "pushNothingCameBrowser": "Nothing came through yet. Keep this page open, then try again.",
   "pushNothingCameApple": "Nothing came through yet. Check that this device is online, then try again.",
   "pushNoRelay": "None of your message relays can tell a device about new messages.",
-  "pushNoRelayButOne": "None of your message relays can tell a device about new messages. {relay} can: people would also write to you there.",
-  "@pushNoRelayButOne": {
-    "placeholders": {
-      "relay": { "type": "String" }
-    }
-  },
   "pushRelaysSilent": "Your message relays didn't answer. Try again later.",
   "pushRelaysRefused": "Your message relays refused: {detail}",
   "@pushRelaysRefused": {
@@ -1301,7 +1307,7 @@
       "count": { "type": "int" }
     }
   },
-  "deleteRequestsBody": "All their messages leave your devices and your message relays. A request comes back if someone writes there again.",
+  "deleteRequestsBody": "Their messages leave all your devices. A request comes back if someone writes there again.",
   "requestFromPerson": "You do not follow this person and never wrote to them. Answering accepts the conversation.",
   "requestFromGroup": "You do not follow the people who write here and never wrote to them. Answering accepts the conversation.",
   "accept": "Accept",
@@ -1323,7 +1329,7 @@
   "voiceMessage": "Voice message",
   "microphoneRefused": "iolite has no access to the microphone. Allow it in the settings of this device.",
   "notRecorded": "The recording did not work.",
-  "fileWaiting": "No file server answers. It will be sent once one does.",
+  "fileWaiting": "It will be sent as soon as possible.",
   "metadataKept": "iolite could not remove where and when it was taken.",
 
   "sendLater": "Send later",
@@ -1333,17 +1339,14 @@
   },
   "date": "Date",
   "time": "Time",
-  "scheduleNote": "{count, plural, =1{A scheduler keeps it encrypted until then, and sends it even if your devices are off. It knows who it is for and when, not who writes it nor what it says.} other{The schedulers keep it encrypted until then, and send it even if your devices are off. They know who it is for and when, not who writes it nor what it says.}}",
+  "scheduleNote": "It will go out even if your devices are off.",
   "@scheduleNote": {
-    "description": "A scheduler is a service on the network that sends a message at the time it is told",
-    "placeholders": {
-      "count": { "type": "int" }
-    }
+    "description": "Under the time a message is to be sent at"
   },
   "scheduleNoteToSelf": "It shows up then in this conversation, on all your devices.",
   "schedulePast": "This time has passed. Pick a later one.",
   "scheduleNowhere": "iolite could not find where to send it. Try again later.",
-  "schedulerUnreachable": "No scheduler answered. Try again later.",
+  "schedulerUnreachable": "It could not be scheduled. Try again later.",
   "schedulerRefused": "The scheduler refused it: {reason}",
   "@schedulerRefused": {
     "placeholders": {
@@ -1385,15 +1388,12 @@
       "text": { "type": "String" }
     }
   },
-  "scheduleTakingBack": "Being cancelled, waiting for {names}",
+  "scheduleTakingBack": "Being cancelled",
   "@scheduleTakingBack": {
-    "description": "In place of the time of a scheduled message, until each scheduler confirms that it will not send it",
-    "placeholders": {
-      "names": { "type": "String" }
-    }
+    "description": "In place of the time of a scheduled message, until each scheduler confirms that it will not send it"
   },
-  "scheduleDropped": "The scheduler will not send it.",
-  "scheduleDroppedBecause": "The scheduler will not send it: {reason}",
+  "scheduleDropped": "It will not be sent.",
+  "scheduleDroppedBecause": "It will not be sent: {reason}",
   "@scheduleDroppedBecause": {
     "placeholders": {
       "reason": { "type": "String" }
@@ -1405,6 +1405,10 @@
     "placeholders": {
       "count": { "type": "int" }
     }
+  },
+  "schedulersBody": "Where the messages you send later wait, encrypted, until their time. A scheduler knows who each one is for and when, not who writes it nor what it says.",
+  "@schedulersBody": {
+    "description": "What schedulers are for, in the Advanced settings"
   },
   "schedulersHelper": "With several of them, {max} at most, a message goes out even if one is down. Each learns who your scheduled messages are for and when, so pick only services you trust. iolite tries them before using them.",
   "@schedulersHelper": {
@@ -1522,9 +1526,9 @@
   "callNotConnected": "The two devices did not find a way to each other. Another network may let them.",
   "callExposed": "On a Mac, a call goes around your VPN, and the other would learn your IP address. Call from a phone, or turn the VPN off for the time of the call.",
   "callNotThroughVpn": "The call did not get through your VPN. iolite does not go around it, or the other would learn your IP address.",
-  "callWithoutRelay": "Your IP address stays hidden in calls, and no server was there to carry this one. Try again, or stop hiding it in the settings.",
+  "callWithoutRelay": "This call could not be made with your IP address hidden. Try again, or stop hiding it in the settings.",
   "hideAddress": "Hide your IP address in calls",
   "hideAddressHint": "Your calls then go through a server, which cannot hear you. The other person sees the address of that server, not yours.",
-  "hideAddressUnavailable": "None of your message relays carries calls: with this on, you cannot call.",
+  "hideAddressUnavailable": "Not available for now: with this on, you cannot call.",
   "callLost": "The connection was lost."
 }

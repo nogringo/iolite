@@ -209,7 +209,7 @@ void main() {
       ..hidesAddress = true;
     await offer(tester, callId: 'three');
     await press(tester, find.text('Answer'));
-    expect(find.textContaining('stays hidden in calls'), findsOneWidget);
+    expect(find.textContaining('with your IP address hidden'), findsOneWidget);
     await press(tester, find.text('Close'));
     await end(tester);
   });

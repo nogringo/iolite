@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'l10n.dart';
+
 /// Secondary actions at the start and the main one at the end, on one line
 /// when it fits and stacked when it does not.
 class SplitActions extends StatelessWidget {
@@ -36,6 +38,45 @@ class FoldedChoices extends StatelessWidget {
     collapsedShape: const Border(),
     children: [child],
   );
+}
+
+/// What few want to know, behind a button that gives way to it.
+class Details extends StatefulWidget {
+  final String text;
+
+  const Details(this.text, {super.key});
+
+  @override
+  State<Details> createState() => _DetailsState();
+}
+
+class _DetailsState extends State<Details> {
+  /// What a text button keeps before its label.
+  static const _padding = 12.0;
+
+  var _isOpen = false;
+
+  @override
+  Widget build(BuildContext context) => _isOpen
+      ? Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              widget.text,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        )
+      : Transform.translate(
+          offset: const Offset(-_padding, 0),
+          child: TextButton(
+            onPressed: () => setState(() => _isOpen = true),
+            child: Text(context.l10n.details),
+          ),
+        );
 }
 
 /// Keeps the hint of a text field without a label as its name for screen

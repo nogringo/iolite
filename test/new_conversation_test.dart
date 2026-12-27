@@ -393,7 +393,7 @@ void main() {
     camera.see('https://example.com');
     await until(
       () => find
-          .text('This code is not the one of a Nostr profile.')
+          .text('This is not the QR code of a person.')
           .evaluate()
           .isNotEmpty,
     );
@@ -439,10 +439,7 @@ void main() {
 
     links.value = 'nostr:${Note('a' * 64).encode()}';
     await settle();
-    expect(
-      find.text('iolite opens the Nostr links of people only.'),
-      findsOneWidget,
-    );
+    expect(find.text('This link does not lead to a person.'), findsOneWidget);
     expect(openedWith(tester), {carol});
     expect(links.value, isNull);
     await finish(tester);
@@ -988,11 +985,11 @@ void main() {
     await openDialog(tester);
     await type(tester, Npub(carol).encode());
     await start(tester, 'bo');
-    expect(find.textContaining('"bo" is not an npub'), findsOneWidget);
+    expect(find.textContaining('"bo" is not an address'), findsOneWidget);
     expect(openedWith(tester), isNull);
 
     await type(tester, '');
-    expect(find.textContaining('"bo" is not an npub'), findsNothing);
+    expect(find.textContaining('"bo" is not an address'), findsNothing);
     await finish(tester);
   });
 
@@ -1036,7 +1033,7 @@ void main() {
     await type(tester, 'bob@example.com nobody');
     expect(canStart(tester), isFalse);
     await enter(tester);
-    expect(find.textContaining('"nobody" is not an npub'), findsOneWidget);
+    expect(find.textContaining('"nobody" is not an address'), findsOneWidget);
     expect(asked, isEmpty);
 
     await start(tester, 'bob@example.com, zed@example.com');

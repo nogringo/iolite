@@ -662,12 +662,19 @@ void main() {
     );
     await tester.pump();
     // the relays a stranger names are not asked
-    final notice = find.textContaining('go to the relays of their profile');
+    final notice = find.text('This person may not see your messages.');
     expect(chat.isRequest(conversation), isTrue);
     expect(notice, findsNothing);
 
     await tester.tap(find.text('Accept'));
     await until(() => notice.evaluate().isNotEmpty);
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    expect(
+      find.textContaining('go to the relays of their profile'),
+      findsOneWidget,
+    );
+    expect(find.text('Details'), findsNothing);
 
     await tester.enterText(find.byType(TextField), 'hello');
     await tester.pump();
@@ -751,8 +758,7 @@ void main() {
       ),
     );
     final unreachable = find.text(
-      'Your messages will not reach ${shortNpub(carol)}: no message relays '
-      'announced.',
+      '${shortNpub(carol)} will not receive your messages.',
     );
     await until(() => unreachable.evaluate().isNotEmpty);
 

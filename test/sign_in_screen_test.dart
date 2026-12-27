@@ -315,7 +315,7 @@ void main() {
     await paste(tester, 'nsec1abc');
     await tester.tap(logIn);
     await tester.pumpAndSettle();
-    expect(find.textContaining("Ce n'est ni un nsec"), findsOneWidget);
+    expect(find.textContaining("Ce n'est ni une sauvegarde"), findsOneWidget);
 
     final npub = Npub(_factory.generateKeyPair().publicKey).encode();
     await paste(tester, npub);

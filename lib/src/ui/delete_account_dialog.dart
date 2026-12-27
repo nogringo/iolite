@@ -119,8 +119,13 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (result != null)
+            if (result != null) ...[
               Text(
+                result.erased == result.asked
+                    ? l10n.publishedErased
+                    : l10n.publishedMayRemain,
+              ),
+              Details(
                 [
                   l10n.relaysErasedAll(result.erased, result.asked),
                   if (result.partial > 0)
@@ -128,6 +133,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                   if (result.silent > 0) l10n.silentRelaysAskedAgain,
                 ].join(' '),
               ),
+            ],
             if (_error != null) ...[
               if (result != null) const SizedBox(height: 12),
               ErrorText(_error!),

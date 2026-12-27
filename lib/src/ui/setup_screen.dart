@@ -206,7 +206,7 @@ class _OwnDataKeyScreen extends StatelessWidget {
                       Semantics(
                         header: true,
                         child: Text(
-                          l10n.addDataKey,
+                          l10n.messagesBackup,
                           style: theme.textTheme.headlineMedium,
                         ),
                       ),

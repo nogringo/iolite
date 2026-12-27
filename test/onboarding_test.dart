@@ -250,7 +250,7 @@ void main() {
         _factory.generateKeyPair(),
       ];
       await tester.pumpWidget(_app(LoginScreen(services: services)));
-      await tester.tap(find.text('I already have a Nostr key'));
+      await tester.tap(find.text('I already have an account'));
       await tester.pumpAndSettle();
 
       final l10n = lookupAppLocalizations(const Locale('en'));
@@ -499,11 +499,14 @@ void main() {
         await shown.future;
       });
       await settle(tester);
-      expect(find.textContaining('data key is only on this device'), findsOne);
+      expect(
+        find.textContaining('opens your messages is only on this device'),
+        findsOne,
+      );
 
       await tester.tap(find.text('Back up'));
       await settle(tester);
-      expect(find.text('Back up data key'), findsOneWidget);
+      expect(find.text('Back up messages'), findsOneWidget);
       await tester.tap(find.text('Copy the backup'));
       await tester.pump();
       expect(privateKeysIn(copied!), [
@@ -582,9 +585,7 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('is deleted from the device, or from Nostr too', (
-      tester,
-    ) async {
+    testWidgets('is deleted from the device, or everywhere', (tester) async {
       await open(tester);
       Future<void> openDialog() async {
         await tester.tap(find.byTooltip('Account'));
@@ -615,7 +616,7 @@ void main() {
       );
       expect(canDelete(), isTrue);
 
-      await tester.tap(find.text('From this device and from Nostr'));
+      await tester.tap(find.text('Everywhere'));
       await settle(tester);
       expect(canDelete(), isFalse);
       final understood = find.text('I understand that nobody can undo this');
@@ -625,13 +626,20 @@ void main() {
       await settle(tester);
       await tester.tap(delete);
       await settle(tester);
-      expect(find.textContaining('No relay accepted'), findsOneWidget);
+      expect(
+        find.textContaining('could not be deleted everywhere'),
+        findsOneWidget,
+      );
       expect(services.erased, isFalse);
 
       session.vanished = (asked: 4, erased: 1, partial: 2, silent: 1);
       await tester.tap(delete);
       await pumpUntil(() => delete.evaluate().isEmpty);
       expect(services.erased, isTrue);
+      expect(find.textContaining('may remain online'), findsOneWidget);
+      expect(find.textContaining('1 relay erases'), findsNothing);
+      await tester.tap(find.text('Details'));
+      await settle(tester);
       expect(
         find.text(
           '1 relay erases everything, out of the 4 that were asked. '

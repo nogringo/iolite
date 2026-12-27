@@ -30,6 +30,7 @@ import 'profile_widgets.dart';
 import 'relay_note.dart';
 import 'relay_tile.dart';
 import 'relays_dialog.dart';
+import 'scheduler_dialog.dart';
 import 'theme.dart';
 
 /// Who signs what, and where the data lives.
@@ -117,6 +118,7 @@ class KeysScreen extends StatelessWidget {
                       services: session.services,
                       dataRelays: chat?.dataRelays ?? const [],
                     ),
+                  if (chat != null) _Schedulers(chat),
                 ]),
                 const SizedBox(height: 40),
                 _Heading(
@@ -1374,6 +1376,33 @@ class _BlossomServersState extends State<_BlossomServers>
               folded: {l10n.otherBlossomServers: otherBlossomServers},
               onSave: _save,
             ),
+    );
+  }
+}
+
+/// Who holds the messages to send later.
+class _Schedulers extends StatelessWidget {
+  final ChatService chat;
+
+  const _Schedulers(this.chat);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return _ListSection(
+      axis: KeyAxis.identity,
+      icon: Icons.schedule_send_outlined,
+      title: l10n.schedulers(2),
+      summary: schedulerNames(chat, chat.schedulers),
+      body: l10n.schedulersBody,
+      onEdit: () => showSchedulersDialog(context, chat),
+      children: [
+        for (final scheduler in chat.schedulers)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(chat.schedulerNameOf(scheduler)),
+          ),
+      ],
     );
   }
 }

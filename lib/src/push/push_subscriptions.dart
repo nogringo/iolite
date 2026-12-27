@@ -638,6 +638,21 @@ class PushSubscriptions extends ChangeNotifier {
     );
   }
 
+  /// The message relays [pubkey] names, none without a list of them.
+  Future<List<RelayUrl>> messageRelaysOf(String pubkey) async =>
+      switch (await dmRelays.lookup(pubkey)) {
+        EventFound(:final event) => dmRelaysOf(event),
+        EventNotFound() => const [],
+        EventUnavailable(:final reason) => throw PushException(
+          PushProblem.relaysSilent,
+          reason,
+        ),
+      };
+
+  /// Whether [relay], among the message relays, would wake this device.
+  Future<bool> canWake(RelayUrl relay) async =>
+      await _callsPushServers(relay) ?? false;
+
   /// Null when [relay] does not say (NIP-11).
   Future<bool?> _callsPushServers(RelayUrl relay) async {
     try {

@@ -11,18 +11,11 @@ import 'l10n.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
 import 'payments.dart';
-import 'scheduler_dialog.dart';
 
 /// When [entry] goes out, or what keeps it from going out.
-String _statusOf(
-  BuildContext context,
-  ChatService chat,
-  ScheduledMessage entry,
-) {
+String _statusOf(BuildContext context, ScheduledMessage entry) {
   final l10n = context.l10n;
-  if (entry.isWithdrawing) {
-    return l10n.scheduleTakingBack(schedulerNames(chat, entry.holders));
-  }
+  if (entry.isWithdrawing) return l10n.scheduleTakingBack;
   if (entry.refusal case final reason?) {
     return reason.isEmpty
         ? l10n.scheduleDropped
@@ -34,6 +27,14 @@ String _statusOf(
     TimeOfDay.fromDateTime(at).format(context),
   );
 }
+
+String _problemText(AppLocalizations l10n, ScheduleException e) =>
+    switch (e.problem) {
+      ScheduleProblem.recipientNotFound => l10n.scheduleNowhere,
+      ScheduleProblem.refused => l10n.notScheduled(e.details),
+      ScheduleProblem.unreachable ||
+      ScheduleProblem.schedulerNotFound => l10n.schedulerUnreachable,
+    };
 
 /// What stands for the message of [entry]: its text, or what its file is.
 String scheduledExcerpt(
@@ -138,7 +139,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
     try {
       await widget.onSchedule(_at, transfer);
     } on ScheduleException catch (e) {
-      error = scheduleProblemText(l10n, e);
+      error = _problemText(l10n, e);
     } on ChatFileException catch (e) {
       isStopped = e.problem == ChatFileProblem.stopped;
       if (!isStopped) error = fileProblemText(l10n, e.problem, e.details);
@@ -188,37 +189,15 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
                   subtitle: Text(TimeOfDay.fromDateTime(_at).format(context)),
                   onTap: _sending ? null : _pickTime,
                 ),
-                if (!toSelf)
-                  ListenableBuilder(
-                    listenable: chat,
-                    builder: (context, _) => ListTile(
-                      shape: _rowShape,
-                      leading: const Icon(Icons.cloud_queue),
-                      title: Text(l10n.schedulers(chat.schedulers.length)),
-                      subtitle: Text(
-                        schedulerNames(chat, chat.schedulers),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: _sending
-                          ? null
-                          : () => showSchedulersDialog(context, chat),
-                    ),
-                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ListenableBuilder(
-                        listenable: chat,
-                        builder: (_, _) => Text(
-                          toSelf
-                              ? l10n.scheduleNoteToSelf
-                              : l10n.scheduleNote(chat.schedulers.length),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                      Text(
+                        toSelf ? l10n.scheduleNoteToSelf : l10n.scheduleNote,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                       if (_error case final error?) ...[
@@ -307,7 +286,7 @@ class ScheduledBar extends StatelessWidget {
                     children: [
                       Text(
                         entries.length == 1
-                            ? _statusOf(context, chat, next)
+                            ? _statusOf(context, next)
                             : context.l10n.scheduledCount(entries.length),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -393,7 +372,7 @@ class ScheduledDialog extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        _statusOf(context, chat, entry),
+        _statusOf(context, entry),
         style: isRefused
             ? TextStyle(color: Theme.of(context).colorScheme.error)
             : null,

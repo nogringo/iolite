@@ -722,9 +722,7 @@ void main() {
     await scene.openMenu('Message actions');
     await scene.pick('Delete');
     expect(
-      find.text(
-        'It leaves your devices and your message relays. The others keep it.',
-      ),
+      find.text('It leaves all your devices. The others keep it.'),
       findsOneWidget,
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
@@ -1163,10 +1161,7 @@ void main() {
     );
     await scene.show(me, conversation);
     expect(find.text('PDF, 4 kB'), findsOneWidget);
-    expect(
-      find.text('No file server answers. It will be sent once one does.'),
-      findsOneWidget,
-    );
+    expect(find.text('It will be sent as soon as possible.'), findsOneWidget);
 
     scene.blossom.isDown = false;
     await tester.tap(find.byTooltip('Try again'));

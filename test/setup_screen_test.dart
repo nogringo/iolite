@@ -130,7 +130,7 @@ void main() {
     await show(tester, _Session(_Services(), AskingSigner()));
     expect(find.text('Paste a bunker address'), findsNothing);
 
-    await tester.tap(find.text('I already have a data key'));
+    await tester.tap(find.text('I already have the backup of my messages'));
     await tester.pumpAndSettle();
     expect(find.text('Create a key on this device'), findsNothing);
     await tester.tap(find.text('Paste a bunker address'));

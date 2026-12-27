@@ -300,7 +300,7 @@ void main() {
     await pump(tester, message, loadsImage: true);
     await settle(tester, () => find.text('Try again').evaluate().isNotEmpty);
 
-    expect(find.text('This file is no longer on its servers.'), findsOneWidget);
+    expect(find.text('This file is no longer available.'), findsOneWidget);
 
     blossom.blobs[_server]![message.file!.sha256!] = lost;
     await tester.tap(find.text('Try again'));

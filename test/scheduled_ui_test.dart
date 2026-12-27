@@ -15,6 +15,7 @@ import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/scheduled_messages.dart';
+import 'package:iolite/src/ui/scheduler_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_blossom.dart';
@@ -177,7 +178,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Programmer'));
     await until(
       tester,
-      () => find.textContaining("n'a répondu").evaluate().isNotEmpty,
+      () => find
+          .textContaining("n'a pas pu être programmé")
+          .evaluate()
+          .isNotEmpty,
     );
     await tester.tap(find.text('Annuler'));
     await tester.pumpAndSettle();
@@ -271,7 +275,7 @@ void main() {
     await schedule();
     await until(
       tester,
-      () => find.textContaining('No file server').evaluate().isNotEmpty,
+      () => find.textContaining('could not be sent').evaluate().isNotEmpty,
     );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -322,11 +326,10 @@ void main() {
       await other.start();
       await other.announce(relay, 'Other');
     });
-    await tester.enterText(find.byType(TextField), 'later');
-    await tester.pump();
-    await tester.tap(find.byTooltip('Send later'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Scheduler'));
+    void pick() => unawaited(
+      showSchedulersDialog(tester.element(find.byType(ChatView)), chat),
+    );
+    pick();
     await until(tester, () => find.text('Other').evaluate().isNotEmpty);
     expect(find.textContaining('Proposed by iolite'), findsOneWidget);
 
@@ -365,10 +368,18 @@ void main() {
     );
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
-    expect(find.text('Schedulers'), findsOneWidget);
-    expect(find.text('127.0.0.1, Other'), findsOneWidget);
+    expect(schedulerNames(chat, chat.schedulers), '127.0.0.1, Other');
 
     other.refusal = 'no room left';
+    await tester.enterText(find.byType(TextField), 'later');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send later'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('It will go out even if your devices are off.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('cheduler'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Schedule'));
     await until(tester, () => find.byType(ScheduleDialog).evaluate().isEmpty);
     expect(find.text('Scheduled, but Other did not take it.'), findsOneWidget);
@@ -377,11 +388,7 @@ void main() {
     expect(other.jobs, hasLength(2));
 
     // the last one cannot be unchecked
-    await tester.enterText(find.byType(TextField), 'later again');
-    await tester.pump();
-    await tester.tap(find.byTooltip('Send later'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Schedulers'));
+    pick();
     await tester.pumpAndSettle();
     Future<void> toggle(Finder scheduler) async {
       await tester.ensureVisible(scheduler);
@@ -398,8 +405,6 @@ void main() {
     await until(tester, () => chat.schedulers.length == 2);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await end(tester);
     await tester.runAsync(other.stop);

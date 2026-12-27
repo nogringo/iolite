@@ -238,7 +238,10 @@ void main() {
     await tester.tap(find.byTooltip('Send'));
     await until(
       tester,
-      () => find.textContaining('film.pdf: No file').evaluate().isNotEmpty,
+      () => find
+          .textContaining('film.pdf: This file is too large')
+          .evaluate()
+          .isNotEmpty,
     );
     expect(sent(), [100]);
     expect(waiting(tester), ['film.pdf', '3.pdf']);
@@ -273,7 +276,7 @@ void main() {
 
     await show(tester);
     expect(find.text('PDF, 5 kB'), findsOneWidget);
-    expect(find.textContaining('takes a file this large'), findsOneWidget);
+    expect(find.textContaining('This file is too large'), findsOneWidget);
     blossom.maxUpload = null;
     await tester.tap(find.byTooltip('Try again'));
     await until(tester, () => conversation.messages.length == 3);
@@ -326,7 +329,7 @@ void main() {
     await schedule();
     await until(
       tester,
-      () => find.textContaining('No file server').evaluate().isNotEmpty,
+      () => find.textContaining('This file is too large').evaluate().isNotEmpty,
     );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

@@ -6,6 +6,7 @@ import '../chat/chat_service.dart';
 import '../config.dart';
 import '../push/apple_push.dart';
 import '../push/push_subscriptions.dart';
+import 'form_widgets.dart';
 import 'l10n.dart';
 
 const _distributors = 'https://unifiedpush.org/users/distributors/';
@@ -87,19 +88,30 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
     });
   }
 
-  Future<void> _turnOn() => _do(() => _push.turnOn(widget.chat.identity));
+  Future<void> _turnOn() => _do(() async {
+    try {
+      await _push.turnOn(widget.chat.identity);
+    } on PushException catch (e) {
+      if (e.problem != PushProblem.noRelay || !await _addRelay()) rethrow;
+      await _push.turnOn(widget.chat.identity);
+    }
+  });
+
+  /// Has the relay of iolite receive the messages too, when it can wake this
+  /// device. False when that would change nothing.
+  Future<bool> _addRelay() async {
+    final relay = RelayUrl.parse(ioliteRelay);
+    final relays = await _push.messageRelaysOf(_me);
+    if (relays.contains(relay) || !await _push.canWake(relay)) return false;
+    await widget.chat.publishDmRelays(
+      relays.isEmpty ? defaultMessageRelays : [...relays, relay],
+    );
+    return true;
+  }
 
   Future<void> _turnOff() => _do(() async {
     await _push.turnOff(_me);
     await _push.decline(_me);
-  });
-
-  Future<void> _addRelay() => _do(() async {
-    await widget.chat.publishDmRelays([
-      ...widget.chat.identityRelays,
-      inboxRelay,
-    ]);
-    await _push.turnOn(widget.chat.identity);
   });
 
   /// What to solve, null once what was late came.
@@ -107,9 +119,6 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
       _push.isOn(_me) && _failure?.problem != PushProblem.notAllowed
       ? null
       : _failure;
-
-  /// Whether the relay of iolite would do what the others cannot.
-  bool get _hasRelayToAdd => inboxRelay != '';
 
   bool get _inBrowser => _push.device.isBrowser;
 
@@ -130,20 +139,27 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
               : _onApple
               ? l10n.pushDistributorFailedApple
               : l10n.pushDistributorFailed,
-        PushProblem.serverFailed => l10n.pushServerFailed(problem.detail),
         PushProblem.nothingCame =>
           _inBrowser
               ? l10n.pushNothingCameBrowser
               : _onApple
               ? l10n.pushNothingCameApple
               : l10n.pushNothingCame,
-        PushProblem.noRelay =>
-          _hasRelayToAdd
-              ? l10n.pushNoRelayButOne(Uri.parse(inboxRelay).host)
-              : l10n.pushNoRelay,
+        PushProblem.notSigned => l10n.signerDidNotAnswer(problem.detail),
+        PushProblem.serverFailed ||
+        PushProblem.noRelay ||
+        PushProblem.relaysSilent ||
+        PushProblem.relaysRefused => l10n.notificationsFailed,
+      };
+
+  /// Why, for who knows what a relay or a push server is.
+  String? _detailsOf(AppLocalizations l10n, PushException problem) =>
+      switch (problem.problem) {
+        PushProblem.serverFailed => l10n.pushServerFailed(problem.detail),
+        PushProblem.noRelay => l10n.pushNoRelay,
         PushProblem.relaysSilent => l10n.pushRelaysSilent,
         PushProblem.relaysRefused => l10n.pushRelaysRefused(problem.detail),
-        PushProblem.notSigned => l10n.signerDidNotAnswer(problem.detail),
+        _ => null,
       };
 
   List<Widget> _content(AppLocalizations l10n) {
@@ -159,6 +175,7 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
     if (_problem case final problem?) {
       return [
         Text(_textOf(l10n, problem)),
+        if (_detailsOf(l10n, problem) case final details?) Details(details),
         if (problem.problem == PushProblem.notAllowed && !_inBrowser)
           _help(l10n.openSettings, _push.device.openSettings)
         else if (problem.problem == PushProblem.noDistributor)
@@ -184,7 +201,6 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
         _seeDistributors(l10n),
       ];
     }
-    final server = Uri.parse(_push.server.url).host;
     return [
       Text(
         _push.isWanted(_me)
@@ -196,13 +212,7 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
             : l10n.notificationsOff,
       ),
       const SizedBox(height: 12),
-      Text(
-        _inBrowser
-            ? l10n.notificationsPrivacyBrowser(server)
-            : _onApple
-            ? l10n.notificationsPrivacyApple(server)
-            : l10n.notificationsPrivacy(server),
-      ),
+      Text(l10n.notificationsPrivacy),
     ];
   }
 
@@ -226,12 +236,7 @@ class _NotificationsDialogState extends State<_NotificationsDialog> {
     return [
       if (_push.isWanted(_me))
         TextButton(onPressed: _turnOff, child: Text(l10n.turnOff)),
-      if (problem == PushProblem.noRelay && _hasRelayToAdd)
-        FilledButton(
-          onPressed: _addRelay,
-          child: Text(l10n.addThisRelay(Uri.parse(inboxRelay).host)),
-        )
-      else if (problem != PushProblem.noRelay && (problem != null || !isOn))
+      if (problem != null || !isOn)
         FilledButton(
           onPressed: _turnOn,
           child: Text(

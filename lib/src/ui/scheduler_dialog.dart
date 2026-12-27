@@ -11,12 +11,13 @@ import 'form_widgets.dart';
 import 'l10n.dart';
 import 'link_text.dart';
 
-String scheduleProblemText(AppLocalizations l10n, ScheduleException e) =>
+/// Why the scheduler the user picked is not used.
+String _problemText(AppLocalizations l10n, ScheduleException e) =>
     switch (e.problem) {
-      ScheduleProblem.recipientNotFound => l10n.scheduleNowhere,
       ScheduleProblem.schedulerNotFound => l10n.schedulerNowhere,
-      ScheduleProblem.unreachable => l10n.schedulerUnreachable,
       ScheduleProblem.refused => l10n.schedulerRefused(e.details),
+      ScheduleProblem.unreachable ||
+      ScheduleProblem.recipientNotFound => l10n.schedulerSilent,
     };
 
 String schedulerNames(ChatService chat, Iterable<Scheduler> schedulers) =>
@@ -121,9 +122,7 @@ class _SchedulersDialogState extends State<_SchedulersDialog> {
         hints: [...hints, ?_used[pubkey]?.scheduler.relay],
       );
     } on ScheduleException catch (e) {
-      error = e.problem == ScheduleProblem.unreachable
-          ? l10n.schedulerSilent
-          : scheduleProblemText(l10n, e);
+      error = _problemText(l10n, e);
     }
     if (!mounted) return;
     setState(() {

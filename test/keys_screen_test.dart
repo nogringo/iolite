@@ -613,6 +613,57 @@ void main() {
     await letSocketsClose(tester);
   });
 
+  testWidgets('the messages to send later have their schedulers here', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = LocalOnly();
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    final session =
+        _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
+          ..chat = chat
+          ..dataSigners = chat.dataSigners;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(session: session),
+      ),
+    );
+    final name = find.text(chat.schedulerNameOf(chat.defaultScheduler));
+    expect(name, findsOneWidget);
+    await _tapList(tester, 'Schedulers');
+    expect(name, findsNWidgets(2));
+    expect(find.textContaining('not who writes it'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Edit'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Host your own'), findsOneWidget);
+    expect(find.textContaining('Proposed by iolite'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
+    await tester.runAsync(relayManager.dispose);
+    await tester.runAsync(relay.stop);
+    await letSocketsClose(tester);
+  });
+
   testWidgets('the identity chooses where it puts its files', (tester) async {
     tester.view.physicalSize = const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
