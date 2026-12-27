@@ -81,6 +81,26 @@ void main() {
     expect(profiles.known(bob)?.name, 'Bob');
   });
 
+  test('many are read at once on the indexers alone, until one is asked for '
+      'by itself', () async {
+    final bob = await someone('Bobby', on: indexer);
+    final carol = await someone('Carol', on: indexer);
+    final dave = await someone('Dave', on: theirs);
+    var told = 0;
+    profiles.addListener(() => told++);
+    await profiles.readMeanwhile([bob, carol, dave]);
+    expect(profiles.known(bob)?.name, 'Bobby');
+    expect(profiles.known(carol)?.name, 'Carol');
+    expect(profiles.known(dave), isNull);
+    expect(theirs.clients, isEmpty);
+    expect(told, 1);
+
+    expect((await profiles.of(dave))?.name, 'Dave');
+    expect(theirs.clients, isNotEmpty);
+    await profiles.readMeanwhile([bob, carol, dave]);
+    expect(profiles.known(dave)?.name, 'Dave');
+  });
+
   test('a stranger is looked for on the indexers alone', () async {
     final bob = await someone('Bob', on: indexer);
     final carol = await someone('Carol', on: theirs);

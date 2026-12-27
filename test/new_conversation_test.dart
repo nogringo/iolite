@@ -32,19 +32,35 @@ import 'local_chat.dart';
 class _Names implements MetadataFetcher {
   final Map<String, String> names;
 
+  /// Whom the relays of their own were asked about.
+  final fetched = <String>{};
+
+  /// What [watch] waits for before it answers.
+  Future<void>? watchAfter;
+
   _Names(this.names);
 
+  Nip01Event? _profileOf(String pubkey) => switch (names[pubkey]) {
+    final name? => Nip01Event(
+      pubkey: pubkey,
+      kind: 0,
+      tags: const [],
+      content: jsonEncode({'name': name}),
+    ),
+    null => null,
+  };
+
   @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      switch (names[pubkey]) {
-        final name? => Nip01Event(
-          pubkey: pubkey,
-          kind: 0,
-          tags: const [],
-          content: jsonEncode({'name': name}),
-        ),
-        null => null,
-      };
+  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async {
+    fetched.add(pubkey);
+    return _profileOf(pubkey);
+  }
+
+  @override
+  Stream<Nip01Event> watch(String pubkey) async* {
+    if (watchAfter case final wait?) await wait;
+    if (_profileOf(pubkey) case final profile?) yield profile;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -199,10 +215,12 @@ void main() {
   late List<Uri> asked;
   late NostrLinks links;
   late _Search search;
+  late _Names names;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     asked = [];
+    names = _Names({bob: 'Bob', carol: 'Carole Été', dave: 'Dave'});
     links = NostrLinks();
     search = _Search();
     answer = (_) async => http.Response(
@@ -219,6 +237,7 @@ void main() {
     WidgetTester tester, {
     List<Set<String>> wroteTo = const [],
     Set<String> blocked = const {},
+    Set<String> follows = const {},
     Size size = const Size(1000, 700),
   }) async {
     // the relay is on this machine: a widget test refuses every connection
@@ -230,6 +249,8 @@ void main() {
     await tester.runAsync(relay.start);
     (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
     await tester.runAsync(() async {
+      await chat.store.putFollows(follows);
+      await chat.openQuietly();
       for (final others in [
         if (wroteTo.isNotEmpty) {chat.me},
         ...wroteTo,
@@ -240,9 +261,7 @@ void main() {
     for (final pubkey in blocked) {
       chat.setBlocked(pubkey, true);
     }
-    final profiles = Profiles(
-      _Names({bob: 'Bob', carol: 'Carole Été', dave: 'Dave'}),
-    );
+    final profiles = Profiles(names);
     final nip05 = Nip05Resolver(
       httpClient: MockClient((request) {
         asked.add(request.url);
@@ -565,6 +584,87 @@ void main() {
     await tester.tap(find.text('Start group'));
     await tester.pump(const Duration(seconds: 1));
     expect(openedWith(tester), {bob, carol});
+    await finish(tester);
+  });
+
+  /// The names in the list, from the top.
+  List<String?> listed(WidgetTester tester) => [
+    for (final tile in tester.widgetList<ListTile>(
+      find.descendant(of: find.byType(Dialog), matching: find.byType(ListTile)),
+    ))
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byWidget(tile.title!),
+              matching: find.byType(Text),
+              matchRoot: true,
+            ),
+          )
+          .data,
+  ];
+
+  testWidgets('the people the user follows come after those they talk to', (
+    tester,
+  ) async {
+    final erin = newPubkey();
+    final eloi = newPubkey();
+    final zoe = newPubkey();
+    final nameless = newPubkey();
+    names.names.addAll({erin: 'erin', eloi: 'Éloi', zoe: 'Zoe'});
+    await openDialog(
+      tester,
+      wroteTo: [
+        {dave},
+        {bob},
+      ],
+      blocked: {dave},
+      follows: {nameless, zoe, erin, eloi, bob, dave, 'not a pubkey'},
+    );
+    expect(listed(tester), ['Bob', 'Éloi', 'erin', 'Zoe', shortNpub(nameless)]);
+    // the relays of each are not asked to show the list
+    expect(names.fetched.intersection({erin, eloi, zoe, nameless}), isEmpty);
+
+    // whoever the relay finds first, the one the user follows is picked
+    search.answer = (_) async => [
+      (pubkey: carol, profile: const Profile(name: 'Zoe')),
+      (pubkey: zoe, profile: const Profile(name: 'Zoe')),
+    ];
+    await type(tester, 'zoe');
+    await searched(tester);
+    expect(listed(tester), ['Zoe', 'Zoe']);
+    await enter(tester);
+    expect(names.fetched, contains(zoe));
+    await tester.tap(find.text('Start'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(openedWith(tester), {zoe});
+    await finish(tester);
+  });
+
+  testWidgets('the people the user follows show before all the names came', (
+    tester,
+  ) async {
+    final late = Completer<void>();
+    names.watchAfter = late.future;
+    await openDialog(tester);
+    expect(listed(tester), isEmpty);
+
+    // the list comes from the relays once the dialog is open
+    await tester.runAsync(() async {
+      await chat.store.putFollows({carol});
+      await chat.openQuietly();
+    });
+    chat.setBlocked(dave, true);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Working'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.bySemanticsLabel('Working'), findsNothing);
+    expect(listed(tester), [shortNpub(carol)]);
+
+    late.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(listed(tester), ['Carole Été']);
     await finish(tester);
   });
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
@@ -14,8 +15,9 @@ import 'profile_widgets.dart';
 import 'scan_screen.dart';
 
 /// Has the user pick who a conversation is with: the people they already talk
-/// to are offered, then those [search] finds by their name, and anyone is added
-/// by their key or their address. Gives null when the user gave up.
+/// to are offered, then those they follow, then those [search] finds by their
+/// name, and anyone is added by their key or their address. Gives null when the
+/// user gave up.
 Future<Set<String>?> showNewChatDialog(
   BuildContext context, {
   required ChatService chat,
@@ -55,6 +57,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   static final _separators = RegExp(r'[\s,]+');
   static final _hex = RegExp(r'^[0-9a-f]{64}$');
   static const _typingPause = Duration(milliseconds: 300);
+  static const _namesPatience = Duration(seconds: 2);
 
   /// Those the user already talks to, the latest first.
   late final _people = {
@@ -62,6 +65,12 @@ class _NewChatDialogState extends State<_NewChatDialog> {
       if (!widget.chat.isRequest(conversation))
         ...conversation.othersThan(widget.chat.me),
   }.where((pubkey) => pubkey != _me && !widget.chat.isBlocked(pubkey)).toList();
+
+  /// Those the user follows besides [_people], by their name. They come all at
+  /// once when their names are read, so that nothing moves after that.
+  List<String> _follows = const [];
+  Set<String>? _followsSeen;
+  var _awaitsFollows = false;
 
   final _picked = <String>{};
   final _typed = TextEditingController();
@@ -96,11 +105,68 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _offerFollows();
+    // right after a login, the relays did not give them yet
+    widget.chat.addListener(_offerFollows);
+  }
+
+  @override
   void dispose() {
+    widget.chat.removeListener(_offerFollows);
     _typing?.cancel();
     _typed.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  Future<void> _offerFollows() async {
+    final follows = widget.chat.follows;
+    if (setEquals(follows, _followsSeen)) return;
+    _followsSeen = follows;
+    final pubkeys = [
+      for (final pubkey in follows)
+        if (_hex.hasMatch(pubkey) &&
+            pubkey != _me &&
+            !_people.contains(pubkey) &&
+            !widget.chat.isBlocked(pubkey))
+          pubkey,
+    ];
+    if (pubkeys.isEmpty) return;
+    setState(() {
+      _hasList = true;
+      _awaitsFollows = _follows.isEmpty;
+    });
+    final reading = widget.profiles.readMeanwhile(pubkeys);
+    // the names that come too late show where their npub was
+    reading.then((_) {
+      if (mounted) setState(() {});
+    }).ignore();
+    try {
+      await reading.timeout(_namesPatience);
+    } on Object {
+      // those without a name are offered too
+    }
+    if (!mounted || !identical(follows, _followsSeen)) return;
+    setState(() {
+      _follows = _byName(pubkeys);
+      _awaitsFollows = false;
+    });
+  }
+
+  /// [pubkeys] in the order of their names, those without one at the end.
+  List<String> _byName(List<String> pubkeys) {
+    final names = {
+      for (final pubkey in pubkeys)
+        if (widget.profiles.known(pubkey)?.name case final name?)
+          pubkey: foldText(name),
+    };
+    return [
+      ...names.keys.toList()..sort((a, b) => names[a]!.compareTo(names[b]!)),
+      for (final pubkey in pubkeys)
+        if (!names.containsKey(pubkey)) pubkey,
+    ];
   }
 
   static String? _pubkeyOf(String input) {
@@ -122,7 +188,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   List<String> _offered() {
     final query = SearchQuery(_typed.text);
     return [
-      for (final pubkey in _people)
+      for (final pubkey in _people.followedBy(_follows))
         if (!_picked.contains(pubkey) &&
             (query.isEmpty ||
                 query.matchesPeople(
@@ -334,15 +400,15 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     },
   );
 
+  Widget _working() => Center(
+    child: CircularProgressIndicator(semanticsLabel: context.l10n.working),
+  );
+
   /// In place of an empty list: that the search goes on, or what it came to.
   Widget _noOne(String typed) {
     final l10n = context.l10n;
     final name = _name;
-    if (name != null && name != _foundFor) {
-      return Center(
-        child: CircularProgressIndicator(semanticsLabel: l10n.working),
-      );
-    }
+    if (name != null && name != _foundFor) return _working();
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Semantics(
@@ -365,9 +431,9 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     final suggested = _suggested(offered);
     if (offered.isEmpty && suggested.isEmpty) {
       // neither an address nor the start of one is a name nobody has
-      return typed.isEmpty || addressTyped || typed.contains('@')
-          ? const SizedBox()
-          : _noOne(typed);
+      if (addressTyped || typed.contains('@')) return const SizedBox();
+      if (_awaitsFollows) return _working();
+      return typed.isEmpty ? const SizedBox() : _noOne(typed);
     }
     // the one Enter picks, which is not known while the search goes on
     final marked =
@@ -399,16 +465,33 @@ class _NewChatDialogState extends State<_NewChatDialog> {
               );
             }
             final pubkey = offered[index];
+            final isContact = _people.contains(pubkey);
+            // the relays of someone the user follows are asked once picked, or
+            // going through the list would connect to those of everyone
+            final profile = isContact ? null : widget.profiles.known(pubkey);
+            final picture = profile?.picture;
             return ListTile(
               key: ValueKey(pubkey),
               enabled: !_busy,
               selected: selected,
-              leading: Avatar(
-                chat: widget.chat,
-                profiles: widget.profiles,
-                pubkey: pubkey,
-              ),
-              title: ProfileName(profiles: widget.profiles, pubkey: pubkey),
+              leading: isContact
+                  ? Avatar(
+                      chat: widget.chat,
+                      profiles: widget.profiles,
+                      pubkey: pubkey,
+                    )
+                  : AvatarCircle(
+                      pubkey: pubkey,
+                      name: profile?.name,
+                      picture: picture == null ? null : NetworkImage(picture),
+                    ),
+              title: isContact
+                  ? ProfileName(profiles: widget.profiles, pubkey: pubkey)
+                  : Text(
+                      profile?.name ?? shortNpub(pubkey),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
               onTap: () => _pick(pubkey),
             );
           },

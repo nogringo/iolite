@@ -76,6 +76,26 @@ class Profiles extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reads the profiles of [pubkeys] that are not known, and shows each until
+  /// [of] reads it. Only the indexers are asked: the relays of hundreds of
+  /// people would be as many connections.
+  Future<void> readMeanwhile(Iterable<String> pubkeys) async {
+    final fetcher = _indexed ?? _fetcher;
+    var isAnyRead = false;
+    await Future.wait([
+      for (final pubkey in pubkeys)
+        if (!_known.containsKey(pubkey))
+          fetcher.watch(pubkey).forEach((event) {
+            if (_lookups.containsKey(pubkey) && _known.containsKey(pubkey)) {
+              return;
+            }
+            _known[pubkey] = Profile.fromContent(event.content);
+            isAnyRead = true;
+          }),
+    ]);
+    if (isAnyRead) notifyListeners();
+  }
+
   Future<Profile?> _load(String pubkey) async {
     final fetcher = _isStranger?.call(pubkey) ?? false ? _indexed! : _fetcher;
     final event = await fetcher.fetch(pubkey);

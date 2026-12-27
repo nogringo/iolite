@@ -23,7 +23,7 @@ final _plain = {
 
 /// [text] as it is searched: in lower case and without accents, each code
 /// unit where it was, so that what is found there is found in [text] too.
-String _fold(String text) {
+String foldText(String text) {
   var lower = text.toLowerCase();
   if (lower.length != text.length) {
     // 'İ' lowers to two code units
@@ -47,7 +47,7 @@ class SearchQuery {
   final List<String> _words;
 
   SearchQuery(String text)
-    : _words = _fold(text)
+    : _words = foldText(text)
           .split(RegExp(r'\s+'))
           .where((word) => word.isNotEmpty)
           .toSet()
@@ -57,7 +57,7 @@ class SearchQuery {
 
   bool matches(String text) {
     if (isEmpty) return false;
-    final folded = _fold(text);
+    final folded = foldText(text);
     return _words.every(folded.contains);
   }
 
@@ -65,7 +65,7 @@ class SearchQuery {
   /// [pubkeys]. Any letter is somewhere in an npub, so only its start counts.
   bool matchesPeople(Iterable<String> names, Iterable<String> pubkeys) {
     if (isEmpty) return false;
-    final folded = [for (final name in names) _fold(name)];
+    final folded = [for (final name in names) foldText(name)];
     return _words.every((word) {
       if (folded.any((name) => name.contains(word))) return true;
       final key = word.startsWith('nostr:') ? word.substring(6) : word;
@@ -77,7 +77,7 @@ class SearchQuery {
   /// Where the words are in [text], as a start and an end, in order. Those
   /// that touch are one.
   List<(int, int)> rangesIn(String text) {
-    final folded = _fold(text);
+    final folded = foldText(text);
     final found = <(int, int)>[];
     for (final word in _words) {
       var at = folded.indexOf(word);

@@ -505,6 +505,9 @@ class ChatService extends ChangeNotifier {
       if (isAccepted(conversation)) ...conversation.othersThan(me),
   };
 
+  /// Who the user follows, as their list says it: any client wrote there.
+  Set<String> get follows => _follows;
+
   /// Those whose messages are no requests: who the user talks to or follows.
   Set<String> get known => {..._contactsNow, ..._follows};
 
