@@ -65,6 +65,7 @@
 
   "messages": "Mensagens",
   "newConversation": "Nova conversa",
+  "notesToYourself": "Notas para si",
   "settings": "Definições",
   "advanced": "Avançado",
   "advancedHint": "Chaves, relays e servidores. O iolite trata deles por si.",

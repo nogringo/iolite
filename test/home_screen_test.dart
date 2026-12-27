@@ -153,10 +153,14 @@ void main() {
     // the title of the screen, and no message found
     expect(find.text('Messages'), findsOneWidget);
 
+    await tester.enterText(field, 'notes');
+    await tester.pump();
+    expect(find.text('Conversations'), findsOneWidget);
+
     // the conversation is with the user, whose npub holds each of these
     final npub = Npub(chat.me).encode();
     for (final inside in npub.substring(5).split('').toSet()) {
-      if ('zoe'.contains(inside)) continue;
+      if ('zoe, notes to yourself'.contains(inside)) continue;
       await tester.enterText(field, inside);
       await tester.pump();
       expect(find.text('Conversations'), findsNothing, reason: inside);
@@ -530,11 +534,14 @@ void main() {
 
     final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
     final (bob, closeBob) = (await tester.runAsync(() => openChat(relay)))!;
+    final (carol, closeCarol) = (await tester.runAsync(() => openChat(relay)))!;
     await tester.runAsync(() async {
       await chat.start();
       await chat.publishDmRelays([relay.url]);
       await bob.start();
       await bob.publishDmRelays([relay.url]);
+      await carol.start();
+      await carol.publishDmRelays([relay.url]);
       await chat.send({bob.me}, 'hello');
     });
     final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
@@ -549,10 +556,17 @@ void main() {
     await until(() => find.text('Zoé').evaluate().isNotEmpty);
     expect(find.text(shortNpub(bob.me)), findsNothing);
 
+    // the user goes by it too, but not their notes
     await tester.runAsync(() => chat.send({chat.me}, 'a note'));
+    await until(() => find.text('Notes to yourself').evaluate().isNotEmpty);
+    expect(find.text(shortNpub(bob.me)), findsNothing);
+    expect(find.text(shortNpub(chat.me)), findsNothing);
+
+    await tester.runAsync(() => chat.send({carol.me}, 'hello'));
     await until(() => find.text('Zoé').evaluate().length == 2);
     expect(find.text(shortNpub(bob.me)), findsOneWidget);
-    expect(find.text(shortNpub(chat.me)), findsOneWidget);
+    expect(find.text(shortNpub(carol.me)), findsOneWidget);
+    expect(find.text(shortNpub(chat.me)), findsNothing);
     expect(tester.takeException(), isNull);
 
     tester.view.physicalSize = const Size(340, 700);
@@ -560,7 +574,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pump();
     expect(tester.takeException(), isNull);
-    for (final pubkey in [bob.me, chat.me]) {
+    for (final pubkey in [bob.me, carol.me]) {
       final npub = find.text(shortNpub(pubkey));
       final name = find.descendant(
         of: find.ancestor(of: npub, matching: find.byType(ListTile)),
@@ -572,7 +586,7 @@ void main() {
       );
     }
 
-    for (final close in [close, closeBob]) {
+    for (final close in [close, closeBob, closeCarol]) {
       var closed = false;
       unawaited(close().whenComplete(() => closed = true));
       await until(() => closed);

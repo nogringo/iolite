@@ -720,6 +720,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _chat,
       query,
       nameOf: (pubkey) => _profiles.known(pubkey)?.name,
+      notesName: l10n.notesToYourself,
       older: _found,
     );
     if (conversations.isEmpty && messages.isEmpty) {
@@ -965,6 +966,7 @@ class _FoundMessage extends StatelessWidget {
         children: [
           Expanded(
             child: ConversationTitle(
+              chat: chat,
               profiles: profiles,
               others: others,
               subject: chat.subjectOf(conversation),
@@ -1016,6 +1018,7 @@ class _Homonym extends StatelessWidget {
       final others = conversation.othersThan(chat.me);
       return others.length == 1 &&
           others.single != pubkey &&
+          others.single != chat.me &&
           chat.subjectOf(conversation) == null &&
           profiles.known(others.single)?.name == name;
     });
@@ -1201,6 +1204,7 @@ class _ConversationTile extends StatelessWidget {
                   children: [
                     Flexible(
                       child: ConversationTitle(
+                        chat: chat,
                         profiles: profiles,
                         others: others,
                         subject: subject,
@@ -1227,7 +1231,7 @@ class _ConversationTile extends StatelessWidget {
                 Text(formatTime(context, at), style: _timeStyle(theme)),
             ],
           ),
-          if (others.length == 1 && subject == null)
+          if (others.length == 1 && others.single != chat.me && subject == null)
             _Homonym(chat: chat, profiles: profiles, pubkey: others[0]),
           if (isListed) Text(l10n.onAllowlist, style: _timeStyle(theme)),
         ],

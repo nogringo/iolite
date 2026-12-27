@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
 import '../profiles.dart';
+import 'l10n.dart';
 
 /// A color of [seed], which is hexadecimal, and the one that reads on it.
 (Color, Color) _colorsOf(String seed) {
@@ -170,8 +171,10 @@ class ProfileName extends StatelessWidget {
   );
 }
 
-/// The name of a group, or the names of the others.
+/// The name of a group, or the names of the others. The notes to oneself have
+/// a name of their own.
 class ConversationTitle extends StatelessWidget {
+  final ChatService chat;
   final Profiles profiles;
   final List<String> others;
   final String? subject;
@@ -179,6 +182,7 @@ class ConversationTitle extends StatelessWidget {
 
   const ConversationTitle({
     super.key,
+    required this.chat,
     required this.profiles,
     required this.others,
     this.subject,
@@ -189,10 +193,12 @@ class ConversationTitle extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      if (subject case final subject?)
+      if (subject ??
+              (others.contains(chat.me) ? context.l10n.notesToYourself : null)
+          case final title?)
         Flexible(
           child: Text(
-            subject,
+            title,
             style: style,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

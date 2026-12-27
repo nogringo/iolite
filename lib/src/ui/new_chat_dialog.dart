@@ -16,8 +16,8 @@ import 'scan_screen.dart';
 
 /// Has the user pick who a conversation is with: the people they already talk
 /// to are offered, then those they follow, then those [search] finds by their
-/// name, and anyone is added by their key or their address. Gives null when the
-/// user gave up.
+/// name, and anyone is added by their key or their address. The notes to oneself
+/// open at once. Gives null when the user gave up.
 Future<Set<String>?> showNewChatDialog(
   BuildContext context, {
   required ChatService chat,
@@ -85,10 +85,6 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   String? _foundFor;
   Timer? _typing;
 
-  /// Whether a name was typed: the window then has room for a list, and keeps
-  /// it.
-  late var _hasList = _people.isNotEmpty;
-
   String get _me => widget.chat.me;
 
   List<String> get _parts => [
@@ -134,10 +130,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
           pubkey,
     ];
     if (pubkeys.isEmpty) return;
-    setState(() {
-      _hasList = true;
-      _awaitsFollows = _follows.isEmpty;
-    });
+    setState(() => _awaitsFollows = _follows.isEmpty);
     final reading = widget.profiles.readMeanwhile(pubkeys);
     // the names that come too late show where their npub was
     reading.then((_) {
@@ -184,10 +177,20 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   static bool _isAddress(String input) =>
       Nip05.canonicalIdentifier(input) != null;
 
-  /// The people left to pick, or those that what is typed names.
+  /// The people left to pick, or those that what is typed names. The user is
+  /// there for their notes, which Enter opens only when nobody they know has
+  /// the name typed.
   List<String> _offered() {
     final query = SearchQuery(_typed.text);
+    final hasNotes =
+        _picked.isEmpty &&
+        (query.isEmpty ||
+            query.matchesPeople(
+              [context.l10n.notesToYourself, ?widget.profiles.known(_me)?.name],
+              [_me],
+            ));
     return [
+      if (hasNotes && query.isEmpty) _me,
       for (final pubkey in _people.followedBy(_follows))
         if (!_picked.contains(pubkey) &&
             (query.isEmpty ||
@@ -196,6 +199,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
                   [pubkey],
                 )))
           pubkey,
+      if (hasNotes && !query.isEmpty) _me,
     ];
   }
 
@@ -261,7 +265,6 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         _picked.addAll(keys);
         _setTyped(rest.join(' '));
       }
-      _hasList |= _parts.isNotEmpty && !_typed.text.contains('@');
       _look();
     });
     // a pasted list, or Enter where it breaks the line
@@ -269,6 +272,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   }
 
   void _pick(String pubkey) {
+    if (pubkey == _me) return _close({_me});
     setState(() {
       _picked.add(pubkey);
       _error = null;
@@ -374,10 +378,14 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   Future<void> _start() async {
     // what was typed and not added yet is meant to be in too
     if (!await _addTyped() || !mounted || _picked.isEmpty) return;
-    // a dialog cancelled during the lookup is still mounted while it fades
-    // out, and the pop would close the screen under it
+    _close(_picked);
+  }
+
+  void _close(Set<String> picked) {
+    // a dialog that was closed is still mounted while it fades out, and the
+    // pop would close the screen under it
     if (ModalRoute.of(context)?.isCurrent != true) return;
-    Navigator.of(context).pop(_picked);
+    Navigator.of(context).pop(picked);
   }
 
   Widget _chip(String pubkey) => FutureBuilder(
@@ -440,6 +448,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         typed.isNotEmpty &&
         !addressTyped &&
         (offered.isNotEmpty || _name == _foundFor);
+    final isWaiting = _awaitsFollows && offered.every((one) => one == _me);
     // its own Material, or the tiles would paint past the list as it scrolls
     return Material(
       type: MaterialType.transparency,
@@ -449,8 +458,14 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         child: ListView.builder(
           padding: EdgeInsets.zero,
-          itemCount: offered.length + suggested.length,
+          itemCount: offered.length + suggested.length + (isWaiting ? 1 : 0),
           itemBuilder: (context, index) {
+            if (index == offered.length + suggested.length) {
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: _working(),
+              );
+            }
             final selected = marked && index == 0;
             if (index >= offered.length) {
               final person = suggested[index - offered.length];
@@ -465,7 +480,8 @@ class _NewChatDialogState extends State<_NewChatDialog> {
               );
             }
             final pubkey = offered[index];
-            final isContact = _people.contains(pubkey);
+            final isMe = pubkey == _me;
+            final isContact = isMe || _people.contains(pubkey);
             // the relays of someone the user follows are asked once picked, or
             // going through the list would connect to those of everyone
             final profile = isContact ? null : widget.profiles.known(pubkey);
@@ -485,7 +501,9 @@ class _NewChatDialogState extends State<_NewChatDialog> {
                       name: profile?.name,
                       picture: picture == null ? null : NetworkImage(picture),
                     ),
-              title: isContact
+              title: isMe
+                  ? Text(context.l10n.notesToYourself)
+                  : isContact
                   ? ProfileName(profiles: widget.profiles, pubkey: pubkey)
                   : Text(
                       profile?.name ?? shortNpub(pubkey),
@@ -552,7 +570,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
   Widget _content(bool addressTyped) => LayoutBuilder(
     builder: (context, constraints) {
       // a phone on its side with its keyboard open only has room for the field
-      final listed = _hasList && constraints.maxHeight >= 160;
+      final listed = constraints.maxHeight >= 160;
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -630,7 +648,7 @@ class _NewChatDialogState extends State<_NewChatDialog> {
         content: SizedBox(
           width: 420,
           // the same height whatever is found, so that nothing moves
-          height: _hasList ? 380 : null,
+          height: 380,
           child: _content(addressTyped),
         ),
         actions: [

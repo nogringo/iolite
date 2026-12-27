@@ -558,14 +558,14 @@ void main() {
     );
     expect(offered('Bob'), findsOneWidget);
     expect(offered('Carole Été'), findsOneWidget);
-    // blocked, and the user
+    // blocked
     expect(offered('Dave'), findsNothing);
     expect(
       find.descendant(
         of: find.byType(AlertDialog),
         matching: find.byType(ListTile),
       ),
-      findsNWidgets(2),
+      findsNWidgets(3),
     );
 
     // a letter of every npub
@@ -619,8 +619,17 @@ void main() {
       ],
       blocked: {dave},
       follows: {nameless, zoe, erin, eloi, bob, dave, 'not a pubkey'},
+      // room for all of them
+      size: const Size(500, 900),
     );
-    expect(listed(tester), ['Bob', 'Éloi', 'erin', 'Zoe', shortNpub(nameless)]);
+    expect(listed(tester), [
+      'Notes to yourself',
+      'Bob',
+      'Éloi',
+      'erin',
+      'Zoe',
+      shortNpub(nameless),
+    ]);
     // the relays of each are not asked to show the list
     expect(names.fetched.intersection({erin, eloi, zoe, nameless}), isEmpty);
 
@@ -636,6 +645,7 @@ void main() {
     expect(names.fetched, contains(zoe));
     await tester.tap(find.text('Start'));
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     expect(openedWith(tester), {zoe});
     await finish(tester);
   });
@@ -646,7 +656,7 @@ void main() {
     final late = Completer<void>();
     names.watchAfter = late.future;
     await openDialog(tester);
-    expect(listed(tester), isEmpty);
+    expect(listed(tester), ['Notes to yourself']);
 
     // the list comes from the relays once the dialog is open
     await tester.runAsync(() async {
@@ -659,12 +669,75 @@ void main() {
     expect(find.bySemanticsLabel('Working'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
     expect(find.bySemanticsLabel('Working'), findsNothing);
-    expect(listed(tester), [shortNpub(carol)]);
+    expect(listed(tester), ['Notes to yourself', shortNpub(carol)]);
 
     late.complete();
     await tester.pump();
     await tester.pump();
-    expect(listed(tester), ['Carole Été']);
+    expect(listed(tester), ['Notes to yourself', 'Carole Été']);
+    await finish(tester);
+  });
+
+  testWidgets('one tap opens the notes to oneself, under that name', (
+    tester,
+  ) async {
+    await openDialog(tester);
+    await tester.tap(offered('Notes to yourself'));
+    // a second tap while the dialog fades out closes nothing else
+    await tester.tap(offered('Notes to yourself'), warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(openedWith(tester), {chat.me});
+    final header = find.descendant(
+      of: find.byType(ChatView),
+      matching: find.text('Notes to yourself'),
+    );
+    expect(header, findsOneWidget);
+
+    await tester.runAsync(() async {
+      await chat.send({chat.me}, 'buy bread');
+      // the chat tells of its changes a moment later
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Notes to yourself'), findsNWidgets(2));
+    await finish(tester);
+  });
+
+  testWidgets('the notes to oneself are found by the name of the user, after '
+      'those who go by it', (tester) async {
+    await openDialog(
+      tester,
+      wroteTo: [
+        {bob},
+      ],
+    );
+    names.names[chat.me] = 'Bobby';
+    await tester.runAsync(
+      () => tester
+          .widget<HomeScreen>(find.byType(HomeScreen))
+          .session
+          .services
+          .profiles
+          .of(chat.me),
+    );
+    await type(tester, 'bob');
+    expect(listed(tester), ['Bob', 'Notes to yourself']);
+    await type(tester, 'your notes');
+    expect(listed(tester), ['Notes to yourself']);
+
+    // a group needs nobody to add themselves
+    await type(tester, 'bob');
+    await enter(tester);
+    expect(chip('Bob'), findsOneWidget);
+    expect(offered('Notes to yourself'), findsNothing);
+    await tester.tap(find.byTooltip('Remove Bob'));
+    await tester.pumpAndSettle();
+
+    await type(tester, 'bobby');
+    await enter(tester);
+    expect(openedWith(tester), {chat.me});
     await finish(tester);
   });
 

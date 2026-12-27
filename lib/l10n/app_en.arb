@@ -154,6 +154,10 @@
 
   "messages": "Messages",
   "newConversation": "New conversation",
+  "notesToYourself": "Notes to yourself",
+  "@notesToYourself": {
+    "description": "Name of the conversation the user has with themselves"
+  },
   "settings": "Settings",
   "advanced": "Advanced",
   "advancedHint": "Keys, relays and servers. iolite takes care of them for you.",

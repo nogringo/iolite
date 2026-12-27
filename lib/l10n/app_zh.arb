@@ -65,6 +65,7 @@
 
   "messages": "消息",
   "newConversation": "新对话",
+  "notesToYourself": "给自己的笔记",
   "settings": "设置",
   "advanced": "高级",
   "advancedHint": "密钥、中继和服务器。iolite 会替你打理。",

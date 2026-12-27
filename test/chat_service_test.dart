@@ -463,6 +463,7 @@ void main() {
       a.chat,
       SearchQuery(text),
       nameOf: (pubkey) => pubkey == bob.publicKey ? 'Bob Élan' : null,
+      notesName: 'My notes',
     );
 
     expect(find('CAFE').messages.single.content, 'Un café demain ?');
@@ -477,6 +478,10 @@ void main() {
       'no coffee for me',
     ]);
     expect(find(' ').isEmpty, isTrue);
+
+    await a.chat.send({alice.publicKey}, 'buy bread');
+    final notes = a.chat.conversationWith({alice.publicKey});
+    expect(find('notes').conversations, [notes]);
 
     a.chat.setBlocked(bob.publicKey, true);
     expect(find('coffee').isEmpty, isTrue);
@@ -1421,8 +1426,13 @@ void main() {
         for (var at = 1; at < 600; at++) text(bob, alice, at),
       ]);
       final query = SearchQuery('needle');
-      SearchResults found(List<ChatMessage> older) =>
-          search(a.chat, query, nameOf: (_) => null, older: older);
+      SearchResults found(List<ChatMessage> older) => search(
+        a.chat,
+        query,
+        nameOf: (_) => null,
+        notesName: 'Notes',
+        older: older,
+      );
       expect(found(const []).messages, isEmpty);
 
       final older = [

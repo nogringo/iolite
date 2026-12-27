@@ -1343,6 +1343,7 @@ class _ChatViewState extends State<ChatView> {
                     Semantics(
                       header: true,
                       child: ConversationTitle(
+                        chat: _chat,
                         profiles: widget.profiles,
                         others: others,
                         subject: _chat.subjectOf(_conversation),

@@ -68,6 +68,8 @@ class _ConversationDialogState extends State<ConversationDialog> {
           (query.isEmpty ||
               query.matchesPeople([
                 ?_chat.subjectOf(conversation),
+                if (conversation.othersThan(_chat.me).contains(_chat.me))
+                  context.l10n.notesToYourself,
                 for (final pubkey in conversation.othersThan(_chat.me))
                   ?widget.profiles.known(pubkey)?.name,
               ], conversation.othersThan(_chat.me))))
@@ -128,6 +130,7 @@ class _ConversationDialogState extends State<ConversationDialog> {
         others: others,
       ),
       title: ConversationTitle(
+        chat: _chat,
         profiles: widget.profiles,
         others: others,
         subject: _chat.subjectOf(conversation),
