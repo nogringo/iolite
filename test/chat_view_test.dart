@@ -567,6 +567,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Not sent'), findsNothing);
     expect(find.text('Try again'), findsNothing);
+    expect(find.text('Sent'), findsOneWidget);
+
+    // only the last one says so
+    relay.answerEvents = false;
+    await tester.tap(find.byTooltip('Send'));
+    final sending = find.bySemanticsLabel('Sending');
+    await until(() => sending.evaluate().isNotEmpty);
+    expect(conversation.messages, hasLength(2));
+    expect(find.text('Sent'), findsNothing);
+    relay.answerEvents = true;
     expect(
       relay.matchingEvents(Filter(kinds: const [1059], pTags: [bob.publicKey])),
       hasLength(1),
@@ -757,6 +767,74 @@ void main() {
           .isNotEmpty,
     );
     expect(find.text('hello both'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('the last note to oneself says whether it is kept elsewhere', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done(), isTrue);
+    }
+
+    final conversation = chat.conversationWith({chat.me});
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    Future<void> write(String note) async {
+      await tester.enterText(find.byType(TextField), note);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+    }
+
+    final saved = find.text('Saved');
+    final onlyHere = find.text('On this device only');
+    final tryAgain = find.text('Try again');
+    await write('milk');
+    await until(() => saved.evaluate().isNotEmpty);
+    expect(find.text('Sent'), findsNothing);
+
+    relay.rejectEventsWith = 'blocked: not today';
+    await write('bread');
+    await until(() => onlyHere.evaluate().isNotEmpty);
+    expect(conversation.messages, hasLength(2));
+    expect(saved, findsNothing);
+    expect(find.text('Not sent'), findsNothing);
+
+    relay.rejectEventsWith = null;
+    await tester.tap(tryAgain);
+    await until(() => saved.evaluate().isNotEmpty);
+    expect(onlyHere, findsNothing);
+    expect(tryAgain, findsNothing);
     expect(tester.takeException(), isNull);
 
     var closed = false;

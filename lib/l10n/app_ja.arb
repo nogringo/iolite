@@ -111,6 +111,11 @@
   "startGroup": "グループを開始",
 
   "notSent": "送信できませんでした：{error}",
+  "messageSending": "送信中",
+  "messageSent": "送信済み",
+  "noteSaving": "保存中",
+  "noteSaved": "保存済み",
+  "noteOnlyHere": "このデバイスのみ",
   "messageNotSent": "未送信",
   "messageNotSentTo": "{names} に未送信",
   "messageWaiting": "送信待ち",

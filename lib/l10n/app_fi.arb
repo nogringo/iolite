@@ -111,6 +111,11 @@
   "startGroup": "Aloita ryhmä",
 
   "notSent": "Ei lähetetty: {error}",
+  "messageSending": "Lähetetään",
+  "messageSent": "Lähetetty",
+  "noteSaving": "Tallennetaan",
+  "noteSaved": "Tallennettu",
+  "noteOnlyHere": "Vain tällä laitteella",
   "messageNotSent": "Ei lähetetty",
   "messageNotSentTo": "Ei lähetetty vastaanottajille: {names}",
   "messageWaiting": "Odottaa lähetystä",

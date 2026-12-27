@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -517,6 +518,7 @@ class _ChatViewState extends State<ChatView> {
   /// The one the conversation goes to once it is read back that far.
   MessageTarget? _sought;
   String? _newestAtOpen;
+  String? _lastSentAtOpen;
   late bool _isRequest;
   String? _error;
 
@@ -552,7 +554,9 @@ class _ChatViewState extends State<ChatView> {
   @override
   void initState() {
     super.initState();
-    _newestAtOpen = _chat.messagesOf(_conversation).lastOrNull?.id;
+    final messages = _chat.messagesOf(_conversation);
+    _newestAtOpen = messages.lastOrNull?.id;
+    _lastSentAtOpen = _lastSentIn(messages)?.id;
     _isRequest = _chat.isRequest(_conversation);
     _chat.addListener(_onChat);
     _markRead();
@@ -1041,7 +1045,7 @@ class _ChatViewState extends State<ChatView> {
 
   Future<void> _delete(ChatMessage message) async {
     final l10n = context.l10n;
-    final isNote = message.participants.length == 1;
+    final isNote = message.isNote;
     final delete = await showDialog<Future<void> Function()>(
       context: context,
       builder: (context) {
@@ -1194,11 +1198,15 @@ class _ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) => _withDrops(_screen(context));
 
+  ChatMessage? _lastSentIn(List<ChatMessage> messages) =>
+      messages.lastWhereOrNull((message) => message.sender == _chat.me);
+
   Widget _screen(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final others = _conversation.othersThan(_chat.me).toList();
     final messages = _chat.messagesOf(_conversation);
+    final lastSent = _lastSentIn(messages)?.id;
     final isGroup = others.length > 1;
     final renames = isGroup
         ? _renamesIn(messages, after: _chat.subjectBefore(_conversation))
@@ -1308,6 +1316,8 @@ class _ChatViewState extends State<ChatView> {
               padding: _margin,
               child: _DeliveryNote(
                 message: message,
+                isLast: message.id == lastSent,
+                announce: message.id != _lastSentAtOpen,
                 chat: _chat,
                 profiles: widget.profiles,
                 onTryAgain: () => _sendAgain(message),
@@ -2192,15 +2202,23 @@ class _Names extends StatelessWidget {
   );
 }
 
-/// Under a message the user sent, who it did not reach.
+/// Under a message the user sent, who it did not reach. The last one also says
+/// that it is on its way, then that it was sent. The last note says whether it
+/// is kept elsewhere than on this device.
 class _DeliveryNote extends StatelessWidget {
   final ChatMessage message;
+  final bool isLast;
+
+  /// Whether a screen reader says by itself what became of the last one.
+  final bool announce;
   final ChatService chat;
   final Profiles profiles;
   final Future<void> Function() onTryAgain;
 
   const _DeliveryNote({
     required this.message,
+    required this.isLast,
+    required this.announce,
     required this.chat,
     required this.profiles,
     required this.onTryAgain,
@@ -2210,10 +2228,39 @@ class _DeliveryNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
+    final isNote = message.isNote;
     final states = chat.deliveriesOf(message.id);
     final recipients = message.participants.length - 1;
+    final isOnlyHere =
+        isNote &&
+        isLast &&
+        states.isNotEmpty &&
+        !states.containsValue(DeliveryState.sending);
 
-    Widget? note(
+    Widget line(String text, Color color) => Text(
+      text,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
+    );
+
+    Widget row(
+      IconData icon,
+      Color color,
+      Widget text, {
+      String? iconLabel,
+      bool announce = true,
+    }) => Semantics(
+      liveRegion: announce,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color, semanticLabel: iconLabel),
+          const SizedBox(width: 4),
+          Flexible(child: text),
+        ],
+      ),
+    );
+
+    Widget? problem(
       DeliveryState state, {
       required String toAll,
       required String Function(String names) toSome,
@@ -2225,56 +2272,78 @@ class _DeliveryNote extends StatelessWidget {
           if (value == state) recipient,
       ];
       if (missed.isEmpty) return null;
-      Widget line(String text) => Text(
-        text,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
-      );
-      return Semantics(
-        liveRegion: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 4),
-            Flexible(
-              child: missed.length == recipients
-                  ? line(toAll)
-                  : _Names(
-                      profiles: profiles,
-                      pubkeys: missed,
-                      builder: (names) => line(toSome(names)),
-                    ),
-            ),
-          ],
-        ),
+      return row(
+        icon,
+        color,
+        missed.length == recipients
+            ? line(toAll, color)
+            : _Names(
+                profiles: profiles,
+                pubkeys: missed,
+                builder: (names) => line(toSome(names), color),
+              ),
       );
     }
 
+    Widget? progress() {
+      final color = scheme.onSurfaceVariant;
+      if (chat.hasArrived(message)) {
+        return row(
+          Icons.check,
+          color,
+          line(isNote ? l10n.noteSaved : l10n.messageSent, color),
+          announce: announce,
+        );
+      }
+      if (states.isEmpty) return null;
+      if (isOnlyHere) {
+        return row(
+          Icons.cloud_off_outlined,
+          color,
+          line(l10n.noteOnlyHere, color),
+          announce: announce,
+        );
+      }
+      return row(
+        Icons.schedule,
+        color,
+        // as high as the text that takes its place
+        line('', color),
+        iconLabel: isNote ? l10n.noteSaving : l10n.messageSending,
+        announce: false,
+      );
+    }
+
+    final problems = [
+      if (!isNote) ...[
+        ?problem(
+          DeliveryState.failed,
+          toAll: l10n.messageNotSent,
+          toSome: l10n.messageNotSentTo,
+          icon: Icons.error_outline,
+          color: scheme.error,
+        ),
+        ?problem(
+          DeliveryState.waiting,
+          toAll: l10n.messageWaiting,
+          toSome: l10n.messageWaitingFor,
+          icon: Icons.schedule,
+          color: scheme.onSurfaceVariant,
+        ),
+      ],
+    ];
     final notes = [
-      ?note(
-        DeliveryState.failed,
-        toAll: l10n.messageNotSent,
-        toSome: l10n.messageNotSentTo,
-        icon: Icons.error_outline,
-        color: scheme.error,
-      ),
-      ?note(
-        DeliveryState.waiting,
-        toAll: l10n.messageWaiting,
-        toSome: l10n.messageWaitingFor,
-        icon: Icons.schedule,
-        color: scheme.onSurfaceVariant,
-      ),
+      ...problems,
+      if (problems.isEmpty && isLast) ?progress(),
+      if (problems.isNotEmpty || (isOnlyHere && chat.dataRelays.isNotEmpty))
+        _TryAgainButton(onPressed: onTryAgain),
     ];
     if (notes.isEmpty) return const SizedBox();
     return Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 8,
-      children: [
-        ...notes,
-        _TryAgainButton(onPressed: onTryAgain),
-      ],
+      children: notes,
     );
   }
 }

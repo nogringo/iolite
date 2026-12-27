@@ -18,11 +18,14 @@ enum DeliveryState {
 
 class _Delivery {
   final String wrapId;
+
+  /// Whether it is one of the copies of a note: a single one is enough.
+  final bool isCopy;
   DeliveryState state;
   Timer? patience;
   StreamSubscription<QueuedPublish?>? watch;
 
-  _Delivery(this.wrapId, this.state);
+  _Delivery(this.wrapId, this.state, {required this.isCopy});
 
   void stop() {
     patience?.cancel();
@@ -31,7 +34,8 @@ class _Delivery {
 }
 
 /// Follows each message the user sent until a relay of each of its recipients
-/// takes it.
+/// takes it, and each note until a data relay takes one of its copies. A note
+/// has its data keys for recipients, and its copies for gift wraps.
 class Deliveries {
   final LocalStore store;
   final PublishQueue queue;
@@ -42,7 +46,8 @@ class Deliveries {
   /// [of] changed.
   final void Function() onChanged;
 
-  /// By message id, then by recipient. One that arrived is not kept.
+  /// By message id, then by recipient, who leaves once a relay of theirs took
+  /// it. Empty for a message that reached everyone.
   final _deliveries = <String, Map<String, _Delivery>>{};
   var _closed = false;
 
@@ -65,36 +70,66 @@ class Deliveries {
       recipient: delivery.state,
   };
 
+  /// Whether the message [messageId], which this device sent, reached
+  /// everyone.
+  bool hasArrived(String messageId) => _deliveries[messageId]?.isEmpty ?? false;
+
   /// The gift wrap that carries [messageId] to [recipient], null once a relay
   /// took it.
   String? wrapOf(String messageId, String recipient) =>
       _deliveries[messageId]?[recipient]?.wrapId;
 
   /// Follows again what was on its way when the app closed, for the messages
-  /// that [isKept] knows.
-  Future<void> open({required bool Function(String messageId) isKept}) async {
+  /// that [isKept] knows. Of the notes and of what arrived, only [last] stay.
+  Future<void> open({
+    required bool Function(String messageId) isKept,
+    required bool Function(String messageId) isNote,
+    required Set<String> last,
+  }) async {
     final saved = await store.readAll(Tables.deliveries);
+    final gone = <String>[];
     for (final MapEntry(key: messageId, :value) in saved.entries) {
-      if (!isKept(messageId)) continue;
-      (jsonDecode(value) as Map).cast<String, String>().forEach(
+      final wraps = (jsonDecode(value) as Map).cast<String, String>();
+      final areCopies = isNote(messageId);
+      if (!isKept(messageId) ||
+          ((wraps.isEmpty || areCopies) && !last.contains(messageId))) {
+        gone.add(messageId);
+        continue;
+      }
+      _deliveries.putIfAbsent(messageId, () => {});
+      wraps.forEach(
         (recipient, wrapId) => _follow(
           messageId,
           recipient,
-          _Delivery(wrapId, DeliveryState.waiting),
+          _Delivery(wrapId, DeliveryState.waiting, isCopy: areCopies),
         ),
       );
     }
-    await store.delete(
-      Tables.deliveries,
-      saved.keys.where((messageId) => !isKept(messageId)).toList(),
-    );
+    await store.delete(Tables.deliveries, gone);
   }
 
-  /// Follows the gift wraps of [messageId], by recipient, once queued.
-  Future<void> follow(String messageId, Map<String, String> wraps) async {
+  /// The message [messageId] reached everyone by other means.
+  Future<void> noteArrival(String messageId) async {
+    if (_closed || _deliveries.containsKey(messageId)) return;
+    _deliveries[messageId] = {};
+    onChanged();
+    await _save(messageId);
+  }
+
+  /// Follows the gift wraps of [messageId], by recipient, once queued, or the
+  /// copies of a note, by data key.
+  Future<void> follow(
+    String messageId,
+    Map<String, String> wraps, {
+    bool areCopies = false,
+  }) async {
     if (_closed || wraps.isEmpty) return;
     wraps.forEach((recipient, wrapId) {
-      final delivery = _Delivery(wrapId, DeliveryState.sending);
+      final delivery = _Delivery(
+        wrapId,
+        DeliveryState.sending,
+        isCopy: areCopies,
+      );
       delivery.patience = Timer(
         patience,
         () => _setState(delivery, DeliveryState.waiting),
@@ -143,7 +178,12 @@ class Deliveries {
     final deliveries = _deliveries[messageId];
     if (_closed || deliveries?[recipient] != delivery) return;
     deliveries!.remove(recipient);
-    if (deliveries.isEmpty) _deliveries.remove(messageId);
+    if (delivery.isCopy) {
+      for (final other in deliveries.values) {
+        other.stop();
+      }
+      deliveries.clear();
+    }
     unawaited(_save(messageId));
     onChanged();
   }

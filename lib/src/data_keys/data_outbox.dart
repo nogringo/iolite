@@ -109,6 +109,15 @@ class DataOutbox {
     if (!identical(relays, this.relays)) await publish(event);
   }
 
+  /// Sends [relays] again the event [eventId], which this device keeps.
+  Future<void> sendAgain(String eventId) async {
+    final kept = await store.read(Tables.dataEvents, eventId);
+    if (kept == null) return;
+    // the queue never asks again a relay that refused
+    await queue.remove(eventId, account: account);
+    await publish(_eventOf(kept));
+  }
+
   /// Keeps [event], which a data key signed here or on another device.
   Future<void> keep(Nip01Event event) async {
     final key = _keyOf(event);

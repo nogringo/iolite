@@ -291,6 +291,9 @@ class ChatMessage {
   /// scheduled goes out on its own, whatever came meanwhile.
   final bool followsNothing;
 
+  /// Whether the user wrote it to themselves alone.
+  bool get isNote => participants.length == 1;
+
   ChatMessage._(this.rumor, this.participants, this.expiresAt)
     : conversationId = conversationIdOf(participants),
       time = timeOf(rumor),

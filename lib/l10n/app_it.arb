@@ -111,6 +111,11 @@
   "startGroup": "Crea il gruppo",
 
   "notSent": "Non inviato: {error}",
+  "messageSending": "Invio in corso",
+  "messageSent": "Inviato",
+  "noteSaving": "Salvataggio in corso",
+  "noteSaved": "Salvata",
+  "noteOnlyHere": "Solo su questo dispositivo",
   "messageNotSent": "Non inviato",
   "messageNotSentTo": "Non inviato a {names}",
   "messageWaiting": "In attesa di invio",

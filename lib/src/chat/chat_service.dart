@@ -191,6 +191,11 @@ class ChatService extends ChangeNotifier {
     client: _schedulerClient,
     account: me,
     onOut: (scheduled) => _writing(_keepOut(scheduled)),
+    onArrived: (scheduled) async {
+      // its copies are followed since it was scheduled
+      if (scheduled.message.isNote) return;
+      await deliveries.noteArrival(scheduled.id);
+    },
     onWithdrawn: (scheduled) => _writing(_forgetWithdrawn(scheduled)),
     onChanged: _changed,
   );
@@ -946,11 +951,25 @@ class ChatService extends ChangeNotifier {
       if (reaction != null) _addReaction(reaction);
     }
     await _openMessages();
+    final notes = conversationIdOf({me});
+    final laterNotes = {
+      for (final entry in await store.scheduled())
+        if (entry.message.isNote) entry.id,
+    };
+    await deliveries.open(
+      isKept: (id) => holds(id) || laterNotes.contains(id),
+      isNote: (id) =>
+          _headers[id]?.conversationId == notes || laterNotes.contains(id),
+      last: {
+        for (final conversation in _conversations.values)
+          ?conversation.headers.lastWhereOrNull((h) => h.sender == me)?.id,
+        ...laterNotes,
+      },
+    );
     await scheduled.open();
     for (final entry in scheduled.waiting) {
       conversationWith({...entry.message.participants}..remove(me));
     }
-    await deliveries.open(isKept: _headers.containsKey);
     final relays = await store.messageRelays();
     if (relays != null) _useMessageRelays(relays);
     final relayList = await store.relayList();
@@ -2840,6 +2859,9 @@ class ChatService extends ChangeNotifier {
         for (final copy in copies) {
           await _publishData(copy);
         }
+        if (entry.message.isNote) {
+          await deliveries.follow(rumor.id, _idsOf(copies), areCopies: true);
+        }
       },
     );
     return (rumor, missing);
@@ -2974,6 +2996,7 @@ class ChatService extends ChangeNotifier {
     await store.deleteMessages(gone);
     await store.deleteFiles(left);
     await scheduled.forget(left);
+    await deliveries.forget(left);
     if (gone.isNotEmpty) _changed();
   }
 
@@ -3830,6 +3853,13 @@ class ChatService extends ChangeNotifier {
     for (final copy in wrapped.copies) {
       await _publishData(copy);
     }
+    if (_isMessage(wrapped.rumor) && wrapped.wraps.isEmpty) {
+      await deliveries.follow(
+        wrapped.rumor.id,
+        _idsOf(wrapped.copies),
+        areCopies: true,
+      );
+    }
   }
 
   static bool _isMessage(Nip01Event rumor) =>
@@ -3841,10 +3871,12 @@ class ChatService extends ChangeNotifier {
   }
 
   /// Sends [message] again to those it did not reach, where they receive
-  /// messages by now. One identity signature for each wrap that this device
-  /// no longer has, or no longer has the key of.
+  /// messages by now, or the copies of a note to the data relays. One identity
+  /// signature for each wrap that this device no longer has, or no longer has
+  /// the key of.
   Future<void> sendAgain(ChatMessage message) async {
     final missed = deliveriesOf(message.id);
+    if (message.isNote) return _copyAgain(message.id, missed.keys);
     await findMessageRelays(missed.keys.toSet(), refresh: true);
     for (final MapEntry(key: recipient, value: state) in missed.entries) {
       if (_disposed || _isPast(message.expiresAt)) return;
@@ -3867,6 +3899,17 @@ class ChatService extends ChangeNotifier {
     }
   }
 
+  Future<void> _copyAgain(String id, Iterable<String> dataPubkeys) async {
+    for (final pubkey in dataPubkeys) {
+      final copyId = deliveries.wrapOf(id, pubkey);
+      // another copy arrived, or the note was deleted
+      if (copyId == null) return;
+      await outbox.sendAgain(copyId);
+      if (!holds(id) || deliveries.wrapOf(id, pubkey) == null) return;
+      await deliveries.follow(id, {pubkey: copyId}, areCopies: true);
+    }
+  }
+
   Future<KeyedWrap?> _queuedWrap(String? wrapId) async {
     if (wrapId == null) return null;
     final key = wrapKeys[wrapId];
@@ -3881,6 +3924,11 @@ class ChatService extends ChangeNotifier {
     ...scheduled.deliveriesOf(id),
     ...deliveries.of(id),
   };
+
+  /// Whether a relay of each recipient of [message] took it, or a data relay a
+  /// copy of a note, as far as this device knows.
+  bool hasArrived(ChatMessage message) =>
+      deliveriesOf(message.id).isEmpty && deliveries.hasArrived(message.id);
 
   /// The id of each of [copies] by its data key.
   static Map<String, String> _idsOf(List<Nip01Event> copies) => {

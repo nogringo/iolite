@@ -339,6 +339,7 @@ void main() {
     await _until(() => contentsOf(a).isNotEmpty);
     await _until(() => a.deliveriesOf(id).length == 1);
     expect(a.deliveriesOf(id), {dave.publicKey: DeliveryState.failed});
+    expect(a.hasArrived(a.conversations.single.last!), isFalse);
   });
 
   test('taken back too late, it is among the messages', () async {
@@ -400,11 +401,29 @@ void main() {
     await _until(() => contentsOf(second).isNotEmpty);
     expect(scheduler.jobs, isEmpty);
     expect(wrapsFor(alice.publicKey), isEmpty);
+    expect(first.hasArrived(first.conversations.single.last!), isTrue);
 
     await first.schedule({alice.publicKey}, 'not this one', at: tomorrow());
     final id = first.scheduled.waiting.single.id;
     expect(await first.scheduled.withdraw(id), isTrue);
     expect(first.scheduled.waiting, isEmpty);
+  });
+
+  test('a note to oneself that waited is saved, though the app was closed '
+      'meanwhile', () async {
+    final store = newStore();
+    final a = await openAlice(store: store);
+    await a.schedule({alice.publicKey}, 'call back', at: inSeconds(3));
+    final note = a.scheduled.waiting.single.message;
+    await _until(() => a.hasArrived(note));
+    await _until(
+      () async => (await store.readAll(Tables.deliveries))[note.id] == '{}',
+    );
+    await closes.removeLast()();
+
+    final again = await openAlice(store: store);
+    await _until(() => contentsOf(again).isNotEmpty);
+    expect(again.hasArrived(note), isTrue);
   });
 
   test('the timer of the conversation counts from its time', () async {
@@ -431,6 +450,7 @@ void main() {
     expect(contentsOf(again), ['asleep']);
     await _until(() => !again.scheduled.has(id));
     expect(again.deliveriesOf(id), isEmpty);
+    expect(again.hasArrived(again.conversations.single.last!), isTrue);
     expect(await ChatStore(store).scheduled(), isEmpty);
   });
 

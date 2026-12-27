@@ -879,9 +879,8 @@ void main() {
       await first.chat.send({carol.publicKey}, 'hello');
       await first.chat.send({bob.publicKey}, 'hello bob');
       await until(() => wrapsFor(relay, bob.publicKey).isNotEmpty);
-      await until(
-        () async => (await store.readAll(Tables.deliveries)).length == 1,
-      );
+      final toBob = first.chat.conversationWith({bob.publicKey}).last!;
+      await until(() => first.chat.hasArrived(toBob));
       devices.remove(first);
       await first.close();
 
@@ -902,7 +901,7 @@ void main() {
       await second.chat.sendAgain(sent);
       await until(() => missed().isEmpty);
       expect(wrapsFor(hers, carol.publicKey), hasLength(1));
-      expect(await store.readAll(Tables.deliveries), isEmpty);
+      expect(second.chat.hasArrived(sent), isTrue);
 
       final c = await open(
         identity: carol,
@@ -910,6 +909,118 @@ void main() {
       );
       await until(() => c.chat.conversations.isNotEmpty);
       expect(c.chat.conversations.single.last!.id, sent.id);
+    });
+
+    test('a message says that it arrived, still at the next launch for the '
+        'last one', () async {
+      final store = SqliteLocalStore.inMemory();
+      final first = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await first.chat.send({bob.publicKey}, 'one');
+      final one = first.chat.conversations.single.last!;
+      expect(first.chat.hasArrived(one), isFalse);
+      await until(() => first.chat.hasArrived(one));
+      await first.chat.send({bob.publicKey}, 'two');
+      final two = first.chat.conversations.single.last!;
+      await until(() => first.chat.hasArrived(two));
+      await until(
+        () async => (await store.readAll(Tables.deliveries))[two.id] == '{}',
+      );
+      devices.remove(first);
+      await first.close();
+
+      final second = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      expect(second.chat.hasArrived(two), isTrue);
+      expect(second.chat.hasArrived(one), isFalse);
+      expect((await store.readAll(Tables.deliveries)).keys, [two.id]);
+    });
+
+    test('a message that missed someone of a group did not arrive', () async {
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({bob.publicKey, carol.publicKey}, 'hello both');
+      final sent = a.chat.conversations.single.last!;
+      await until(
+        () => mapEquals(a.chat.deliveries.of(sent.id), {
+          carol.publicKey: DeliveryState.failed,
+        }),
+      );
+      expect(a.chat.hasArrived(sent), isFalse);
+    });
+
+    test('a note is saved once a data relay has a copy, still at the next '
+        'launch for the last one', () async {
+      final store = newStore();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [],
+        store: store,
+      );
+      await a.chat.send({alice.publicKey}, 'milk');
+      await a.chat.send({alice.publicKey}, 'bread');
+      final [milk, bread] = a.chat.conversations.single.messages;
+      Set<DeliveryState> stateOf(ChatMessage note) =>
+          a.chat.deliveriesOf(note.id).values.toSet();
+      await until(() => stateOf(bread).single == DeliveryState.failed);
+      expect(a.chat.hasArrived(bread), isFalse);
+
+      a.chat.setDataRelays([relay.url]);
+      await until(() => a.chat.hasArrived(milk) && a.chat.hasArrived(bread));
+      expect(wrapsFor(relay, alice.publicKey), isEmpty);
+      await until(
+        () async => (await store.readAll(Tables.deliveries))[bread.id] == '{}',
+      );
+      await devices.removeLast().close();
+
+      final again = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      expect(again.chat.hasArrived(bread), isTrue);
+      expect((await store.readAll(Tables.deliveries)).keys, [bread.id]);
+    });
+
+    test('a note that waits when the app closes is still followed', () async {
+      final store = newStore();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [],
+        store: store,
+      );
+      await a.chat.send({alice.publicKey}, 'milk');
+      final note = a.chat.conversations.single.last!;
+      await devices.removeLast().close();
+
+      final again = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [],
+        store: store,
+      );
+      expect(again.chat.deliveriesOf(note.id), hasLength(1));
+      again.chat.setDataRelays([relay.url]);
+      await until(() => again.chat.hasArrived(note));
+    });
+
+    test('one copy of a note is enough', () async {
+      final other = _factory.createWithNewKeyPair();
+      final a = await open(identity: alice, dataKeys: [aliceData, other]);
+      relay.onMessage = (client, message) =>
+          message.first == 'EVENT' &&
+          (message[1] as Map)['pubkey'] == other.publicKey;
+      await a.chat.send({alice.publicKey}, 'milk');
+      final note = a.chat.conversations.single.last!;
+      await until(() => a.chat.hasArrived(note));
+      expect(dataOf(relay, other.publicKey), isEmpty);
     });
 
     test('a deleted message is not followed any more', () async {

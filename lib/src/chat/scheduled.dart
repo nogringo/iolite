@@ -132,6 +132,9 @@ class ScheduledMessages {
   /// A message went out, or its time came.
   final Future<void> Function(ScheduledMessage scheduled) onOut;
 
+  /// Everyone has a message.
+  final Future<void> Function(ScheduledMessage scheduled) onArrived;
+
   /// The schedulers gave a message back: nobody gets it.
   final Future<void> Function(ScheduledMessage scheduled) onWithdrawn;
   final void Function() onChanged;
@@ -164,6 +167,7 @@ class ScheduledMessages {
     required this.client,
     required this.account,
     required this.onOut,
+    required this.onArrived,
     required this.onWithdrawn,
     required this.onChanged,
   });
@@ -470,7 +474,10 @@ class ScheduledMessages {
 
   /// Stops following [entry] once everyone has it.
   Future<void> _letGo(ScheduledMessage entry) async {
-    if (_deliveriesOf(entry).isEmpty) await forget([entry.id]);
+    if (_deliveriesOf(entry).isNotEmpty) return;
+    // past that, what became of it is only assumed
+    if (has(entry.id) && isFollowed(entry.at)) await onArrived(entry);
+    await forget([entry.id]);
   }
 
   Future<void> _giveBack(ScheduledMessage entry) async {

@@ -301,6 +301,26 @@
       "error": {"type": "String"}
     }
   },
+  "messageSending": "Sending",
+  "@messageSending": {
+    "description": "What a screen reader says of the clock under the last message, until a relay takes it"
+  },
+  "messageSent": "Sent",
+  "@messageSent": {
+    "description": "Under the last message, once a relay of each recipient took it. It does not tell that it was read"
+  },
+  "noteSaving": "Saving",
+  "@noteSaving": {
+    "description": "What a screen reader says of the clock under the last note to oneself, until a data relay takes a copy"
+  },
+  "noteSaved": "Saved",
+  "@noteSaved": {
+    "description": "Under the last note to oneself, once a data relay took a copy of it"
+  },
+  "noteOnlyHere": "On this device only",
+  "@noteOnlyHere": {
+    "description": "Under the last note to oneself, while no data relay has a copy of it"
+  },
   "messageNotSent": "Not sent",
   "@messageNotSent": {
     "description": "Under a message that reached nobody"

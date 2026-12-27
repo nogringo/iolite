@@ -111,6 +111,11 @@
   "startGroup": "Создать группу",
 
   "notSent": "Не отправлено: {error}",
+  "messageSending": "Отправляется",
+  "messageSent": "Отправлено",
+  "noteSaving": "Сохраняется",
+  "noteSaved": "Сохранено",
+  "noteOnlyHere": "Только на этом устройстве",
   "messageNotSent": "Не отправлено",
   "messageNotSentTo": "Не доставлено: {names}",
   "messageWaiting": "Ожидает отправки",

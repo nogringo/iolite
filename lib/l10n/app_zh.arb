@@ -111,6 +111,11 @@
   "startGroup": "创建群组",
 
   "notSent": "未发送：{error}",
+  "messageSending": "正在发送",
+  "messageSent": "已发送",
+  "noteSaving": "正在保存",
+  "noteSaved": "已保存",
+  "noteOnlyHere": "仅在此设备上",
   "messageNotSent": "未发送",
   "messageNotSentTo": "未发送给 {names}",
   "messageWaiting": "等待发送",
