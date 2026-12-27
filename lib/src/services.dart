@@ -843,6 +843,9 @@ class Session extends ChangeNotifier {
 
   static const _backupDueKey = 'backup_due';
 
+  /// Under [_backupDueKey], for an identity the user brought.
+  static const _dataKeyOnly = 'data_key';
+
   /// The signer the user logged in with.
   final NostrSigner account;
 
@@ -894,8 +897,18 @@ class Session extends ChangeNotifier {
   /// Whether iolite made the identity or a data key, and the user did not say
   /// yet that they saved its keys: this device may be the only place that has
   /// them.
-  bool get backupDue => _backupDue;
-  var _backupDue = false;
+  bool get backupDue => _backupDue != null;
+
+  /// Whether the identity itself is among those keys, and not only a data key.
+  bool get identityBackupDue =>
+      backupDue && _backupDue != _dataKeyOnly && _holdsIdentityKey;
+  String? _backupDue;
+
+  bool get _holdsIdentityKey => SignerCodec.privateKeyOf(account) != null;
+
+  /// While no data key was found, the relays that may hold a list of them and
+  /// did not answer. The list of a new data key would replace theirs.
+  List<RelayUrl> silentRelays = const [];
 
   /// Opens the local database of the identity.
   final Future<LocalStore> Function(String name) openStore;
@@ -931,6 +944,15 @@ class Session extends ChangeNotifier {
 
   DataKeyList get list => _list;
 
+  late final _events = EventFetcher(
+    reqs: services.reqs,
+    urlLists: fetcherUrlListWatchFn(
+      nip65: services.nip65,
+      dmRelays: services.dmRelays,
+    ),
+    name: 'self-lists',
+  );
+
   Future<LocalStore> _openStore() async {
     final store = _store = await openStore(_storeName);
     final cache = LocalDecryptionCache(store);
@@ -953,6 +975,7 @@ class Session extends ChangeNotifier {
         nip65Fetcher: services.nip65,
         relays: [...indexers, ...fallbacks],
       ),
+      events: _events,
       fallbacks: fallbacks,
       parse: DataKeyList.fromJsonString,
       write: (list) => list.toJsonString(),
@@ -1039,6 +1062,7 @@ class Session extends ChangeNotifier {
         nip65Fetcher: services.nip65,
         relays: [...indexers, ...fallbacks],
       ),
+      events: _events,
       fallbacks: fallbacks,
       parse: PrivateRelays.fromJsonString,
       write: (list) => list.toJsonString(),
@@ -1093,7 +1117,7 @@ class Session extends ChangeNotifier {
     );
 
     if (isNew) {
-      await store.write(Tables.dataKeyList, {_backupDueKey: ''});
+      await _setBackupDue('');
       await privateRelays.publish(
         PrivateRelays(recommendedDataRelays.map(RelayUrl.parse).toList()),
       );
@@ -1106,7 +1130,7 @@ class Session extends ChangeNotifier {
         ),
       );
     }
-    _backupDue = await store.read(Tables.dataKeyList, _backupDueKey) != null;
+    _backupDue = await store.read(Tables.dataKeyList, _backupDueKey);
     _privateRelays = await privateRelays.cached();
     final cached = await lists.cached();
     if (cached != null) await _apply(cached);
@@ -1157,10 +1181,15 @@ class Session extends ChangeNotifier {
     }
   }
 
+  Future<void> _setBackupDue(String what) async {
+    await _store!.write(Tables.dataKeyList, {_backupDueKey: what});
+    _backupDue = what;
+  }
+
   /// The user has their own copy of the keys.
   Future<void> backupSaved() async {
-    if (!_backupDue) return;
-    _backupDue = false;
+    if (!backupDue) return;
+    _backupDue = null;
     notifyListeners();
     await _store!.delete(Tables.dataKeyList, [_backupDueKey]);
   }
@@ -1180,20 +1209,37 @@ class Session extends ChangeNotifier {
     final lists = _lists;
     if (lists == null || _closed) return;
     if (status != SessionStatus.ready) _set(SessionStatus.loading);
-    final state = await lists.refresh();
+    final isKnown = await lists.cached() != null;
+    final (state, silent) = await (
+      lists.refresh(),
+      isKnown ? Future.value(const <RelayUrl>[]) : lists.silentRelays(),
+    ).wait;
     if (_closed) return;
+    silentRelays = state is SelfListMissing ? silent : const [];
     switch (state) {
-      case SelfListFound(:final list):
+      case SelfListFound(:final list) when list.keysOf(kDmScope).isNotEmpty:
         await _apply(list);
-      case SelfListMissing():
-        _set(SessionStatus.needsDataKey);
+      case SelfListFound() || SelfListMissing():
+        return _lackDataKey();
       case SelfListUnknown():
         _set(SessionStatus.unknown, problem: state);
     }
-    // the signer is not asked for them before a data key can use them
-    if (status == SessionStatus.needsDataKey) return;
     // after the list, for a signer that asks the user
     await refreshDataRelays();
+  }
+
+  /// iolite sets itself up when there is no signer to ask and no list to
+  /// replace. Otherwise the user is asked first, and until then the signer is
+  /// asked for nothing.
+  Future<void> _lackDataKey() async {
+    if (_holdsIdentityKey && silentRelays.isEmpty) {
+      try {
+        return await setUp();
+      } catch (_) {
+        // the user is shown the button that tries again
+      }
+    }
+    _set(SessionStatus.needsDataKey);
   }
 
   Future<void> refreshDataRelays() async {
@@ -1247,6 +1293,7 @@ class Session extends ChangeNotifier {
   };
 
   Future<void> _apply(DataKeyList list) async {
+    if (_closed) return;
     _list = list;
     if (list.keysOf(kDmScope).isEmpty) {
       _set(SessionStatus.needsDataKey);
@@ -1267,17 +1314,56 @@ class Session extends ChangeNotifier {
     }
   }
 
-  /// Names [signer] as the first data key of the identity. When the identity
-  /// has no private relays, its data goes to the recommended ones: one more
-  /// identity encryption and signature. With [backupDue], the user is asked
-  /// later to save the key.
-  Future<void> setUpDataKey(
-    NostrSigner signer, {
-    BunkerPointer? bunker,
-    bool backupDue = false,
-  }) async {
+  /// Gives the identity its data keys: those this device holds, which came
+  /// with a backup, or a new one, which the user is asked later to save.
+  Future<void> setUp() async {
+    if (!await _readListBeforeSetUp()) return;
+    if (_list.keysOf(kDmScope).isNotEmpty) {
+      await _apply(_list);
+      return refreshDataRelays();
+    }
+    await _ensureDataRelays();
+    final held = [
+      for (final signer in dataSigners!.all)
+        DataKey(pubkey: signer.publicKey, scope: kDmScope),
+    ];
+    if (held.isNotEmpty) {
+      return _publish(held.fold(_list, (list, key) => list.withKey(key)));
+    }
+    await addDataKey(services.signerFactory.createWithNewKeyPair());
+    await _setBackupDue(_dataKeyOnly);
+    notifyListeners();
+  }
+
+  /// Names [signer], which the user brought, as a data key of the identity.
+  Future<void> setUpDataKey(NostrSigner signer, {BunkerPointer? bunker}) async {
+    if (!await _readListBeforeSetUp()) return signer.dispose();
+    await _ensureDataRelays();
+    await addDataKey(signer, bunker: bunker);
+  }
+
+  /// Whether the list may be written. A relay may have come back since the
+  /// last time, with keys to keep.
+  Future<bool> _readListBeforeSetUp() async {
+    final state = await _lists!.refresh();
+    if (_closed) return false;
+    switch (state) {
+      case SelfListFound(:final list):
+        _list = list;
+      case SelfListMissing():
+        break;
+      case SelfListUnknown():
+        _set(SessionStatus.unknown, problem: state);
+        return false;
+    }
+    return true;
+  }
+
+  /// When the identity has no private relays, its data goes to the recommended
+  /// ones: one more identity encryption and signature. Before the first data
+  /// key, or the key alone would show the screen that asks for relays.
+  Future<void> _ensureDataRelays() async {
     await refreshDataRelays();
-    // first, or the key alone would show the screen that asks for relays
     if (_privateRelays case final current? when current.relays.isEmpty) {
       final next = current.withRelays(
         recommendedDataRelays.map(RelayUrl.parse).toList(),
@@ -1285,23 +1371,26 @@ class Session extends ChangeNotifier {
       await _privateRelaysList!.publish(next);
       _privateRelays = next;
     }
-    await addDataKey(signer, bunker: bunker);
-    if (!backupDue) return;
-    await _store!.write(Tables.dataKeyList, {_backupDueKey: ''});
-    _backupDue = true;
-    notifyListeners();
   }
 
   /// Announces a new active `dm` key in the list and keeps its signer here.
   /// One identity encryption and one signature.
   Future<void> addDataKey(NostrSigner signer, {BunkerPointer? bunker}) async {
+    final pubkey = signer.publicKey;
+    final wasHeld = dataSigners!.has(pubkey);
     await dataSigners!.add(signer);
-    await _publish(
-      _list.withKey(
-        DataKey(pubkey: signer.publicKey, scope: kDmScope),
-        bunker: bunker,
-      ),
-    );
+    try {
+      await _publish(
+        _list.withKey(
+          DataKey(pubkey: pubkey, scope: kDmScope),
+          bunker: bunker,
+        ),
+      );
+    } on SignerRequestException {
+      // [setUp] would take it for a key of the user
+      if (!wasHeld) await dataSigners!.remove(pubkey);
+      rethrow;
+    }
   }
 
   /// Keeps the signer of a key the list already names, without touching the

@@ -74,6 +74,10 @@ class _BackupDialogState extends State<_BackupDialog> {
             children: [
               Text(switch (whole) {
                 false => l10n.dataKeyBackupBody,
+                true
+                    when widget.session.backupDue &&
+                        !widget.session.identityBackupDue =>
+                  l10n.backupWhyOwnKey,
                 true when kIsWeb => l10n.backupWhyInBrowser,
                 true => l10n.backupWhy,
               }),
@@ -108,7 +112,7 @@ class _BackupDialogState extends State<_BackupDialog> {
 /// Whether to log [session] out, asked when its keys would be lost with it.
 /// Its data keys stay on this device for its next login.
 Future<bool> confirmLogOut(BuildContext context, Session session) async {
-  if (!session.backupDue || !holdsIdentityKey(session)) return true;
+  if (!session.identityBackupDue) return true;
   final l10n = context.l10n;
   final logsOut = await showDialog<bool>(
     context: context,

@@ -104,7 +104,7 @@ iolite keeps on the device every event its data keys signed, whichever device si
 
 ### No list yet
 
-When the relays answer that the identity has no kind 10013, or an empty one, iolite takes the three it recommends in the same tap that names the first data key of the identity. The user changes them later. An identity that already has a data key and no private relays is asked to choose them before iolite opens, with the same three to take at once or replace by others. Either way, the list costs the identity one encryption and one signature.
+When the relays answer that the identity has no kind 10013, or an empty one, iolite takes the three it recommends just before it names the first data key of the identity. The user changes them later. An identity that already has a data key and no private relays is asked to choose them before iolite opens, with the same three to take at once or replace by others. Either way, the list costs the identity one encryption and one signature.
 
 When no relay answers, or the identity does not decrypt the list, iolite opens anyway and says so. What the data keys sign waits on the device and goes out once the list is read. iolite does not rewrite a list it could not read.
 
@@ -376,7 +376,7 @@ One tap, for a user who has no Nostr key. Nothing is typed and no relay is waite
 2. The identity signs its relay list (kind 10002) and its DM relay list (kind 10050), both with the default relays, its Blossom servers (kind 10063), `blossom.yakihonne.com` and `nostr.download`, and its inbox servers (kind 11708), `inbox.iolite.uid.ovh`, then the data key list and the private relay list (kind 10013), with the recommended data relays. The publish queue sends them.
 3. The messages open. The name, the picture and the relays are changed from there.
 
-The keys are on this device only, and nobody can give them back. From the first message on, the conversation list asks the user to back the account up, until they say they did. Logging out before that asks for a confirmation. The reminder is kept on the device. An identity that iolite did not make gets it only for a data key made in one tap (see below).
+The keys are on this device only, and nobody can give them back. From the first message on, the conversation list asks the user to back the account up, until they say they did. Logging out before that asks for a confirmation. The reminder is kept on the device. An identity that iolite did not make gets it only for the data key that iolite made for it (see below), and is not told that its account is on this device alone.
 
 The backup is one text with the nsec of the identity on its first line, then one line per data key this device holds. Pasted at the login of another device, it gives both, and the data key list says which data keys are in use. When the identity is in a signer, the backup holds the data keys alone, to paste where iolite asks for a data key.
 
@@ -384,10 +384,12 @@ The backup is one text with the nsec of the identity on its first line, then one
 
 1. Log in with the identity.
 2. Fetch and decrypt the list: one identity decryption.
-3. No list, or no `dm` key: one tap makes a data key on this device. The user may pick a signer type for it instead.
-4. Fetch and decrypt the private relays: one identity decryption, which waits for that choice, so that the signer asks nothing the user did not start. No list: iolite publishes the recommended relays, before the data key list so that no screen asks for them. One identity encryption and one signature.
-5. Publish the data key list: one identity encryption and one signature. A key made in one tap is to be backed up, as for a new account. Logging out asks nothing, since the data keys stay on the device.
+3. No list, or no `dm` key: iolite makes a data key on this device, or takes the ones that came with a pasted backup. It asks nothing when it holds the nsec of the identity and every write relay of the identity answered. Otherwise a screen comes first, with one button, which says that the signer will ask for approvals and names the relays that did not answer. The user may also bring a data key they already have, of any signer type.
+4. Fetch the data key list once more, then fetch and decrypt the private relays: one identity decryption, which waits for that button, so that the signer asks nothing the user did not start. No list: iolite publishes the recommended relays, before the data key list so that no screen asks for them. One identity encryption and one signature.
+5. Publish the data key list: one identity encryption and one signature. A key that iolite made is to be backed up, as for a new account. Logging out asks nothing, since the data keys stay on the device. A key the signer refuses to announce is not kept.
 6. From here the data keys work alone.
+
+One relay that answers is enough to say that the identity has no list, and an indexer nearly always answers. A list may then be on a write relay that is out of reach, and a new one, which is more recent, would replace it there: the devices that use iolite already would follow it, and the copy under their data keys would be named by nothing. That is why a silent relay brings the screen, and why the list is read again right before it is written. An identity without a relay list (kind 10002) has every relay asked counted instead.
 
 ### Later launches
 

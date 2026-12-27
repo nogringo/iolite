@@ -42,7 +42,7 @@ class IdentityMenu extends StatelessWidget {
         ? l10n.backUpDataKey
         : l10n.backUpAccount;
     final dot = backupDue
-        ? _Dot(holdsIdentityKey(session) ? KeyAxis.identity : KeyAxis.data)
+        ? _Dot(session.identityBackupDue ? KeyAxis.identity : KeyAxis.data)
         : null;
     return PopupMenuButton<VoidCallback>(
       tooltip: l10n.account,

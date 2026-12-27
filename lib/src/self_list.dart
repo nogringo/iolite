@@ -49,6 +49,9 @@ class SelfList<T> {
   final PublishQueue queue;
   final OutboxFetcher fetcher;
 
+  /// Tells what each relay did, which [fetcher] does not.
+  final EventFetcher events;
+
   /// Where the list goes when the identity has no relay list.
   final List<RelayUrl> fallbacks;
 
@@ -67,6 +70,7 @@ class SelfList<T> {
     required this.identity,
     required this.queue,
     required this.fetcher,
+    required this.events,
     required this.fallbacks,
     required this.parse,
     required this.write,
@@ -118,6 +122,31 @@ class SelfList<T> {
   Future<SelfListState<T>> refresh() async {
     final cached = await _cached();
     return _read(await fetcher.lookup(identity.publicKey), cached);
+  }
+
+  /// The relays that may hold a list and did not say whether they do: the write
+  /// relays of the identity, or every relay asked when it has no relay list.
+  ///
+  /// [SelfListMissing] takes the answer of one relay, so a list may be on these.
+  Future<List<RelayUrl>> silentRelays() async {
+    final answers = await events
+        .fetch(
+          Filter(
+            kinds: [fetcher.kind],
+            authors: [identity.publicKey],
+            limit: 1,
+          ),
+          from: UrlSet.fallback([
+            UrlSet.outbox(identity.publicKey),
+            UrlSet.explicit(fetcher.relays),
+          ]),
+        )
+        .done;
+    return [
+      for (final MapEntry(key: relay, value: outcome)
+          in answers.outcomes.entries)
+        if (outcome.status != RelayRequestStatus.eose) relay,
+    ];
   }
 
   /// What [event] says, which a relay just gave. Null when it is no newer than

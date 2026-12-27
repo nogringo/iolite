@@ -114,18 +114,27 @@ class _Editor implements ProfileEditor {
 }
 
 /// Its keys are nowhere else: those of the identity when it was just made, or
-/// its data key alone when the identity is in a signer.
+/// its data key alone when the identity is in a signer or was brought.
 class _NewSession extends Session {
   final ChatService _chat;
 
   @override
   var backupDue = true;
 
+  final bool brought;
+
+  @override
+  bool get identityBackupDue => !brought && super.identityBackupDue;
+
   /// What becomes of the request to vanish.
   VanishResult? vanished;
 
-  _NewSession(Services services, this._chat, {NostrSigner? account})
-    : super(services, account ?? _chat.identity) {
+  _NewSession(
+    Services services,
+    this._chat, {
+    NostrSigner? account,
+    this.brought = false,
+  }) : super(services, account ?? _chat.identity) {
     chat = _chat;
     dataSigners = _chat.dataSigners;
   }
@@ -241,6 +250,7 @@ void main() {
     Future<void> open(
       WidgetTester tester, {
       bool inSigner = false,
+      bool brought = false,
       Size size = const Size(390, 844),
       String? profileNotRead,
     }) async {
@@ -257,6 +267,7 @@ void main() {
         services,
         chat,
         account: inSigner ? MoodySigner(chat.identity) : null,
+        brought: brought,
       );
       editor = _Editor(chat.identity, services.profiles)
         ..notRead = profileNotRead;
@@ -464,6 +475,44 @@ void main() {
       await tester.tap(find.text('Copy the backup'));
       await tester.pump();
       expect(privateKeysIn(copied!), [
+        SignerCodec.privateKeyOf(chat.writableKeys.single),
+      ]);
+      await tester.tap(find.text('Later'));
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Account'));
+      await settle(tester);
+      await tester.tap(find.text('Log out'));
+      await settle(tester);
+      expect(find.text('This account is not backed up'), findsNothing);
+      expect(services.loggedOut, isTrue);
+      await close(tester);
+    });
+
+    testWidgets('whose nsec was pasted is told what that key does not bring '
+        'back, and logs out freely', (tester) async {
+      await open(tester, brought: true);
+      await tester.runAsync(() async {
+        final shown = Completer<void>();
+        chat.addListener(() {
+          if (chat.conversations.isNotEmpty && !shown.isCompleted) {
+            shown.complete();
+          }
+        });
+        await chat.send({chat.me}, 'hello');
+        await shown.future;
+      });
+      await settle(tester);
+      expect(find.textContaining('only on this device'), findsNothing);
+      expect(find.textContaining('Your Nostr key alone'), findsOneWidget);
+
+      await tester.tap(find.text('Back up'));
+      await settle(tester);
+      expect(find.textContaining('nobody can give you'), findsNothing);
+      await tester.tap(find.text('Copy the backup'));
+      await tester.pump();
+      expect(privateKeysIn(copied!), [
+        SignerCodec.privateKeyOf(chat.identity),
         SignerCodec.privateKeyOf(chat.writableKeys.single),
       ]);
       await tester.tap(find.text('Later'));

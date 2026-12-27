@@ -521,11 +521,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   ...problems,
                   if (widget.session.backupDue && conversations.isNotEmpty)
                     _Notice(
-                      axis: holdsIdentityKey(widget.session)
+                      axis: widget.session.identityBackupDue
                           ? KeyAxis.identity
                           : KeyAxis.data,
-                      text: holdsIdentityKey(widget.session)
+                      text: widget.session.identityBackupDue
                           ? l10n.backupNotice
+                          : holdsIdentityKey(widget.session)
+                          ? l10n.ownKeyBackupNotice
                           : l10n.dataKeyBackupNotice,
                       action: l10n.backUp,
                       onAction: () => showBackupDialog(context, widget.session),

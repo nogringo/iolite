@@ -21,28 +21,22 @@ import 'qr_code.dart';
 import 'secret_box.dart';
 import 'theme.dart';
 
-/// A signer the user picked, where its bunker is when it has one, the data
-/// keys that came with an identity in its backup, and whether iolite just made
-/// its key without the user saving it.
+/// A signer the user picked, where its bunker is when it has one, and the data
+/// keys that came with an identity in its backup.
 typedef PickedSigner = ({
   NostrSigner signer,
   BunkerPointer? bunker,
   List<NostrSigner> dataKeys,
-  bool backupDue,
 });
 
-PickedSigner _picked(
-  NostrSigner signer, {
-  BunkerPointer? bunker,
-  bool backupDue = false,
-}) =>
-    (signer: signer, bunker: bunker, dataKeys: const [], backupDue: backupDue);
+PickedSigner _picked(NostrSigner signer, {BunkerPointer? bunker}) =>
+    (signer: signer, bunker: bunker, dataKeys: const []);
 
 enum _Mode { choose, backup, import, bunker, openSigner, nostrConnect }
 
 /// A button of the first step that does its work there: its progress and its
 /// error show next to it.
-enum _Action { create, key, signer }
+enum _Action { key, signer }
 
 /// Lets the user point at the signer of a key: their identity to log in, or
 /// a data key.
@@ -63,9 +57,6 @@ class SignerForm extends StatefulWidget {
   /// is made elsewhere, with its profile.
   final bool allowCreate;
 
-  /// The key created is used at once, and its backup is asked later.
-  final bool backUpLater;
-
   /// The identity, which a data key must not be.
   final String? identityPubkey;
 
@@ -81,7 +72,6 @@ class SignerForm extends StatefulWidget {
     required this.axis,
     required this.onSigner,
     this.allowCreate = false,
-    this.backUpLater = false,
     this.identityPubkey,
     this.expectedPubkey,
     this.bunkerUrl,
@@ -226,7 +216,6 @@ class _SignerFormState extends State<SignerForm> {
         signer: signers.first,
         bunker: null,
         dataKeys: signers.sublist(1),
-        backupDue: false,
       );
     }
     // a whole backup may be pasted where one of its data keys is expected
@@ -450,14 +439,6 @@ class _SignerFormState extends State<SignerForm> {
               label: Text(l10n.createKeyOnDevice),
               onPressed: _busy
                   ? null
-                  : widget.backUpLater
-                  ? () => _run(
-                      () async => _picked(
-                        _factory.createWithNewKeyPair(),
-                        backupDue: true,
-                      ),
-                      action: _Action.create,
-                    )
                   : () => setState(() {
                       _created = _factory.generateKeyPair();
                       _mode = _Mode.backup;
@@ -465,12 +446,9 @@ class _SignerFormState extends State<SignerForm> {
             ),
             const SizedBox(height: 8),
             Text(
-              widget.backUpLater
-                  ? l10n.createKeyBackUpLaterHint
-                  : l10n.createKeyOnDeviceHint,
+              l10n.createKeyOnDeviceHint,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             ),
-            if (_action == _Action.create) ..._status(l10n),
             const SizedBox(height: 24),
             Semantics(
               header: true,
@@ -727,12 +705,7 @@ class _Choice extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     contentPadding: SignerForm.inset,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    // a compact density would narrow the gap that KeyRole lines up with
-    visualDensity: VisualDensity(
-      vertical: Theme.of(context).visualDensity.vertical,
-    ),
-    horizontalTitleGap: KeyRole.gap,
-    leading: Icon(icon, size: KeyRole.markWidth),
+    leading: Icon(icon),
     title: Text(title),
     subtitle: Text(subtitle),
     // the glyph leaves a third of its box empty on the right

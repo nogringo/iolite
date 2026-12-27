@@ -45,17 +45,28 @@ class _Services implements Services {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Session extends Session {
+  Exception? failure;
+  var setUps = 0;
+  var refreshes = 0;
+
+  _Session(super.services, super.account);
+
+  @override
+  Future<void> setUp() async {
+    if (failure case final failure?) throw failure;
+    setUps++;
+  }
+
+  @override
+  Future<void> refresh() async => refreshes++;
+}
+
 void main() {
-  testWidgets('the setup names the identity, puts a new key first, and warns '
-      'before a bunker is connected', (tester) async {
+  Future<void> show(WidgetTester tester, Session session) async {
     tester.view.physicalSize = const Size(1000, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-
-    final session = Session(
-      _Services(),
-      const Bip340SignerFactory().createWithNewKeyPair(),
-    );
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -64,18 +75,64 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
 
+  testWidgets('someone with a signer is told what it will ask, and has one '
+      'button', (tester) async {
+    final session = _Session(_Services(), AskingSigner());
+    await show(tester, session);
     expect(find.text('Zoé'), findsOneWidget);
+    expect(find.text('Your signer will ask you to approve.'), findsOneWidget);
+    expect(find.bySubtype<FilledButton>(), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+
+    session.failure = SignerRequestRejectedException();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('did not answer'), findsOneWidget);
+
+    session.failure = null;
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(session.setUps, 1);
+    expect(find.textContaining('did not answer'), findsNothing);
+  });
+
+  testWidgets('the relays that did not answer are named, and asked again', (
+    tester,
+  ) async {
+    final session =
+        _Session(
+            _Services(),
+            const Bip340SignerFactory().createWithNewKeyPair(),
+          )
+          ..silentRelays = [
+            RelayUrl.parse('wss://one.test'),
+            RelayUrl.parse('wss://two.test'),
+          ];
+    await show(tester, session);
     expect(
-      find.ancestor(
-        of: find.text('Create a key on this device'),
-        matching: find.bySubtype<FilledButton>(),
+      find.textContaining(
+        '2 of your relays did not answer: one.test, two.test.',
       ),
       findsOneWidget,
     );
     // iolite holds this identity, which has no signer to ask
-    expect(find.textContaining('Your signer will ask you'), findsNothing);
+    expect(find.textContaining('Your signer'), findsNothing);
 
+    await tester.tap(find.text('Try again'));
+    expect(session.refreshes, 1);
+    expect(session.setUps, 0);
+  });
+
+  testWidgets('a data key the user already has is one link away, with a '
+      'warning before a bunker is connected', (tester) async {
+    await show(tester, _Session(_Services(), AskingSigner()));
+    expect(find.text('Paste a bunker address'), findsNothing);
+
+    await tester.tap(find.text('I already have a data key'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create a key on this device'), findsNothing);
     await tester.tap(find.text('Paste a bunker address'));
     await tester.pumpAndSettle();
     expect(find.textContaining('not your identity'), findsOneWidget);
@@ -101,9 +158,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final title = find.text('Add a data key');
+    final title = find.text('One last step');
     final before = tester.getTopLeft(title);
-    expect(find.textContaining('Your signer will ask you'), findsOneWidget);
 
     signer.ask();
     await tester.pump(const Duration(seconds: 1));

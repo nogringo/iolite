@@ -131,12 +131,22 @@
   },
 
   "addDataKey": "Add a data key",
-  "whyDataKey": "With a key for your data, iolite doesn't ask your identity for every draft.",
-  "yourIdentity": "Your identity",
-  "yourIdentityRole": "Signs what others read, and opens the messages you receive.",
-  "yourDataKey": "Your data key",
-  "yourDataKeyRole": "Keeps a copy of the messages you send and receive, your drafts and what you have read. It cannot speak for you.",
-  "signerAsksToApproveKey": "Your signer will ask you to approve this choice.",
+  "lastStep": "One last step",
+  "@lastStep": {
+    "description": "Title of the screen between the login and the messages"
+  },
+  "lastStepBody": "iolite sets up a copy of your messages that only you can read.",
+  "signerAsksToApprove": "Your signer will ask you to approve.",
+  "continueSetup": "Continue",
+  "haveDataKey": "I already have a data key",
+  "relaysSilentAtSetup": "{count, plural, =1{One of your relays did not answer} other{{count} of your relays did not answer}}: {relays}. If you have already used iolite elsewhere, try again later: continuing now could make you lose the copy of your messages.",
+  "@relaysSilentAtSetup": {
+    "description": "Shown before iolite makes a data key for an identity that may already have one",
+    "placeholders": {
+      "count": {"type": "int"},
+      "relays": {"type": "String"}
+    }
+  },
 
   "messages": "Messages",
   "newConversation": "New conversation",
@@ -613,11 +623,19 @@
   "backUpDataKey": "Back up data key",
   "notBackedUpYet": "Not backed up yet.",
   "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
+  "ownKeyBackupNotice": "Your Nostr key alone does not bring back the messages you sent. Back up the whole account.",
+  "@ownKeyBackupNotice": {
+    "description": "Takes the place of backupNotice for someone who logged in with their own nsec"
+  },
   "dataKeyBackupNotice": "Your data key is only on this device. Back it up so you don't lose the copy of your messages.",
   "backupWhy": "iolite keeps the keys of this account on this device only. If you lose it without a backup, nobody can give you the account back.",
   "backupWhyInBrowser": "iolite keeps the keys of this account in this browser only. If you clear its data without a backup, nobody can give you the account back.",
   "@backupWhyInBrowser": {
     "description": "Takes the place of backupWhy on the web"
+  },
+  "backupWhyOwnKey": "The copy of the messages you sent, your drafts and what you have read open with a second key, which iolite made. It is only on this device: the key you logged in with is not enough to get them back.",
+  "@backupWhyOwnKey": {
+    "description": "Takes the place of backupWhy for someone who logged in with their own nsec"
   },
   "backupHow": "Paste the backup into your password manager. Whoever has it can write as you and read your messages. To restore it on another device, choose \"I already have a Nostr key\" there.",
   "@backupHow": {
@@ -926,7 +944,6 @@
   "isAnNpub": "This is an npub, the public part of a key. Paste the nsec, or use a signer app.",
   "createKeyOnDevice": "Create a key on this device",
   "createKeyOnDeviceHint": "Fastest. You save its nsec in your password manager.",
-  "createKeyBackUpLaterHint": "Fastest. You back it up later.",
   "orUseExistingKey": "Or use a key you already have",
   "dataAccountInSigner": "Use the account you keep for data, not your identity. It cannot speak for you, so your signer can approve everything.",
   "useSignerApp": "Use a signer app",

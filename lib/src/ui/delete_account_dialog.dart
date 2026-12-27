@@ -199,7 +199,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                   children: [
                     Expanded(
                       child: Text(
-                        holdsIdentityKey(_session)
+                        _session.identityBackupDue
                             ? l10n.deleteNotBackedUp
                             : l10n.deleteDataKeyNotBackedUp,
                         style: TextStyle(color: scheme.error),

@@ -161,6 +161,10 @@ void main() {
   final opened = <(Session, _Services)>[];
   final deletedStores = <String>[];
 
+  /// Alice as someone who pasted her nsec. By default, she has a signer.
+  NostrSigner nsecOfAlice() =>
+      _factory.create((alice as Bip340Signer).privateKey!);
+
   Future<Session> open({
     NostrSigner? identity,
     List<NostrSigner> dataKeys = const [],
@@ -170,7 +174,7 @@ void main() {
     final services = _Services(relay.url);
     final session = Session(
       services,
-      identity ?? _factory.create((alice as Bip340Signer).privateKey!),
+      identity ?? MoodySigner(nsecOfAlice()),
       openStore: (_) async => store,
       deleteStore: (name) async => deletedStores.add(name),
       delays: quickDelays,
@@ -222,6 +226,10 @@ void main() {
           createdAt: createdAt,
         ),
       );
+
+  List<Nip01Event> keyListsOn(MockRelay relay) => relay.matchingEvents(
+    Filter(kinds: [kDataKeyListKind], authors: [alice.publicKey]),
+  );
 
   Nip01Event? published() => relay
       .matchingEvents(
@@ -296,14 +304,11 @@ void main() {
   test('a new identity publishes its lists, and its backup opens it '
       'elsewhere', () async {
     await open(dataKeys: [aliceData], isNew: true);
-    List<Nip01Event> keyLists() => relay.matchingEvents(
-      Filter(kinds: [kDataKeyListKind], authors: [alice.publicKey]),
-    );
-    await _until(() => published() != null && keyLists().isNotEmpty);
+    await _until(() => published() != null && keyListsOn(relay).isNotEmpty);
     expect(await contentOf(published()!), [
       for (final relay in recommendedDataRelays) ['relay', relay],
     ]);
-    expect(await contentOf(keyLists().single), [
+    expect(await contentOf(keyListsOn(relay).single), [
       ['key', aliceData.publicKey, kDmScope],
     ]);
     await closeLast();
@@ -320,16 +325,158 @@ void main() {
   });
 
   test('a new identity is to be backed up until the user did', () async {
-    expect((await open(dataKeys: [aliceData], isNew: true)).backupDue, isTrue);
+    final made = await open(
+      identity: nsecOfAlice(),
+      dataKeys: [aliceData],
+      isNew: true,
+    );
+    expect(made.backupDue, isTrue);
+    expect(made.identityBackupDue, isTrue);
     await closeLast();
 
-    final again = await open();
-    expect(again.backupDue, isTrue);
+    final again = await open(identity: nsecOfAlice());
+    expect(again.identityBackupDue, isTrue);
     await again.backupSaved();
     expect(again.backupDue, isFalse);
+    expect(again.identityBackupDue, isFalse);
     await closeLast();
 
     expect((await open()).backupDue, isFalse);
+  });
+
+  group('a pasted nsec without a data key', () {
+    test(
+      'opens iolite with a new one, which alone is to be backed up',
+      () async {
+        final statuses = <SessionStatus>{};
+        final session = await open(identity: nsecOfAlice());
+        session.addListener(() => statuses.add(session.status));
+        await _until(() => session.status == SessionStatus.ready);
+        expect(statuses, isNot(contains(SessionStatus.needsDataKey)));
+        expect(statuses, isNot(contains(SessionStatus.needsDataRelays)));
+        expect(session.chat!.canWrite, isTrue);
+        expect(session.chat!.dataRelays, recommendedDataRelays);
+        await _until(() => session.backupDue);
+        expect(session.identityBackupDue, isFalse);
+
+        await _until(() => keyListsOn(relay).isNotEmpty);
+        expect(await contentOf(keyListsOn(relay).single), [
+          ['key', session.dataSigners!.all.single.publicKey, kDmScope],
+        ]);
+        await closeLast();
+
+        final again = await open(identity: nsecOfAlice());
+        expect(again.backupDue, isTrue);
+        expect(again.identityBackupDue, isFalse);
+      },
+    );
+
+    test('takes the one of its backup, which is saved already', () async {
+      final session = await open(
+        identity: nsecOfAlice(),
+        dataKeys: [aliceData],
+      );
+      await _until(() => session.status == SessionStatus.ready);
+      expect(session.list.keys.single.pubkey, aliceData.publicKey);
+      expect(session.chat!.canWrite, isTrue);
+      expect(session.backupDue, isFalse);
+    });
+
+    test('is asked first while one of its relays is silent, and keeps the '
+        'list that relay holds', () async {
+      final gone = MockRelay();
+      relay.publish(
+        await alice.sign(
+          Nip01Event(
+            pubkey: alice.publicKey,
+            kind: 10002,
+            tags: [
+              ['r', relay.url],
+              ['r', gone.url],
+            ],
+            content: '',
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5,
+          ),
+        ),
+      );
+      final session = await open(identity: nsecOfAlice());
+      await _until(() => session.status == SessionStatus.needsDataKey);
+      expect(session.silentRelays, [gone.url]);
+      expect(session.dataSigners!.all, isEmpty);
+      expect(keyListsOn(relay), isEmpty);
+
+      final before = await keyList(aliceData.publicKey);
+      await gone.start(events: [before]);
+      addTearDown(gone.stop);
+      await _until(() async {
+        await session.refresh();
+        return session.silentRelays.isEmpty;
+      });
+      expect(session.list.keys.single.pubkey, aliceData.publicKey);
+      expect(session.chat!.canWrite, isFalse);
+      expect(session.dataSigners!.all, isEmpty);
+      expect(keyListsOn(gone).single.id, before.id);
+    });
+
+    test('may go on without the relays that stay silent', () async {
+      final gone = MockRelay();
+      relay.publish(
+        await alice.sign(
+          Nip01Event(
+            pubkey: alice.publicKey,
+            kind: 10002,
+            tags: [
+              ['r', relay.url],
+              ['r', gone.url],
+            ],
+            content: '',
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5,
+          ),
+        ),
+      );
+      final session = await open(identity: nsecOfAlice());
+      await _until(() => session.status == SessionStatus.needsDataKey);
+      await session.setUp();
+      expect(session.status, SessionStatus.ready);
+      expect(session.chat!.canWrite, isTrue);
+      expect(session.backupDue, isTrue);
+    });
+  });
+
+  test('a list published just before the setup is kept', () async {
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    // as if nothing told this device
+    relay.events.add(await keyList(aliceData.publicKey));
+    await session.setUp();
+    expect(session.list.keys.single.pubkey, aliceData.publicKey);
+    expect(session.dataSigners!.all, isEmpty);
+    expect(session.backupDue, isFalse);
+  });
+
+  test('a data key the signer refuses to announce is not kept', () async {
+    final signer = MoodySigner(nsecOfAlice());
+    relay.publish(
+      await privateRelays([
+        ['relay', data.url],
+      ]),
+    );
+    final session = await open(identity: signer);
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    signer.refuses = true;
+    await expectLater(session.setUp(), throwsA(isA<SignerRequestException>()));
+    await expectLater(
+      session.setUpDataKey(aliceData),
+      throwsA(isA<SignerRequestException>()),
+    );
+    expect(session.dataSigners!.all, isEmpty);
+    expect(session.status, SessionStatus.needsDataKey);
+
+    signer.refuses = false;
+    await session.setUp();
+    expect(session.status, SessionStatus.ready);
+    expect(session.list.keys.single.pubkey, isNot(aliceData.publicKey));
+    expect(session.backupDue, isTrue);
   });
 
   test('an identity without private relays is asked for them, and they '
@@ -358,11 +505,12 @@ void main() {
     final statuses = <SessionStatus>[];
     session.addListener(() => statuses.add(session.status));
 
-    await session.setUpDataKey(aliceData, backupDue: true);
+    await session.setUp();
     expect(session.status, SessionStatus.ready);
     expect(statuses, isNot(contains(SessionStatus.needsDataRelays)));
     expect(session.chat!.dataRelays, recommendedDataRelays);
     expect(session.backupDue, isTrue);
+    expect(session.identityBackupDue, isFalse);
     await _until(() => published() != null);
     expect(await contentOf(published()!), [
       for (final relay in recommendedDataRelays) ['relay', relay],
