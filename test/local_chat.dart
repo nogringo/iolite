@@ -157,6 +157,7 @@ Future<(ChatService, Future<void> Function())> openChat(
       for (final server in [...?blossom?.blobs.keys])
         if (server != fileServer) server,
     ],
+    spareFileServers: const [],
     httpClient: (blossom ?? FakeBlossom(const [])).client,
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list: DataKeyList(

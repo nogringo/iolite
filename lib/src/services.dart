@@ -1565,7 +1565,7 @@ class Session extends ChangeNotifier {
     await chat?.scheduled.withdrawAll();
     await Future.wait([
       ...requests.skip(1).map(sender.send),
-      ?chat?.deleteNoteFiles(limit: delays.noteFiles),
+      ?chat?.deleteOwnFiles(limit: delays.ownFiles),
     ]);
     services.lists.forget(pubkey);
     return result;

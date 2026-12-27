@@ -20,6 +20,9 @@ abstract interface class LocalStore {
   /// The file [key] of [table], null when there is none.
   Future<LocalFile?> file(String table, String key);
 
+  /// The keys of the files of [table].
+  Future<Set<String>> filesOf(String table);
+
   /// Keeps [file] as the one [key] of [table], and gives it where it is kept. A
   /// temporary one moves there, any other is copied.
   Future<LocalFile> putFile(String table, String key, LocalFile file);

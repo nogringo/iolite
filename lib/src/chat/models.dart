@@ -257,6 +257,73 @@ class ChatFile {
   ];
 }
 
+/// Where the file of a message is kept for the next devices of the user. It is
+/// encrypted again, under another key: whoever sent it knows the hash of the
+/// first, and could tell from the servers that the user kept it.
+class FileCopy {
+  /// The Blossom servers that took it.
+  final List<String> servers;
+
+  /// Of the encrypted file.
+  final String sha256;
+  final Uint8List key;
+  final Uint8List nonce;
+
+  /// The private key made to upload it.
+  final String fileKey;
+
+  const FileCopy({
+    required this.servers,
+    required this.sha256,
+    required this.key,
+    required this.nonce,
+    required this.fileKey,
+  });
+
+  /// Where [server] serves it (BUD-01).
+  String urlOn(String server) => '$server/$sha256';
+
+  /// This copy once it is on [servers].
+  FileCopy at(List<String> servers) => FileCopy(
+    servers: servers,
+    sha256: sha256,
+    key: key,
+    nonce: nonce,
+    fileKey: fileKey,
+  );
+
+  /// The content of a [fileCopyOf] entry.
+  String encode() => jsonEncode({
+    'servers': servers,
+    'x': sha256,
+    'key': hexOf(key),
+    'nonce': hexOf(nonce),
+    'fileKey': fileKey,
+  });
+
+  static FileCopy? tryDecode(String? content) {
+    if (settingsIn(content)
+        case {
+          'servers': final List servers,
+          'x': final String x,
+          'key': final String key,
+          'nonce': final String nonce,
+          'fileKey': final String fileKey,
+        }
+        when [x, key, fileKey].every(_sha256Hex.hasMatch) &&
+            _hex.hasMatch(nonce)) {
+      return FileCopy(
+        servers: servers.whereType<String>().where(ChatFile._isWebUrl).toList(),
+        sha256: x,
+        key: _bytesOf(key)!,
+        nonce: _bytesOf(nonce)!,
+        fileKey: fileKey,
+      );
+    }
+    return null;
+  }
+}
+
 class ChatMessage {
   final Nip01Event rumor;
   final Set<String> participants;
@@ -660,6 +727,17 @@ const kGivenName = 'name';
 
 /// What the user wrote down about someone.
 const kPersonNote = 'note';
+
+const _fileCopyPrefix = 'iolite:file:';
+
+/// Where the file of the message [id] is kept, as [FileCopy.encode] says it.
+String fileCopyOf(String id) => '$_fileCopyPrefix$id';
+
+/// The message the [fileCopyOf] entry [state] is about, null when it is
+/// another one.
+String? messageOfFileCopy(String state) => state.startsWith(_fileCopyPrefix)
+    ? state.substring(_fileCopyPrefix.length)
+    : null;
 
 /// The settings of the app, read with [settingsIn].
 const kSettingsState = 'iolite:settings';

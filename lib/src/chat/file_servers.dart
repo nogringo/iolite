@@ -163,6 +163,28 @@ class FileServerRequests {
     }
   }
 
+  /// Whether the server gives the file at [url] to anyone. Throws when it does
+  /// not say, or once [transfer] stopped.
+  Future<bool> has(String url, {required FileTransfer transfer}) async {
+    final request = http.AbortableRequest(
+      'GET',
+      Uri.parse(url),
+      abortTrigger: transfer.stopped,
+    );
+    // one byte of it: a server may still answer a HEAD for a file it lost
+    request.headers['Range'] = 'bytes=0-0';
+    final response = await client.send(request).timeout(timeout);
+    _drop(response);
+    return switch (response.statusCode) {
+      200 || 206 => true,
+      408 || 429 || >= 500 => throw http.ClientException(
+        '${response.statusCode}',
+        request.url,
+      ),
+      _ => false,
+    };
+  }
+
   /// Whether [response] can be used, to a request for what comes after [from]:
   /// a server may also send the whole file, or have less than that.
   static bool _goesOnFrom(int from, http.StreamedResponse response) {

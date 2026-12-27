@@ -34,6 +34,9 @@ class FakeBlossom {
   /// No server answers, as without a network.
   var isDown = false;
 
+  /// The servers that do not answer, while the others do.
+  final silent = <String>{};
+
   /// While there is one, an upload or a download waits for it, once its server
   /// has the request.
   Completer<void>? holding;
@@ -77,6 +80,9 @@ class FakeBlossom {
     final bytes = await body.toBytes();
     if (isDown) throw http.ClientException('no network', request.url);
     final server = request.url.origin;
+    if (silent.contains(server)) {
+      throw http.ClientException('no answer', request.url);
+    }
     final stored = blobs[server];
     final path = request.url.pathSegments.join('/');
     if (stored == null) return _response(404);

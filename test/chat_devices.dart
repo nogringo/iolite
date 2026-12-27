@@ -18,6 +18,7 @@ import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
+import 'package:iolite/src/delays.dart';
 import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
 import 'package:iolite/src/storage/local_store.dart';
@@ -27,8 +28,11 @@ import 'fake_blossom.dart';
 import 'quick_delays.dart';
 
 const _factory = Bip340SignerFactory();
-const serverOne = 'https://one.blossom.test';
-const serverTwo = 'https://two.blossom.test';
+const serverOne = 'https://blossom.one.test';
+const serverTwo = 'https://blossom.two.test';
+
+/// Offered beyond the first two, and there once it is in [blossom].
+const serverThree = 'https://blossom.three.test';
 
 class Device {
   final RelayManager relayManager;
@@ -132,6 +136,7 @@ Future<Device> open({
   List<RelayUrl>? dataRelays,
   String? fileServer,
   Duration copyWait = const Duration(minutes: 1),
+  Delays delays = quickDelays,
 }) async {
   final relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
@@ -235,9 +240,10 @@ Future<Device> open({
     ),
     proposedFileServer: fileServer,
     defaultFileServers: const [serverOne, serverTwo],
+    spareFileServers: const [serverThree],
     httpClient: blossom.client,
     copyWait: copyWait,
-    delays: quickDelays,
+    delays: delays,
     isPublic: (_) => true,
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list:

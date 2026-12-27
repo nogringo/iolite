@@ -122,6 +122,19 @@ class SqliteLocalStore implements LocalStore {
   });
 
   @override
+  Future<Set<String>> filesOf(String table) => onDisk(() async {
+    final folder = _folder;
+    final files = folder == null ? null : Directory(p.join(folder.path, table));
+    return {
+      ...(await readAll(table)).keys,
+      if (files != null && await files.exists())
+        await for (final file in files.list(followLinks: false))
+          if (p.basename(file.path) case final key when _fileKey.hasMatch(key))
+            key,
+    };
+  });
+
+  @override
   Future<LocalFile> putFile(String table, String key, LocalFile file) =>
       onDisk(() async {
         final folder = _folder ??= await Directory.systemTemp.createTemp(

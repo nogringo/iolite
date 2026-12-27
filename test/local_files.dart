@@ -89,6 +89,9 @@ class ForwardingStore implements LocalStore {
   Future<LocalFile?> file(String table, String key) => store.file(table, key);
 
   @override
+  Future<Set<String>> filesOf(String table) => store.filesOf(table);
+
+  @override
   Future<LocalFile> putFile(String table, String key, LocalFile file) =>
       store.putFile(table, key, file);
 

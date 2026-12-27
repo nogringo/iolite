@@ -93,6 +93,9 @@ class ChatStore {
   /// it.
   Future<LocalFile?> file(String id) => store.file(Tables.files, id);
 
+  /// The messages whose file is on this device, by id.
+  Future<Set<String>> filesHere() => store.filesOf(Tables.files);
+
   /// Gives [file] where it is kept, see [LocalStore.putFile].
   Future<LocalFile> putFile(String id, LocalFile file) =>
       store.putFile(Tables.files, id, file);
@@ -261,6 +264,18 @@ class ChatStore {
 
   static const _silentRelaysKey = 'silent relays';
 
+  /// What the last check of the file servers found, see `FileCopies`.
+  Future<Map<String, Object?>?> fileChecks() async =>
+      switch (await store.read(Tables.readRelays, _fileChecksKey)) {
+        final checks? => jsonDecode(checks) as Map<String, Object?>,
+        null => null,
+      };
+
+  Future<void> putFileChecks(Map<String, Object?> checks) =>
+      store.write(Tables.readRelays, {_fileChecksKey: jsonEncode(checks)});
+
+  static const _fileChecksKey = 'file checks';
+
   /// What the identity signed to read the files sent to it on [origin].
   Future<String?> readToken(String origin) =>
       store.read(Tables.readRelays, 'read token $origin');
@@ -338,4 +353,6 @@ class ChatStore {
 
   Future<void> putState(String name, StateEntry entry) =>
       store.write(Tables.state, {name: jsonEncode(entry.toMap())});
+
+  Future<void> deleteState(String name) => store.delete(Tables.state, [name]);
 }

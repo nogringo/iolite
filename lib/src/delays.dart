@@ -18,14 +18,22 @@ class Delays {
   /// For a relay to answer a request to vanish.
   final Duration vanish;
 
-  /// For the file servers to drop the files of the notes of an account that is
-  /// deleted.
-  final Duration noteFiles;
+  /// For the file servers to drop the files that only an account that is deleted
+  /// opens.
+  final Duration ownFiles;
 
   /// For a data relay to be asked again whether it still holds what it took.
   final Duration dataRelayCheck;
 
-  /// For a relay that does not answer to come back, before it counts as gone.
+  /// For a file server to be asked again whether it still holds what it took.
+  final Duration fileCheck;
+
+  /// For the data relays to say where the copy of an old file is, before the
+  /// addresses its message names are tried.
+  final Duration fileCopy;
+
+  /// For a relay or a file server that does not answer to come back, before it
+  /// counts as gone.
   final Duration silentRelay;
 
   /// The same when no relay of the list answers.
@@ -38,8 +46,10 @@ class Delays {
     this.scheduler = const Duration(seconds: 15),
     this.otherSchedulers = const Duration(seconds: 3),
     this.vanish = const Duration(seconds: 8),
-    this.noteFiles = const Duration(seconds: 20),
+    this.ownFiles = const Duration(seconds: 20),
     this.dataRelayCheck = const Duration(days: 7),
+    this.fileCheck = const Duration(days: 7),
+    this.fileCopy = const Duration(seconds: 10),
     this.silentRelay = const Duration(days: 3),
     this.silentRelays = const Duration(days: 1),
   });

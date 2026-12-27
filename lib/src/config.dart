@@ -114,8 +114,9 @@ const otherDataRelays = [
 
 /// Where a new identity receives the files sent to it (kind 11708), and what is
 /// offered to the others. It serves a file to its recipient alone, and forgets
-/// it after four weeks: the device keeps those it opened. That is why it is not
-/// in [defaultBlossomServers], which have the picture of the profile.
+/// it after four weeks: the device keeps those it opened, with a copy elsewhere
+/// for the next ones. That is why it is not in [defaultBlossomServers], which
+/// have the picture of the profile.
 ///
 /// Checked on 2026-12-21: it takes an encrypted file from an unknown key.
 const defaultInboxServer = fileServer == ''
@@ -123,7 +124,8 @@ const defaultInboxServer = fileServer == ''
     : fileServer;
 
 /// What a new identity lists as its Blossom servers (kind 10063), and where
-/// files go when an account lists none.
+/// files go when an account lists none. The copies of the files go there too,
+/// then to [otherBlossomServers] when one of them does not take or keep them.
 ///
 /// Checked on 2026-12-21, as [otherBlossomServers]: both still serve files of
 /// 187 days ago. blossom.primal.net takes pictures but no encrypted file.

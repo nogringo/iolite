@@ -30,6 +30,7 @@ This document fixes four things: the event that lists the data keys, the relays 
 | What the user removed for themselves | data | Only the user reads it |
 | Read markers, drafts, conversation settings | data | Only the user reads them |
 | Blocked accounts | data | Only the user reads them |
+| Where the copies of the files are, and their keys | data | Only the user reads it |
 | Deletion of the user's own data (kind 5) | data | It signed the events it deletes |
 | Upload and deletion of a file (Blossom authorization, kind 24242) | one key per file, or data for the servers the identity lists | The server does not learn the identity, nor that two files come from the same person |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
@@ -196,8 +197,9 @@ State is a kind 30078 signed by the data key, under one of these names:
 | `iolite:settings` | JSON object of the app settings: `schedulers`, an array with the `pubkey`, the `relay` and the `name` of each one the user picked (see [Scheduled messages](#scheduled-messages)), absent for the one iolite proposes alone. The entries a client does not know are kept |
 | `iolite:blocked` | JSON array of the blocked pubkeys |
 | `iolite:person:<pubkey>` | JSON object of what the user keeps about someone (see [Names and notes](#names-and-notes)): `name`, the name they gave them, and `note`, a text. Each is absent when there is none. The entries a client does not know are kept |
+| `iolite:file:<message>` | JSON object that says where the file of a message has a [copy](#copies-of-the-files): `servers`, an array of Blossom servers; `x`, the sha256 of the encrypted copy; `key` and `nonce`, which decrypt it; `fileKey`, the private key that uploaded it, all four in hex. It is deleted with the message |
 
-`<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
+`<message>` is the id of its rumor. `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
 
 For one name, the event with the latest `created_at` wins. The first device that writes a state draws its `d` tag, 16 random bytes in hex, and the others write to the one they read, so each version replaces the one before on the relays. Two devices that write the same state before they see each other give it two `d` tags. The client keeps the latest version, or the one with the lowest `d` tag when both have the same `created_at`, and deletes the other with a kind 5 signed by the data key that names its address in an `a` tag.
 
@@ -347,9 +349,24 @@ On the way in, the blob is read from the address in the rumor, then from its `fa
 
 What a file goes through on its way, in clear or encrypted, is in a folder of the app that other accounts of the device cannot read, and is deleted right after. So is what a player reads: it goes by the extension of a file, so it gets a link to the one that is kept, or a copy on Windows. What a crash left there is deleted at the next launch.
 
-A file that was opened, sent or scheduled stays on the device, decrypted, as its message does, and leaves with it. It is in a folder beside the database, and in the database on the web. Each launch deletes the files there that no message has. A new device downloads it again, and says so when no server has it any more: some keep files four weeks.
+A file that was opened, sent or scheduled stays on the device, decrypted, as its message does, and leaves with it. It is in a folder beside the database, and in the database on the web. Each launch deletes the files there that no message has. A new device downloads it again, from its [copy](#copies-of-the-files) when it has one, and says so when no server has it any more.
 
 When a message that disappears carried a file, the device asks its servers to delete the blob. Only the key that uploaded it can, so the key made for the file tries first, then every `dm` key this device reaches in turn. This tidies up, as the rest does: a server that was not reached keeps a blob whose key went with the message.
+
+### Copies of the files
+
+The inbox server of a recipient forgets a file after four weeks, and a sender may take theirs away. So each file one of the user's devices opened or sent is kept on two Blossom servers for their next devices, as the data keys keep the messages. The identity is asked nothing, neither to make a copy nor to open it.
+
+- **Another file, for who looks from outside.** The copy is encrypted again, under a key and a nonce of its own. The one who sent the file knows its hash, and could otherwise ask the servers whether the user kept it.
+- **Two operators.** The servers are those of the kind 10063 of the identity, then the two iolite proposes, then those it offers, which hear nothing from the device unless the first ones are not enough. Two names under one domain count as one operator. The file server of iolite is left out, since it forgets. The file goes up once, and the second server copies it from the first when it can (BUD-04).
+- **Who uploads.** A key made for the copy, which the state keeps with the rest, so that any device of the user deletes it. A server that only the user lists gets a data key instead, which they may have allowed.
+- **What has none.** A message that disappears, since a device would have to be there to delete the copy. What a stranger sent, until the user accepts the conversation. A file no device opened: it is not downloaded for that alone. And a file the user sent by link to two servers that keep it: these are its copies, until one of them loses it.
+
+As for the [messages](#copy-of-a-received-message), a device waits for what the data relays hold, then up to a minute, so that two of them rarely copy one file. When they do, the latest state wins and the device that wrote the other deletes its copy. What was on a device before iolite made copies is copied too.
+
+Once a week, iolite asks each server for one byte of up to 50 of these files: the 20 oldest, and others at random. It takes a missing one as [a relay that loses the data](#a-relay-loses-the-data): the server is then asked for all of them and gets back what it lost, and one that loses some again is left for another. So is one that has not answered for three days. A device that does not have the file takes it from the other server. A server that refuses a file is not tried again for a week.
+
+The server sees the address of the device, and that a file of some size came from it.
 
 ### Names and notes
 
@@ -475,7 +492,7 @@ From Nostr too, with NIP-62, before the device forgets the keys:
 3. The relays that ignore NIP-62 get [deletions](#relays-that-ignore-a-request-to-vanish) from the identity.
 4. Each data key this device holds signs its own request, which names the private relays alone, and its own deletions. No relay gets an event that names both the identity and a data key.
 
-The messages still held by schedulers are cancelled, with the key of each request. The files of the notes to oneself are deleted from their servers, by the keys that uploaded them, in 20 seconds at most: nobody else opens them. Those of the other messages stay, since the others still do.
+The messages still held by schedulers are cancelled, with the key of each request. The files of the notes to oneself and the copies of the others are deleted from their servers, by the keys that uploaded them, in 20 seconds at most: nobody else opens them. The files of the other messages stay, since the others still open them.
 
 A relay that did not answer is asked again by the publish queue, after the account is gone from the device. One that only takes authenticated events may refuse it then. The other devices of the user keep the account until it is deleted there, and the recipients keep their messages.
 
@@ -533,9 +550,10 @@ A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxin
 - **Relays that left the list.** Nothing erases the data there. A relay that joins gets what this device holds: what only the relays that left have, and no device read, is not copied.
 - **Reactions, past the first version.** A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
 - **Deletion and edit, past the first version.** A file is deleted but not edited. When iolite follows the deletion of a sender, it leaves the wrap on the message relays, though the recipient may delete it there as they do for what they remove: that would cost the identity one signature. A wrap that was opened before iolite kept which message each one holds may stay there too when its message is removed. A client that does not read the wrapped kind 5 keeps the message.
+- **Copies of the files, past the first version.** Nothing tells the user that a file has fewer than two copies. They are made on any network, mobile data included. A server that is left for another may keep what it had.
 - **Files, past the first version.** On the web, a file is held whole in memory. The limits are on what is sent: a download by link has none. A picture is still read whole, on every platform, to take out what its camera wrote, and so is any file saved from an iPhone, since `file_picker` has no other way there. A download that was stopped or cut starts again from its beginning once iolite was closed. The files a device keeps have no limit either, but that of their messages. The recipient of a file sent to their inbox server does not delete it there when they remove its message: it goes after four weeks. A server that only takes the pubkey of the identity refuses the data key. A rotation leaves the blobs under the key that uploaded them, which then no longer deletes them. NIP-17 has no tag for the name of a file, so iolite names the ones it saves. Some drones write their positions in the subtitles of a film, which stay in it. A film in fragments that holds a track of positions cannot be cleaned, and iolite says so before it is sent.
 - **Scheduled messages, past the first version.** A server may drop the blob of a file before the message goes out, and nothing checks it. A scheduler that was down when a message was scheduled does not get it later. When no scheduler sends a message, no device of the user does it in their place: the user has to send it again. A recipient who changes their message relays before the time gets the message on the old ones. A member of a group who says nowhere how to reach them is only shown as missed once the message is out. What the scheduler says is kept 30 days: a device that was away longer takes the message as sent.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
 - **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes, alone or with all the others.
-- **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself that a server did not delete in time, and the picture of the profile. A data key that another device holds alone asks nothing. When the private relays could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.
+- **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself and the copies that a server did not delete in time, and the picture of the profile. A data key that another device holds alone asks nothing. When the private relays could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.
 - **Links, past the first version.** Windows, Linux and the web do not give iolite the `nostr:` links. The address of a user opens the browser even where iolite is installed: the system would have to know that the app and the domain go together (App Links on Android, universal links on iOS and macOS).

@@ -163,7 +163,7 @@ void main() {
               .having(
                 (e) => e.details,
                 'details',
-                'one.blossom.test, two.blossom.test',
+                'blossom.one.test, blossom.two.test',
               ),
         ),
       );

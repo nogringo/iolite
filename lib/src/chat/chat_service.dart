@@ -23,11 +23,13 @@ import '../data_keys/data_relay_checks.dart';
 import '../data_keys/data_signers.dart';
 import '../delays.dart';
 import '../deletions.dart';
+import '../link_previews.dart';
 import '../server_list_editor.dart';
 import '../storage/local_file.dart';
 import 'chat_store.dart';
 import 'deliveries.dart';
 import 'file_cipher.dart';
+import 'file_copies.dart';
 import 'file_servers.dart';
 import 'file_transfer.dart';
 import 'message_relays.dart';
@@ -130,6 +132,9 @@ class ChatService extends ChangeNotifier {
   /// [proposedFileServer] does not take it.
   final List<String> defaultFileServers;
 
+  /// Where the copy of a file goes when too few of the others take it.
+  final List<String> spareFileServers;
+
   /// For what dostr_blossom does not ask a file server. Null to make one,
   /// closed with this.
   final http.Client? httpClient;
@@ -176,6 +181,28 @@ class ChatService extends ChangeNotifier {
     patience: delays.delivery,
     onChanged: _changed,
   );
+
+  late final _fileCopies = FileCopies(
+    store: store,
+    requests: _fileRequests,
+    me: me,
+    servers: _copyServers,
+    openServers: _openServers,
+    copies: () => {
+      for (final header in _copiedHeaders()) header.id: _fileCopyOf(header.id)!,
+    },
+    uncopied: _uncopiedFiles,
+    holds: holds,
+    seal: _sealFile,
+    upload: _uploadCopy,
+    save: _saveCopy,
+    every: delays.fileCheck,
+    patience: delays.silentRelay,
+  );
+  Timer? _fileCopyTimer;
+
+  /// Those that take files from any key.
+  late final _openServers = {...defaultFileServers, ...spareFileServers};
 
   /// Where the messages to send later are left, unless the user picked
   /// others.
@@ -361,6 +388,9 @@ class ChatService extends ChangeNotifier {
   /// made of what the identity opened.
   var _dataRead = false;
 
+  /// Completes once they did.
+  var _dataReading = Completer<void>();
+
   /// The data keys whose relays did not give it yet.
   final _dataUnread = <String>{};
 
@@ -433,6 +463,7 @@ class ChatService extends ChangeNotifier {
     this.inboxServersFetcher,
     String? proposedFileServer,
     this.defaultFileServers = defaultBlossomServers,
+    this.spareFileServers = otherBlossomServers,
     this.httpClient,
     required this.store,
     required this.list,
@@ -565,8 +596,10 @@ class ChatService extends ChangeNotifier {
   }
 
   /// Puts [conversation] with those the user takes part in.
-  void accept(Conversation conversation) =>
-      _setSetting(settingsOf(conversation.id), {kAccepted: true});
+  void accept(Conversation conversation) {
+    _setSetting(settingsOf(conversation.id), {kAccepted: true});
+    _copyFilesLater();
+  }
 
   /// Accepts those of [conversations] where the last message of the user just
   /// left: they would look like those of strangers.
@@ -978,6 +1011,7 @@ class ChatService extends ChangeNotifier {
   Future<void> _openStore() async {
     await outbox.open();
     await _dataRelayChecks.open();
+    await _fileCopies.open();
     await _silences.open();
     for (final MapEntry(key: eventId, value: rumorId)
         in (await store.knownEvents()).entries) {
@@ -1094,6 +1128,7 @@ class ChatService extends ChangeNotifier {
     }
     await store.deleteMessages(ids);
     await store.deleteReactions(reactions);
+    ids.forEach(_forgetFileCopy);
     unawaited(
       _deleteFiles(
         messages.values.whereNot((m) => _deleted.contains(removalOf(m.id))),
@@ -1601,6 +1636,7 @@ class ChatService extends ChangeNotifier {
     _serving.clear();
     _dataUnread.clear();
     _dataRead = false;
+    if (_dataReading.isCompleted) _dataReading = Completer();
     if (_closing) return;
 
     final wrapRelays = this.wrapRelays;
@@ -1667,9 +1703,12 @@ class ChatService extends ChangeNotifier {
     final isFirst = _dataUnread.remove(pubkey);
     if (_dataUnread.isNotEmpty) return;
     unawaited(_dataRelayChecks.run());
-    if (!isFirst) return;
-    _dataRead = true;
-    _copyLater();
+    if (isFirst) {
+      _dataRead = true;
+      if (!_dataReading.isCompleted) _dataReading.complete();
+      _copyLater();
+    }
+    _copyFilesLater();
   }
 
   void _onDataOutcomes(Map<RelayUrl, RelayRequestOutcome> outcomes) {
@@ -1867,13 +1906,24 @@ class ChatService extends ChangeNotifier {
     if (!_dataRead || _copyTimer != null || _uncopied.isEmpty || _closing) {
       return;
     }
+    _copyTimer = Timer(_someWait(), () => _writing(_copyOpened()));
+  }
+
+  /// Up to [copyWait], another time on each device.
+  Duration _someWait() {
     final most = copyWait.inMilliseconds;
     final least = most ~/ 12;
-    final wait = least + _random.nextInt(most - least + 1);
-    _copyTimer = Timer(
-      Duration(milliseconds: wait),
-      () => _writing(_copyOpened()),
-    );
+    return Duration(milliseconds: least + _random.nextInt(most - least + 1));
+  }
+
+  /// Has the files that this device opened or sent copied for the next ones,
+  /// see [FileCopies]. Another device may do it first, as in [_toCopy].
+  void _copyFilesLater() {
+    if (!_dataRead || _fileCopyTimer != null || _closing) return;
+    _fileCopyTimer = Timer(_someWait(), () {
+      _fileCopyTimer = null;
+      if (canWrite) unawaited(_writing(_fileCopies.run()));
+    });
   }
 
   Future<void> _copyOpened() async {
@@ -2249,6 +2299,7 @@ class ChatService extends ChangeNotifier {
     await store.deleteReactions(reactions);
     await deliveries.forget(left);
     await scheduled.forget(left);
+    left.forEach(_forgetFileCopy);
     unawaited(
       _deleteFiles(
         othersKeepThem
@@ -2485,6 +2536,9 @@ class ChatService extends ChangeNotifier {
       content: content,
       dTags: dTags,
     );
+    if (messageOfFileCopy(name) != null) {
+      _dropReplacedCopy(current?.content, content);
+    }
     _state[name] = entry;
     _dirtyState.remove(name);
     await store.putState(name, entry);
@@ -3508,13 +3562,14 @@ class ChatService extends ChangeNotifier {
         _remember(message.id, kept);
         return kept;
       }
-      final clear = await _download(message.id, file, message.sender, transfer);
+      final clear = await _download(message, file, transfer);
       return holds(message.id) ? await _keepFile(message.id, clear) : clear;
     } on LocalFileException catch (e) {
       throw ChatFileException(ChatFileProblem.notWritten, e.details);
     } on ChatFileException catch (e) {
       final isOld = message.createdAt < _now() - _filesKeptFor.inSeconds;
-      if (e.problem != ChatFileProblem.notFound || !isOld) rethrow;
+      final hasCopy = _fileCopyOf(message.id) != null;
+      if (e.problem != ChatFileProblem.notFound || !isOld || hasCopy) rethrow;
       throw const ChatFileException(ChatFileProblem.gone);
     }
   }
@@ -3522,17 +3577,58 @@ class ChatService extends ChangeNotifier {
   /// By the file server of iolite-server, and other inbox servers.
   static const _filesKeptFor = Duration(days: 28);
 
-  /// The file of the message [id], decrypted, from its addresses then from the
-  /// servers of its [sender] (BUD-03). An address that does not serve it to
+  /// The [file] of [message], decrypted, from its copy when there is one, which
+  /// asks nothing of the identity. Else from its addresses, then from the
+  /// servers of its sender (BUD-03). An address that does not serve it to
   /// anyone may serve it to one of its readers, see [_downloadAsReader].
   Future<LocalFile> _download(
-    String id,
+    ChatMessage message,
     ChatFile file,
-    String sender,
     FileTransfer transfer,
   ) async {
-    var problem = ChatFileProblem.notFound;
+    if (await _findFileCopy(message, transfer) case final copy?) {
+      try {
+        return await _fetch(
+          (key: copy.key, nonce: copy.nonce, hash: copy.sha256),
+          transfer,
+          (cut) => Stream.fromIterable([
+            for (final server in copy.servers)
+              () => _downloadBlob(server, copy.sha256, transfer, cut),
+          ]),
+        );
+      } on ChatFileException catch (e) {
+        if (e.problem == ChatFileProblem.stopped) rethrow;
+      }
+    }
     final hash = file.sha256;
+    return _fetch((key: file.key, nonce: file.nonce, hash: hash), transfer, (
+      cut,
+    ) async* {
+      for (final url in [file.url, ...file.fallbacks]) {
+        yield () => _downloadByLink(url, transfer, cut);
+        yield () => _downloadAsReader(message.id, url, hash, transfer, cut);
+      }
+      // BUD-03: a blob that left its url may be on the servers of its sender
+      if (hash == null) return;
+      for (final server in await blossomServersFor(
+        blossomServers,
+        message.sender,
+        fallback: const [],
+      )) {
+        yield () => _downloadBlob(server, hash, transfer, cut);
+      }
+    });
+  }
+
+  /// What the first of the downloads that works gives, decrypted. They all are
+  /// of the same file, and go on from where one of them was cut.
+  Future<LocalFile> _fetch(
+    ({Uint8List key, Uint8List nonce, String? hash}) sealed,
+    FileTransfer transfer,
+    Stream<Future<LocalFile?> Function()> Function(CutDownload cut) downloads,
+  ) async {
+    var problem = ChatFileProblem.notFound;
+    final hash = sealed.hash;
     final cut = _cutDownloads.remove(hash) ?? CutDownload();
 
     Future<LocalFile?> openFrom(Future<LocalFile?> Function() download) async {
@@ -3553,8 +3649,8 @@ class ChatService extends ChangeNotifier {
         transfer.value = null;
         return await decryptFile(
           encrypted,
-          key: file.key,
-          nonce: file.nonce,
+          key: sealed.key,
+          nonce: sealed.nonce,
           hash: hash,
         );
       } on DamagedFileException {
@@ -3567,26 +3663,9 @@ class ChatService extends ChangeNotifier {
     }
 
     try {
-      for (final url in [file.url, ...file.fallbacks]) {
-        final opened =
-            await openFrom(() => _downloadByLink(url, transfer, cut)) ??
-            await openFrom(
-              () => _downloadAsReader(id, url, hash, transfer, cut),
-            );
+      await for (final download in downloads(cut)) {
+        final opened = await openFrom(download);
         if (opened != null) return opened;
-      }
-      // BUD-03: a blob that left its url may be on the servers of its sender
-      if (hash != null) {
-        for (final server in await blossomServersFor(
-          blossomServers,
-          sender,
-          fallback: const [],
-        )) {
-          final opened = await openFrom(
-            () => _downloadBlob(server, hash, transfer, cut),
-          );
-          if (opened != null) return opened;
-        }
       }
       throw ChatFileException(problem);
     } on ChatFileException {
@@ -3747,6 +3826,7 @@ class ChatService extends ChangeNotifier {
     // it may have left meanwhile
     if (holds(id) || scheduled.has(id)) {
       _remember(id, kept);
+      _copyFilesLater();
     } else {
       await store.deleteFiles([id]);
     }
@@ -3769,10 +3849,202 @@ class ChatService extends ChangeNotifier {
     }
   }
 
-  /// Has the servers drop the files of the notes to oneself, which nobody else
-  /// opens, for an account that is about to go with its keys. What a server
-  /// did not drop within [limit] stays there.
-  Future<void> deleteNoteFiles({required Duration limit}) async {
+  FileCopy? _fileCopyOf(String id) =>
+      FileCopy.tryDecode(_state[fileCopyOf(id)]?.content);
+
+  /// The headers of the messages whose file has a copy, the latest first.
+  List<MessageHeader> _copiedHeaders() => [
+    for (final name in _state.keys)
+      if (messageOfFileCopy(name) case final id? when _fileCopyOf(id) != null)
+        ?_headers[id],
+  ]..sort((a, b) => b.compareTo(a));
+
+  /// The copy of the file of [message], if any. On a new device the message may
+  /// come before it: one of a past day waits a while for the data relays, since
+  /// its addresses may be of no use and cost the identity a signature.
+  Future<FileCopy?> _findFileCopy(
+    ChatMessage message,
+    FileTransfer transfer,
+  ) async {
+    final known = _fileCopyOf(message.id);
+    final isRecent = message.createdAt > _now() - _day;
+    if (known != null || _dataRead || isRecent) return known;
+    final waited = Completer<void>();
+    final timer = Timer(delays.fileCopy, waited.complete);
+    await Future.any([waited.future, _dataReading.future, transfer.stopped]);
+    timer.cancel();
+    return _fileCopyOf(message.id);
+  }
+
+  /// See [FileCopies.uncopied]. A message that disappears has no copy: it would
+  /// stay on a server when no device is there to delete it. Nor has what a
+  /// stranger sent.
+  Stream<ChatMessage> _uncopiedFiles({required bool all}) async* {
+    final here = await store.filesHere();
+    final pages = pagesOf(
+      where: (header) {
+        final isMine = header.sender == me;
+        if (header.expiresAt != null || isBlocked(header.sender)) return false;
+        if (!here.contains(header.id) && !(all && isMine)) return false;
+        if (_fileCopyOf(header.id) != null) return false;
+        final conversation = _conversations[header.conversationId];
+        return isMine || conversation != null && !isRequest(conversation);
+      },
+    );
+    await for (final page in pages) {
+      for (final message in page) {
+        if (message.file != null) yield message;
+      }
+    }
+  }
+
+  /// The servers the identity lists, then the others. That of iolite is left
+  /// out: it forgets.
+  Future<List<String>> _copyServers() async {
+    final listed = await blossomServersFor(
+      blossomServers,
+      me,
+      fallback: const [],
+    );
+    return [
+      for (final server in {...listed, ..._openServers})
+        if (server != defaultInboxServer &&
+            server != proposedFileServer &&
+            isOnTheInternet(Uri.parse(server)))
+          server,
+    ];
+  }
+
+  /// See [FileCopies.seal]. A new copy has a key of its own.
+  Future<(FileCopy, LocalFile)?> _sealFile(
+    String id,
+    FileTransfer transfer,
+  ) async {
+    final header = _headers[id];
+    if (header == null) return null;
+    final known = _fileCopyOf(id);
+    try {
+      final kept = await store.file(id);
+      if (kept == null && known != null) {
+        for (final server in known.servers) {
+          final cut = CutDownload();
+          try {
+            final hash = known.sha256;
+            return (known, (await _downloadBlob(server, hash, transfer, cut))!);
+          } on LocalFileException {
+            rethrow;
+          } on Exception {
+            if (transfer.isStopped) return null;
+          } finally {
+            await cut.discard();
+          }
+        }
+        return null;
+      }
+      final message = (await _bodiesOf([header]))[id];
+      final file = message?.file;
+      if (message == null || file == null) return null;
+      final clear = kept ?? await _download(message, file, transfer);
+      try {
+        final key = known?.key ?? _randomBytes(32);
+        final nonce = known?.nonce ?? _randomBytes(12);
+        final sealed = await encryptFile(clear, key: key, nonce: nonce);
+        final copy =
+            known ??
+            FileCopy(
+              servers: const [],
+              sha256: sealed.hash,
+              key: key,
+              nonce: nonce,
+              fileKey: _newFileKey(),
+            );
+        if (copy.sha256 == sealed.hash) return (copy, sealed.file);
+        await sealed.file.discard();
+        return null;
+      } finally {
+        if (kept == null) await clear.discard();
+      }
+    } on LocalFileException {
+      // no room on this device
+      return null;
+    } on ChatFileException {
+      return null;
+    }
+  }
+
+  /// See [FileCopies.upload]. The key made for the copy signs, or a data key
+  /// for the servers that only the user lists, which may allow it alone.
+  Future<List<BlobUploadResult>> _uploadCopy(
+    List<String> servers,
+    FileCopy copy,
+    LocalFile encrypted,
+    FileTransfer transfer,
+  ) async {
+    final signer = _openServers.contains(servers.first)
+        ? signerFactory.create(copy.fileKey)
+        : writableKeys.firstOrNull;
+    if (signer == null) return const [];
+    try {
+      return await _uploadTo(
+        servers,
+        encrypted,
+        hash: copy.sha256,
+        signer: signer,
+        transfer: transfer,
+      );
+    } on ChatFileException {
+      return const [];
+    }
+  }
+
+  /// See [FileCopies.save].
+  Future<void> _saveCopy(String id, FileCopy copy) async {
+    final before = _fileCopyOf(id);
+    final isReplaced = before != null && before.sha256 != copy.sha256;
+    if (!holds(id) || isReplaced) return _deleteFileCopy(copy);
+    _setState(fileCopyOf(id), copy.encode());
+    final left = before?.servers.whereNot(copy.servers.contains).toList();
+    if (left != null) unawaited(_deleteFileCopy(before!.at(left)));
+  }
+
+  /// Another device copied the same file, and [content] took the place of
+  /// [before]: what that one names is of no use any more.
+  void _dropReplacedCopy(String? before, String content) {
+    final replaced = FileCopy.tryDecode(before);
+    if (replaced == null) return;
+    if (FileCopy.tryDecode(content)?.sha256 == replaced.sha256) return;
+    unawaited(_deleteFileCopy(replaced));
+  }
+
+  /// The message [id] left: the copy of its file does too, for each device.
+  void _forgetFileCopy(String id) {
+    final name = fileCopyOf(id);
+    final copy = _fileCopyOf(id);
+    final entry = _state.remove(name);
+    if (entry == null) return;
+    _dirtyState.remove(name);
+    entry.dTags.forEach(_deleteStateLater);
+    unawaited(_writing(store.deleteState(name)));
+    if (copy != null) unawaited(_deleteFileCopy(copy));
+  }
+
+  Future<void> _deleteFileCopy(FileCopy copy) async {
+    final (open, others) = (<String>[], <String>[]);
+    for (final server in copy.servers) {
+      (_openServers.contains(server) ? open : others).add(server);
+    }
+    await _deleteBlob(copy.sha256, open, [signerFactory.create(copy.fileKey)]);
+    await _deleteBlob(copy.sha256, others, _dataKeysHere);
+  }
+
+  /// Has the servers drop the files of the notes to oneself and the copies of
+  /// the others, which nobody else opens, for an account that is about to go
+  /// with its keys. What a server did not drop within [limit] stays there.
+  Future<void> deleteOwnFiles({required Duration limit}) async {
+    await _fileCopies.close();
+    final copies = [
+      for (final header in _copiedHeaders()) _fileCopyOf(header.id)!,
+    ];
     final id = conversationIdOf({me});
     final notes = await _bodiesOf(
       _headers.values.where((header) => header.conversationId == id),
@@ -3780,10 +4052,16 @@ class ChatService extends ChangeNotifier {
     final files = notes.values.where((note) => note.file != null).toList();
     const atOnce = 4;
     await Future.wait([
-      for (var first = 0; first < atOnce; first++)
+      for (var first = 0; first < atOnce; first++) ...[
         _deleteFiles([
           for (var i = first; i < files.length; i += atOnce) files[i],
         ]),
+        () async {
+          for (var i = first; i < copies.length; i += atOnce) {
+            await _deleteFileCopy(copies[i]);
+          }
+        }(),
+      ],
     ]).timeout(limit, onTimeout: () => const []);
   }
 
@@ -3792,14 +4070,27 @@ class ChatService extends ChangeNotifier {
   Future<void> _deleteFile(ChatFile file, {String? fileKey}) async {
     final hash = file.sha256;
     if (hash == null) return;
-    final signers = [
-      if (fileKey != null) signerFactory.create(fileKey),
-      for (final key in list.keysOf(kDmScope))
-        ?dataSigners.signerOf(key.pubkey),
-    ];
     final servers = {
       for (final url in [file.url, ...file.fallbacks]) Uri.parse(url).origin,
     }.toList();
+    await _deleteBlob(hash, servers, [
+      if (fileKey != null) signerFactory.create(fileKey),
+      ..._dataKeysHere,
+    ]);
+  }
+
+  /// The `dm` keys this device reaches, those that were replaced included.
+  List<NostrSigner> get _dataKeysHere => [
+    for (final key in list.keysOf(kDmScope)) ?dataSigners.signerOf(key.pubkey),
+  ];
+
+  /// Tries each of [signers] until one is the key that uploaded the blob.
+  Future<void> _deleteBlob(
+    String hash,
+    List<String> servers,
+    List<NostrSigner> signers,
+  ) async {
+    if (servers.isEmpty) return;
     for (final signer in signers) {
       if (_disposed) return;
       try {
@@ -4364,6 +4655,9 @@ class ChatService extends ChangeNotifier {
     }
     await _opening.catchError((_) {});
     await _announcing;
+    _fileCopyTimer?.cancel();
+    // before the state goes out: it says where the copies are
+    await _fileCopies.close();
     _stateTimer?.cancel();
     _deletionTimer?.cancel();
     _expiryTimer?.cancel();

@@ -123,6 +123,13 @@ class IndexedDbLocalStore implements LocalStore {
       };
 
   @override
+  Future<Set<String>> filesOf(String table) async {
+    final store = _db.transaction(table.toJS).objectStore(table);
+    final keys = await _result(store.getAllKeys()) as JSArray<JSString>;
+    return {for (final key in keys.toDart) key.toDart};
+  }
+
+  @override
   Future<LocalFile> putFile(String table, String key, LocalFile file) async {
     await write(table, {key: base64.encode(await file.read())});
     return file;

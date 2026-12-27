@@ -372,7 +372,7 @@ The default scheduler is the one of this server: iolite holds its address and it
 
 ### For files
 
-1. **The device keeps the files.** An opened file is stored, as the messages are, and leaves with its message. So is a file the user sends or schedules.
+1. **The device keeps the files.** An opened file is stored, as the messages are, and leaves with its message. So is a file the user sends or schedules. A copy goes elsewhere for the next devices, see [For the history](#for-the-history).
 2. **One key per file.** On this server, each upload is signed by a key made for it, kept under the data keys with the copy of the message, to delete the file from any device. A data key would be seen from the same address as the identity on the relay. The public servers get that key too, so that they cannot tell that two files come from the same person. The servers of the user's kind 10063 still get the data key, which they may have allowed. A new identity lists the two public ones there, so they get its data key.
 3. **Where a file goes.** In this order:
     1. In a conversation between two people, when the recipient has a kind 11708: to the servers it lists, for the recipient and the key made for the file. With that key, the other devices of the sender can read the file too.
@@ -394,7 +394,7 @@ A new device used to read the messages others sent from the message relays. With
 
 What a device opened before it made copies is copied only when a data key is replaced.
 
-Files older than four weeks are not on a new device. That is the price of the retention, and iolite says it in place of the file.
+The files follow the same way. Those that a device opened or sent are kept on two Blossom servers, which this one is not, and a new device finds them there: see [data-keys.md](data-keys.md#copies-of-the-files). A file that no device opened within four weeks is lost, and iolite says it in its place.
 
 ## What the server learns
 
