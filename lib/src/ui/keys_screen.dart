@@ -343,37 +343,29 @@ class _Description extends StatelessWidget {
 }
 
 /// The identity, and its npub to hand to whoever wants to write to it.
-class _IdentityTile extends StatefulWidget {
+class _IdentityTile extends StatelessWidget {
   final Profiles profiles;
   final String pubkey;
 
   const _IdentityTile({required this.profiles, required this.pubkey});
 
   @override
-  State<_IdentityTile> createState() => _IdentityTileState();
-}
-
-class _IdentityTileState extends State<_IdentityTile> {
-  var _copied = false;
-
-  String get _npub => Npub(widget.pubkey).encode();
-
-  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.profiles,
+    listenable: profiles,
     builder: (context, _) => FutureBuilder(
-      future: widget.profiles.of(widget.pubkey),
+      future: profiles.of(pubkey),
       builder: (context, snapshot) {
         final name = snapshot.data?.name;
-        final npub = shortNpub(widget.pubkey);
+        final npub = shortNpub(pubkey);
         return ListTile(
           contentPadding: EdgeInsets.zero,
           // as tall without a name, which leaves out the second line
           minTileHeight: 72,
+          visualDensity: _ListSection.density(context),
           horizontalTitleGap: _ListSection.iconGap,
           leading: Avatar(
-            profiles: widget.profiles,
-            pubkey: widget.pubkey,
+            profiles: profiles,
+            pubkey: pubkey,
             radius: _ListSection.iconSide / 2,
           ),
           title: Text(
@@ -385,23 +377,14 @@ class _IdentityTileState extends State<_IdentityTile> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Semantics(
-                liveRegion: _copied,
-                child: IconButton(
-                  tooltip: _copied
-                      ? context.l10n.copied
-                      : context.l10n.copyNpub,
-                  icon: Icon(_copied ? Icons.check : Icons.copy, size: 20),
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: _npub));
-                    if (mounted) setState(() => _copied = true);
-                  },
-                ),
+              _CopyIconButton(
+                text: Npub(pubkey).encode(),
+                tooltip: context.l10n.copyNpub,
               ),
               IconButton(
                 tooltip: context.l10n.showQrCode,
                 icon: const Icon(Icons.qr_code, size: 20),
-                onPressed: () => showNpubDialog(context, widget.pubkey),
+                onPressed: () => showNpubDialog(context, pubkey),
               ),
             ],
           ),
@@ -411,6 +394,40 @@ class _IdentityTileState extends State<_IdentityTile> {
   );
 }
 
+class _CopyIconButton extends StatefulWidget {
+  final String text;
+  final String tooltip;
+  final double size;
+
+  const _CopyIconButton({
+    required this.text,
+    required this.tooltip,
+    this.size = 20,
+  });
+
+  @override
+  State<_CopyIconButton> createState() => _CopyIconButtonState();
+}
+
+class _CopyIconButtonState extends State<_CopyIconButton> {
+  var _copied = false;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: _copied,
+    child: IconButton(
+      tooltip: _copied ? context.l10n.copied : widget.tooltip,
+      icon: Icon(_copied ? Icons.check : Icons.copy, size: widget.size),
+      onPressed: () async {
+        await Clipboard.setData(ClipboardData(text: widget.text));
+        if (mounted) setState(() => _copied = true);
+      },
+    ),
+  );
+}
+
+/// A data key, by its state: its npub looks like the address of the user, so
+/// it comes last.
 class _DataKeyTile extends StatelessWidget {
   final String npub;
   final DataKey dataKey;
@@ -436,7 +453,8 @@ class _DataKeyTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
     final reachable = kind != null;
     final status = switch (dataKey) {
@@ -450,33 +468,39 @@ class _DataKeyTile extends StatelessWidget {
           children: [
             const KeyMark(KeyAxis.data),
             const SizedBox(width: 12),
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  shortNpub(dataKey.pubkey),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ),
+            Expanded(child: Text(status, style: theme.textTheme.titleMedium)),
             if (reachable && dataKey.isActive)
               TextButton(onPressed: onRotate, child: Text(l10n.replaceKey)),
           ],
         ),
         const SizedBox(height: 2),
         Text(
-          '$status. ${_where(l10n)}.',
+          _where(l10n),
           style: TextStyle(
             color: reachable ? scheme.onSurfaceVariant : scheme.error,
           ),
         ),
-        const SizedBox(height: 4),
-        _Actions([
-          if (!reachable)
+        if (!reachable)
+          _Actions([
             TextButton(onPressed: onReach, child: Text(l10n.addToThisDevice)),
-          _CopyTextButton(text: npub, label: l10n.copyNpub),
-        ]),
+          ]),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                shortNpub(dataKey.pubkey),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            _CopyIconButton(
+              text: npub,
+              tooltip: l10n.copyDataKeyNpub,
+              size: 16,
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -567,6 +591,10 @@ class _ListSection extends StatefulWidget {
   static const iconGap = 12.0;
   static const textStart = _padding + iconSide + iconGap;
 
+  /// The compact density of a desktop also narrows [iconGap].
+  static VisualDensity density(BuildContext context) =>
+      Theme.of(context).visualDensity.copyWith(horizontal: 0);
+
   @override
   State<_ListSection> createState() => _ListSectionState();
 }
@@ -590,6 +618,7 @@ class _ListSectionState extends State<_ListSection> {
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: _ListSection._padding,
               ),
+              visualDensity: _ListSection.density(context),
               horizontalTitleGap: _ListSection.iconGap,
               leading: SizedBox(
                 width: _ListSection.iconSide,
@@ -705,16 +734,25 @@ class _RelaysSection extends StatelessWidget {
     required this.fixOf,
   });
 
+  /// More relays with a problem than this are counted, not named: without a
+  /// network, that is all of them.
+  static const _maxNamed = 2;
+
   (RelayNoteLevel?, String) _summary(AppLocalizations l10n) {
-    int count(RelayNoteLevel level) =>
-        relays.where((relay) => notes[relay]?.level == level).length;
+    Iterable<RelayUrl> at(RelayNoteLevel level) =>
+        relays.where((relay) => notes[relay]?.level == level);
     if (notRead != null) return (RelayNoteLevel.problem, l10n.couldNotBeRead);
-    if (count(RelayNoteLevel.problem) case final count when count > 0) {
-      return (RelayNoteLevel.problem, l10n.relaysWithProblem(count));
+    if (at(RelayNoteLevel.problem) case final failing when failing.isNotEmpty) {
+      return (
+        RelayNoteLevel.problem,
+        failing.length > _maxNamed
+            ? l10n.relaysWithProblem(failing.length)
+            : l10n.problemWithRelays(failing.map(shownRelay).join(', ')),
+      );
     }
     if (isLoading) return (null, l10n.loading);
     if (isChecking) return (null, l10n.checkingRelays);
-    if (count(RelayNoteLevel.warning) case final count when count > 0) {
+    if (at(RelayNoteLevel.warning).length case final count when count > 0) {
       return (RelayNoteLevel.warning, l10n.relaysToReview(count));
     }
     if (relays.isEmpty) return (null, l10n.noneChosen);

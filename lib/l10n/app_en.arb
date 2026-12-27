@@ -26,6 +26,10 @@
   },
   "copyNsec": "Copy nsec",
   "copyNpub": "Copy npub",
+  "copyDataKeyNpub": "Copy the npub of this key. It is not your address.",
+  "@copyDataKeyNpub": {
+    "description": "Tooltip of the button next to the npub of a data key, which someone could take for the address people write to"
+  },
   "copyAddress": "Copy address",
   "qrCode": "QR code",
   "savedIt": "I saved it",
@@ -798,6 +802,13 @@
       "count": { "type": "int" }
     }
   },
+  "problemWithRelays": "Problem with {relays}",
+  "@problemWithRelays": {
+    "description": "Under the title of a folded list of relays: the addresses of one or two relays, separated by a comma",
+    "placeholders": {
+      "relays": { "type": "String" }
+    }
+  },
   "relaysWithProblem": "{count, plural, =1{1 relay has a problem} other{{count} relays have a problem}}",
   "@relaysWithProblem": {
     "description": "Under the title of a folded list of relays",
@@ -876,7 +887,7 @@
   "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the address.",
   "keyActive": "Active",
   "@keyActive": {
-    "description": "Status of a data key, followed by where it is held"
+    "description": "Status of a data key, the title of its card"
   },
   "keyRetiring": "Being retired",
   "@keyRetiring": {
@@ -884,7 +895,7 @@
   },
   "keyHeldOnDevice": "Held on this device",
   "@keyHeldOnDevice": {
-    "description": "Where a data key is held, after its status"
+    "description": "Where a data key is held, under its status"
   },
   "keyInSignerApp": "In your signer app",
   "keyInExtension": "In your browser extension",

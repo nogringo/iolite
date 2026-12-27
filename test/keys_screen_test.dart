@@ -8,11 +8,13 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip55/dostr_nip55.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/file_servers.dart';
 import 'package:iolite/src/config.dart';
+import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
@@ -63,6 +65,42 @@ class _SilentRelays implements ServerListEditor {
   Future<Nip01Event?> read() async => silent
       ? throw const ServerListNotReadException('wss://relay.test: timeout')
       : null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _OneServer implements ServerListEditor {
+  @override
+  Future<Nip01Event?> read() async => Nip01Event(
+    pubkey: '0' * 64,
+    kind: 10063,
+    tags: const [
+      ['server', 'https://files.example.com'],
+    ],
+    content: '',
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _KeySession extends Session {
+  @override
+  final DataKeyList list;
+
+  _KeySession(super.services, super.account, DataKey key)
+    : list = DataKeyList(keys: [key]);
+}
+
+class _OneDataSigner implements DataSigners {
+  final NostrSigner signer;
+
+  const _OneDataSigner(this.signer);
+
+  @override
+  NostrSigner? signerOf(String pubkey) =>
+      pubkey == signer.publicKey ? signer : null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -322,7 +360,8 @@ void main() {
       'Refuses your profile or your lists: not on the list',
     );
     // the folded list says it already
-    await until(() => find.text('1 relay has a problem').evaluate().isNotEmpty);
+    final problem = find.text('Problem with ${other.url}');
+    await until(() => problem.evaluate().isNotEmpty);
     expect(refusal, findsNothing);
     await _tapList(tester, 'Public profile');
     // the other relay took it
@@ -422,7 +461,7 @@ void main() {
         home: KeysScreen(session: session),
       ),
     );
-    final problem = find.text('1 relay has a problem');
+    final problem = find.text('Problem with $otherUrl');
     await until(() => problem.evaluate().length == 2);
     // nothing moves under the user once the screen is open
     final silent = find.text('Does not answer');
@@ -745,6 +784,167 @@ void main() {
     expect(find.textContaining('You have not chosen any'), findsOneWidget);
     expect(canEdit(), isTrue);
   });
+
+  testWidgets('two relays that do not answer are named, more are counted', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = LocalOnly();
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    final [one, two, three] = [
+      for (final port in [1, 2, 3]) RelayUrl.parse('ws://127.0.0.1:$port'),
+    ];
+    chat.setDataRelays([one, relay.url, two]);
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    final session =
+        _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
+          ..chat = chat
+          ..dataSigners = chat.dataSigners;
+    Future<void> show() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: KeysScreen(session: session),
+        ),
+      );
+    }
+
+    await show();
+    await until(
+      () => find.text('Problem with $one, $two').evaluate().isNotEmpty,
+    );
+
+    chat.setDataRelays([one, relay.url, two, three]);
+    await show();
+    await until(
+      () => find.text('3 relays have a problem').evaluate().isNotEmpty,
+    );
+    expect(find.textContaining(one), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relayManager.dispose);
+    await tester.runAsync(relay.stop);
+    await letSocketsClose(tester);
+  });
+
+  testWidgets('a data key goes by its state, and its npub is not taken for the '
+      'address of the user', (tester) async {
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text']);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    addTearDown(relayManager.dispose);
+    final dataKey = const Bip340SignerFactory().createWithNewKeyPair();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(
+          session: _KeySession(
+            _Services(Profiles(NoProfile()), relayManager),
+            const Bip340SignerFactory().createWithNewKeyPair(),
+            DataKey(pubkey: dataKey.publicKey, scope: kDmScope),
+          )..dataSigners = _OneDataSigner(dataKey),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    double sizeOf(Finder text) =>
+        tester.renderObject<RenderParagraph>(text).text.style!.fontSize!;
+    final state = find.text('Active');
+    final npub = find.text(shortNpub(dataKey.publicKey));
+    expect(find.text('Held on this device'), findsOneWidget);
+    expect(
+      tester.getTopLeft(npub).dy,
+      greaterThan(tester.getRect(state).bottom),
+    );
+    expect(sizeOf(npub), lessThan(sizeOf(state)));
+
+    final copy = find.byTooltip(
+      'Copy the npub of this key. It is not your address.',
+    );
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied, [Npub(dataKey.publicKey).encode()]);
+    expect(npub, findsOneWidget);
+  });
+
+  testWidgets('the names of the lists line up with those of their relays', (
+    tester,
+  ) async {
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    addTearDown(relayManager.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(
+          session:
+              Session(
+                  _Services(Profiles(NoProfile()), relayManager),
+                  const Bip340SignerFactory().createWithNewKeyPair(),
+                )
+                ..dataSigners = _NoDataSigners()
+                ..blossomServers = _OneServer(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await _tapList(tester, 'Sending files');
+    // folded in the summary, then in the list
+    final server = find.text('files.example.com');
+    expect(server, findsNWidgets(2));
+    final starts = {
+      for (final text in [
+        find.text('Sending files'),
+        server.first,
+        server.last,
+      ])
+        tester.getTopLeft(text).dx,
+    };
+    expect(starts, hasLength(1));
+  }, variant: TargetPlatformVariant.all());
 
   group('the nsec of the identity', () {
     final copyNsec = find.text('Copy nsec');
