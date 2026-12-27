@@ -425,7 +425,7 @@ One tap, for a user who has no Nostr key. Nothing is typed and no relay is waite
 
 1. iolite generates two keys, the identity and a data key. Neither is derived from the other.
 2. The identity signs its relay list (kind 10002) and its DM relay list (kind 10050), both with the default relays, its Blossom servers (kind 10063), `nostr.download` and `blossom.ditto.pub`, and its inbox servers (kind 11708), `inbox.iolite.uid.ovh`, then the data key list and the private relay list (kind 10013), with the recommended data relays. The publish queue sends them.
-3. The messages open. The name, the picture and the relays are changed from there.
+3. The messages open. The name, the picture and the relays are changed from there. As long as the identity has no name, the empty conversation list and the conversations offer to add one, since the others would only see an npub. In the conversations, the user can decline for good.
 
 The keys are on this device only, and nobody can give them back. From the first message on, the conversation list asks the user to back the account up, until they say they did. Where iolite can notify new messages, it offers that first, and asks for the backup once the user accepted or declined. Logging out before that asks for a confirmation. The reminder is kept on the device. An identity that iolite did not make gets it only for the data key that iolite made for it (see below), and is not told that its account is on this device alone.
 

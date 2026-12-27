@@ -168,6 +168,7 @@ class _Scene {
             newRecorder: newRecorder ?? VoiceRecorder.new,
             linkPreviews: linkPreviews,
             onOpen: onOpen,
+            nameOffer: const Text('name offer'),
           ),
         ),
       ),
@@ -781,9 +782,11 @@ void main() {
     }
     expect(his.clients, isEmpty);
 
+    expect(find.text('name offer'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
     await scene.until(() => find.text('Accept').evaluate().isEmpty);
     expect(me.isRequest(conversation), isFalse);
+    expect(find.text('name offer'), findsOneWidget);
     await scene.until(() => his.clients.isNotEmpty);
     await scene.close();
     await tester.runAsync(his.stop);

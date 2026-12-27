@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/backup.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profile_editor.dart';
 import 'package:iolite/src/profiles.dart';
@@ -46,6 +47,8 @@ class _Services implements Services {
   final hiddenAddress = FakeHiddenAddress();
   @override
   final links = NostrLinks();
+  @override
+  final LinkPreviews? linkPreviews = null;
   @override
   List<String> identities = const [];
 
@@ -276,6 +279,7 @@ void main() {
     late Future<void> Function() closeChat;
     late _NewSession session;
     late _Editor editor;
+    late NostrLinks links;
 
     Future<void> open(
       WidgetTester tester, {
@@ -302,12 +306,12 @@ void main() {
       editor = _Editor(chat.identity, services.profiles)
         ..notRead = profileNotRead;
       session.profile = editor;
+      links = NostrLinks();
       await tester.pumpWidget(
         _app(
           ListenableBuilder(
             listenable: session,
-            builder: (_, _) =>
-                HomeScreen(session: session, links: NostrLinks()),
+            builder: (_, _) => HomeScreen(session: session, links: links),
           ),
         ),
       );
@@ -377,6 +381,80 @@ void main() {
       expect(offer, findsNothing);
       expect(tester.takeException(), isNull);
       await close(tester);
+    });
+
+    group('that an invitation takes to a conversation', () {
+      final nameless = find.text('Others see you without a name.');
+
+      Future<void> follow(WidgetTester tester) async {
+        links.value = Npub(_factory.generateKeyPair().publicKey).encode();
+        // what this device holds is read outside of the time of the test
+        await tester.runAsync(() => chat.opened);
+        await settle(tester);
+        await settle(tester);
+        expect(find.widgetWithText(TextField, 'Message'), findsOneWidget);
+      }
+
+      for (final size in const [Size(320, 568), Size(1200, 700)]) {
+        testWidgets('is offered a name there, on $size', (tester) async {
+          await open(tester, size: size);
+          await follow(tester);
+          expect(nameless, findsOneWidget);
+
+          await tester.tap(find.text('Add your name'));
+          await settle(tester);
+          await tester.enterText(find.byType(TextField), 'Zoe');
+          await tester.pump();
+          await tester.tap(find.text('Save'));
+          await settle(tester);
+          expect(find.widgetWithText(TextField, 'Message'), findsOneWidget);
+          expect(nameless, findsNothing);
+          expect(tester.takeException(), isNull);
+          await close(tester);
+        });
+      }
+
+      testWidgets('reads in full with a long label and large text', (
+        tester,
+      ) async {
+        tester.platformDispatcher
+          ..localeTestValue = const Locale('de')
+          ..localesTestValue = const [Locale('de')]
+          ..textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await open(tester);
+        links.value = Npub(_factory.generateKeyPair().publicKey).encode();
+        await tester.runAsync(() => chat.opened);
+        await settle(tester);
+        await settle(tester);
+        expect(find.text('Deinen Namen hinzufügen'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      });
+
+      testWidgets('may go without one', (tester) async {
+        await open(tester);
+        await follow(tester);
+        await tester.tap(find.byTooltip('Dismiss'));
+        await settle(tester);
+        expect(nameless, findsNothing);
+
+        await tester.tap(find.byType(BackButton));
+        await settle(tester);
+        await follow(tester);
+        expect(nameless, findsNothing);
+        await close(tester);
+      });
+
+      testWidgets('is offered none in the notes to oneself', (tester) async {
+        await open(tester);
+        await tester.tap(find.text('Notes to yourself'));
+        await settle(tester);
+        await settle(tester);
+        expect(find.widgetWithText(TextField, 'Message'), findsOneWidget);
+        expect(nameless, findsNothing);
+        await close(tester);
+      });
     });
 
     testWidgets('is offered no name when its profile was not read', (

@@ -856,6 +856,7 @@ class Session extends ChangeNotifier {
 
   /// Under [_backupDueKey], for an identity the user brought.
   static const _dataKeyOnly = 'data_key';
+  static const _nameDeclinedKey = 'name_declined';
 
   /// The signer the user logged in with.
   final NostrSigner account;
@@ -924,6 +925,10 @@ class Session extends ChangeNotifier {
   String? _backupDue;
 
   bool get _holdsIdentityKey => SignerCodec.privateKeyOf(account) != null;
+
+  /// Whether the user was offered a name and said no.
+  bool get nameDeclined => _nameDeclined;
+  var _nameDeclined = false;
 
   /// While no data key was found, the relays that may hold a list of them and
   /// did not answer. The list of a new data key would replace theirs.
@@ -1151,6 +1156,8 @@ class Session extends ChangeNotifier {
       );
     }
     _backupDue = await store.read(Tables.dataKeyList, _backupDueKey);
+    _nameDeclined =
+        await store.read(Tables.dataKeyList, _nameDeclinedKey) != null;
     _privateRelays = await privateRelays.cached();
     final cached = await lists.cached();
     if (cached != null) await _apply(cached);
@@ -1212,6 +1219,12 @@ class Session extends ChangeNotifier {
     _backupDue = null;
     notifyListeners();
     await _store!.delete(Tables.dataKeyList, [_backupDueKey]);
+  }
+
+  Future<void> declineName() async {
+    _nameDeclined = true;
+    notifyListeners();
+    await _store?.write(Tables.dataKeyList, {_nameDeclinedKey: ''});
   }
 
   /// Tries again what the relays did not answer. Nothing that would ask the

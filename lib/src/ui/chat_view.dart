@@ -491,6 +491,9 @@ class ChatView extends StatefulWidget {
   /// What waits to be sent from the start, or as soon as it comes.
   final GivenFiles? given;
 
+  /// Above the field, once the user talks with the others.
+  final Widget? nameOffer;
+
   const ChatView({
     super.key,
     required this.chat,
@@ -505,6 +508,7 @@ class ChatView extends StatefulWidget {
     this.onOpen,
     this.calls,
     this.given,
+    this.nameOffer,
   });
 
   @override
@@ -1550,7 +1554,7 @@ class _ChatViewState extends State<ChatView> {
             onAccept: _chat.canWrite ? _accept : null,
           ),
         if (blocked)
-          _ComposerBar(
+          ComposerBar(
             text: Text(isGroup ? l10n.everyMemberBlocked : l10n.accountBlocked),
             action: isGroup || !_chat.canWrite
                 ? null
@@ -1562,7 +1566,7 @@ class _ChatViewState extends State<ChatView> {
         else ...[
           if (_chat.unreachableIn(_conversation) case final unreachable
               when unreachable.isNotEmpty)
-            _ComposerBar(
+            ComposerBar(
               text: Semantics(
                 liveRegion: true,
                 child: !isGroup
@@ -1588,6 +1592,8 @@ class _ChatViewState extends State<ChatView> {
               pubkeys: unannounced,
               isGroup: isGroup,
             ),
+          if (!others.contains(_chat.me) && !_chat.isRequest(_conversation))
+            ?widget.nameOffer,
           if (_attachments.isNotEmpty || _coming > 0) _waitingFiles(),
           if (_replyTo case final replyTo?)
             _ReplyBar(
@@ -1971,11 +1977,11 @@ class _Renamed extends StatelessWidget {
 }
 
 /// What the user should know before they write, where they would.
-class _ComposerBar extends StatelessWidget {
+class ComposerBar extends StatelessWidget {
   final Widget text;
   final Widget? action;
 
-  const _ComposerBar({required this.text, required this.action});
+  const ComposerBar({super.key, required this.text, required this.action});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -2012,7 +2018,7 @@ class _UnannouncedBarState extends State<_UnannouncedBar> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return _ComposerBar(
+    return ComposerBar(
       text: Semantics(
         liveRegion: true,
         child: !widget.isGroup

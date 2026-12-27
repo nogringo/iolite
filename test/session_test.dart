@@ -344,6 +344,16 @@ void main() {
     expect((await open()).backupDue, isFalse);
   });
 
+  test('a name declined once is not offered again', () async {
+    final session = await open(dataKeys: [aliceData], isNew: true);
+    expect(session.nameDeclined, isFalse);
+    await session.declineName();
+    expect(session.nameDeclined, isTrue);
+    await closeLast();
+
+    expect((await open()).nameDeclined, isTrue);
+  });
+
   group('a pasted nsec without a data key', () {
     test(
       'opens iolite with a new one, which alone is to be backed up',

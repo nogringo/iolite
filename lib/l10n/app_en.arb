@@ -243,6 +243,7 @@
   "shareYourAddress": "Share your address: whoever opens it can write to you, with nothing to install.",
   "copyYourAddress": "Copy your address",
   "addYourName": "Add your name",
+  "namelessNotice": "Others see you without a name.",
   "writeToSomeone": "Write to someone",
   "pickConversation": "Pick a conversation.",
   "search": "Search",
@@ -1321,8 +1322,8 @@
     }
   },
   "deleteRequestsBody": "Their messages leave all your devices. A request comes back if someone writes there again.",
-  "requestFromPerson": "You do not follow this person and never wrote to them. Answering accepts the conversation.",
-  "requestFromGroup": "You do not follow the people who write here and never wrote to them. Answering accepts the conversation.",
+  "requestFromPerson": "You have never written to this person. Answering accepts the conversation.",
+  "requestFromGroup": "You have never written to the people who write here. Answering accepts the conversation.",
   "accept": "Accept",
   "audio": "Audio",
   "video": "Video",

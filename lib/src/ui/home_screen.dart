@@ -13,7 +13,6 @@ import '../chat/search.dart';
 import '../config.dart';
 import '../link_previews.dart';
 import '../links.dart';
-import '../profile_editor.dart';
 import '../profiles.dart';
 import '../push/message_notifications.dart' show NotificationTarget;
 import '../push/push_subscriptions.dart';
@@ -36,6 +35,7 @@ import 'lost_files.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
 import 'moderation.dart';
+import 'name_offer.dart';
 import 'new_chat_dialog.dart';
 import 'notifications_dialog.dart';
 import 'npub_dialog.dart';
@@ -212,6 +212,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onOpen: _openAbove,
               calls: widget.calls,
               given: given,
+              nameOffer: NameBar(widget.session),
             ),
           ),
         ),
@@ -394,6 +395,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               onOpen: _openAbove,
                               calls: widget.calls,
                               given: _given,
+                              nameOffer: NameBar(widget.session),
                             )
                           : _chat.conversations.isEmpty
                           ? CenteredScroll(
@@ -1496,7 +1498,7 @@ class _WelcomeState extends State<_Welcome> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (session.profile case final editor?)
-          _NameOffer(editor: editor, profiles: session.services.profiles),
+          NameOffer(editor: editor, profiles: session.services.profiles),
         if (widget.wide) ...[
           Center(child: QrCodeView(data: address)),
           const SizedBox(height: 20),
@@ -1538,63 +1540,6 @@ class _WelcomeState extends State<_Welcome> {
       ],
     );
   }
-}
-
-/// Offers a name to an identity that has none: whoever it writes to would see
-/// an npub. Says nothing when the profile could not be read.
-class _NameOffer extends StatefulWidget {
-  final ProfileEditor editor;
-  final Profiles profiles;
-
-  const _NameOffer({required this.editor, required this.profiles});
-
-  @override
-  State<_NameOffer> createState() => _NameOfferState();
-}
-
-class _NameOfferState extends State<_NameOffer> {
-  late final Future<bool> _nameless = _isNameless();
-
-  Future<bool> _isNameless() async {
-    try {
-      final profile = await widget.editor.read();
-      return profile == null ||
-          Profile.fromContent(profile.content).name == null;
-    } on ProfileNotReadException {
-      return false;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.profiles,
-    builder: (context, _) => FutureBuilder(
-      future: _nameless,
-      builder: (context, nameless) {
-        if (nameless.data == false ||
-            widget.profiles.known(widget.editor.me)?.name != null) {
-          return const SizedBox.shrink();
-        }
-        // its place is kept, so that nothing moves once the relays answered
-        return Visibility(
-          visible: nameless.hasData,
-          maintainState: true,
-          maintainAnimation: true,
-          maintainSize: true,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Center(
-              child: TextButton.icon(
-                icon: const Icon(Icons.person_outline, size: 18),
-                label: Text(context.l10n.addYourName),
-                onPressed: () => openProfile(context, widget.editor),
-              ),
-            ),
-          ),
-        );
-      },
-    ),
-  );
 }
 
 /// What is not there, said in the middle of its place.
