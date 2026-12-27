@@ -106,7 +106,7 @@ void main() {
     await tester.runAsync(session.services.relayManager.dispose);
     await tester.runAsync(relay.stop);
     await tester.runAsync(other.stop);
-    await tester.pump(const Duration(seconds: 5));
+    await letSocketsClose(tester);
   }
 
   testWidgets('without private relays the user takes the recommended ones '

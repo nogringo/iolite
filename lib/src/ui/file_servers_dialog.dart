@@ -2,6 +2,7 @@ import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services.dart';
 import 'address_field.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
@@ -13,8 +14,12 @@ import 'relay_tile.dart';
 ///
 /// The servers of [offered] that the list lacks are shown under it. Those of
 /// [folded] too, each list under its title, once the user asks for them.
+///
+/// [relays] may present the servers that share their address.
 Future<void> showFileServersDialog(
   BuildContext context, {
+  required Services services,
+  required List<String> relays,
   required String title,
   required String helper,
   required String whenEmpty,
@@ -25,6 +30,8 @@ Future<void> showFileServersDialog(
 }) => showDialog<void>(
   context: context,
   builder: (_) => _FileServersDialog(
+    services: services,
+    relays: relays,
     title: title,
     helper: helper,
     whenEmpty: whenEmpty,
@@ -36,6 +43,8 @@ Future<void> showFileServersDialog(
 );
 
 class _FileServersDialog extends StatefulWidget {
+  final Services services;
+  final List<String> relays;
   final String title;
   final String helper;
   final String whenEmpty;
@@ -45,6 +54,8 @@ class _FileServersDialog extends StatefulWidget {
   final Future<void> Function(List<BlossomServerUrl> servers) onSave;
 
   const _FileServersDialog({
+    required this.services,
+    required this.relays,
     required this.title,
     required this.helper,
     required this.whenEmpty,
@@ -123,6 +134,8 @@ class _FileServersDialogState extends State<_FileServersDialog> {
     required IconData icon,
     required VoidCallback onPressed,
   }) => FileServerTile(
+    services: widget.services,
+    relays: widget.relays,
     server: server,
     actions: [
       IconButton(

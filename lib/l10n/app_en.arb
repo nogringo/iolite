@@ -633,6 +633,8 @@
   "backUpAccount": "Back up account",
   "backUpDataKey": "Back up data key",
   "notBackedUpYet": "Not backed up yet.",
+  "backedUp": "Backed up",
+  "backUpAgain": "Back up again",
   "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
   "ownKeyBackupNotice": "Your Nostr key alone does not bring back the messages you sent. Back up the whole account.",
   "@ownKeyBackupNotice": {
@@ -719,9 +721,9 @@
   "replaceKeyTitle": "Replace this key",
   "replaceKeyBody": "Your data moves to the new key, then the old key asks the relays to forget it. Someone who already has the old key keeps what they downloaded.",
   "addDataKeyBody": "Every write then goes under each active key. If one copy is lost or overwritten, another remains.",
-  "messageRelays": "Message relays",
-  "messageRelaysBody": "Where others send you their messages. One to three are enough, and the best ones show your messages to nobody else.",
-  "inboxServers": "Files sent to you",
+  "messageRelays": "Receiving messages",
+  "messageRelaysBody": "Where others send you their messages. One to three relays are enough, and the best ones show your messages to nobody else.",
+  "inboxServers": "Receiving files",
   "inboxServersBody": "Where others put the files they send you. A server made for this lets nobody else download them, but learns who they are for.",
   "inboxServersNone": "None. The files sent to you go by link: whoever has it can download them, encrypted.",
   "inboxServersHelper": "Each file goes to all of them, three at most. Choose servers that keep a file for its recipient: an ordinary Blossom server lets whoever has the link download it, encrypted.",
@@ -734,7 +736,7 @@
       }
     }
   },
-  "blossomServers": "Files you send",
+  "blossomServers": "Sending files",
   "blossomServersBody": "Where iolite puts your profile picture and, encrypted, the files you send. A file for someone who has servers of their own goes to those first.",
   "blossomServersNone": "You have not chosen any. iolite uses these: {servers}.",
   "@blossomServersNone": {
@@ -775,6 +777,42 @@
     }
   },
   "checkingRelays": "Checking the relays",
+  "relaysProtectMessages": "{count, plural, =1{1 relay that protects your messages} other{{count} relays that protect your messages}}",
+  "@relaysProtectMessages": {
+    "description": "Under the title of the folded list of relays where the identity receives its messages, when nothing is wrong with them",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "relaysAnswer": "{count, plural, =1{1 relay, online} other{{count} relays, all online}}",
+  "@relaysAnswer": {
+    "description": "Under the title of a folded list of relays, when they all answer",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "relaysWithProblem": "{count, plural, =1{1 relay has a problem} other{{count} relays have a problem}}",
+  "@relaysWithProblem": {
+    "description": "Under the title of a folded list of relays",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "relaysToReview": "{count, plural, =1{1 relay to review} other{{count} relays to review}}",
+  "@relaysToReview": {
+    "description": "Under the title of a folded list of relays: they work, but the user should know something about them, such as that they show the messages to anyone",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "noneChosen": "None chosen",
+  "@noneChosen": {
+    "description": "Under the title of a folded list of relays or servers, when it is empty"
+  },
+  "couldNotBeRead": "Could not be read",
+  "@couldNotBeRead": {
+    "description": "Under the title of a folded list of relays or servers, when no relay gave it"
+  },
   "relayProtectsMessages": "Protects your messages",
   "relayExposesMessages": "Lets anyone see that you receive messages, and when, but not what they say",
   "relayMembersOnly": "Gives messages to its members only",
@@ -792,7 +830,7 @@
   },
   "messageRelayRefuses": "Does not give you your messages",
   "identityRelayHelp": "If this relay is for its members, give it your npub, then try again. Otherwise, replace it.",
-  "profileRelays": "Profile relays",
+  "profileRelays": "Public profile",
   "profileRelaysBody": "Where your profile lives, and where other apps look for your message relays.",
   "profileRelayRefuses": "Refuses your profile or your lists",
   "relayListNotRead": "Your relay list could not be read, so iolite will not rewrite it: {detail}",

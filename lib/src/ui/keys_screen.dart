@@ -93,65 +93,6 @@ class KeysScreen extends StatelessWidget {
     ),
   );
 
-  Widget _dataRelays(BuildContext context, List<DataKey> keys) {
-    final l10n = context.l10n;
-    final chat = session.chat;
-    final notRead = session.relaysProblem?.detail;
-    final relays = chat?.dataRelays ?? const <RelayUrl>[];
-    final messageRelays = chat?.identityRelays ?? const <RelayUrl>[];
-    final refusals = chat?.dataRelayRefusals ?? const {};
-    final active = [
-      for (final key in keys)
-        if (key.isActive) key,
-    ];
-    Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
-      context,
-      services: session.services,
-      title: l10n.dataRelays,
-      helper: l10n.dataRelaysHelper,
-      initial: relays,
-      offered: {
-        l10n.recommendedRelays: apartFrom(messageRelays, recommendedDataRelays),
-      },
-      folded: {l10n.otherDataRelays: apartFrom(messageRelays, otherDataRelays)},
-      replacing: replacing,
-      check: (relay) =>
-          noteIfSilent(session.services.relayManager, relay, l10n),
-      onSave: session.setDataRelays,
-    );
-    return _RelaysSection(
-      services: session.services,
-      title: l10n.dataRelays,
-      body: l10n.dataRelaysBody,
-      relays: relays,
-      notes: {
-        for (final MapEntry(key: relay, value: reason) in refusals.entries)
-          relay: (
-            level: RelayNoteLevel.problem,
-            text: noteWithDetail(l10n, l10n.dataRelayRefuses, reason),
-          ),
-      },
-      onEdit: notRead != null ? null : edit,
-      fixOf: notRead != null || chat == null
-          ? null
-          : (relay) => _RelayFix(
-              relay: relay,
-              help: l10n.dataRelaysRefuseHelp,
-              npub: active.length == 1
-                  ? Npub(active.single.pubkey).encode()
-                  : null,
-              onRetry: chat.retryDataRelays,
-              onReplace: () => edit(replacing: relay),
-            ),
-      status: notRead != null
-          ? _RelaysProblem(
-              text: l10n.relayListNotRead(notRead),
-              onRetry: session.refreshDataRelays,
-            )
-          : null,
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([session, ?session.chat]),
@@ -161,6 +102,7 @@ class KeysScreen extends StatelessWidget {
       final signers = session.dataSigners!;
       final keys = session.list.keysOf(kDmScope).toList();
       final identityNsec = nsecOf(session.account);
+      final presenting = [...?chat?.identityRelays, ...defaultMessageRelays];
       return Scaffold(
         appBar: ColumnAppBar(
           title: Text(l10n.keysAndServers),
@@ -204,29 +146,33 @@ class KeysScreen extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (chat != null) ...[
-                  const SizedBox(height: 12),
-                  _MessageRelays(
-                    services: session.services,
-                    chat: chat,
-                    checks: session.messageRelayChecks,
-                    npub: Npub(session.pubkey).encode(),
-                  ),
-                ],
-                if (session.inboxServers case final editor?)
-                  _InboxServers(editor: editor),
-                if (session.blossomServers case final editor?) ...[
-                  const SizedBox(height: 20),
-                  _BlossomServers(editor: editor),
-                ],
-                if (session.relayList case final editor?) ...[
-                  const SizedBox(height: 20),
-                  _ProfileRelays(
-                    editor: editor,
-                    services: session.services,
-                    dataRelays: chat?.dataRelays ?? const [],
-                  ),
-                ],
+                _ListsCard([
+                  if (chat != null)
+                    _MessageRelays(
+                      services: session.services,
+                      chat: chat,
+                      checks: session.messageRelayChecks,
+                      npub: Npub(session.pubkey).encode(),
+                    ),
+                  if (session.inboxServers case final editor?)
+                    _InboxServers(
+                      editor: editor,
+                      services: session.services,
+                      relays: presenting,
+                    ),
+                  if (session.blossomServers case final editor?)
+                    _BlossomServers(
+                      editor: editor,
+                      services: session.services,
+                      relays: presenting,
+                    ),
+                  if (session.relayList case final editor?)
+                    _ProfileRelays(
+                      editor: editor,
+                      services: session.services,
+                      dataRelays: chat?.dataRelays ?? const [],
+                    ),
+                ]),
                 const SizedBox(height: 40),
                 _Heading(
                   axis: KeyAxis.data,
@@ -276,8 +222,8 @@ class KeysScreen extends StatelessWidget {
                     ),
                   ),
                 ]),
-                const SizedBox(height: 20),
-                _dataRelays(context, keys),
+                const SizedBox(height: 8),
+                _ListsCard([_DataRelays(session: session, keys: keys)]),
               ],
             ),
           ),
@@ -287,12 +233,12 @@ class KeysScreen extends StatelessWidget {
   );
 }
 
-/// What is wrong with a list of relays, and a way to ask them again.
-class _RelaysProblem extends StatelessWidget {
+/// Why a list was not read, and a way to ask for it again.
+class _NotRead extends StatelessWidget {
   final String text;
   final VoidCallback onRetry;
 
-  const _RelaysProblem({required this.text, required this.onRetry});
+  const _NotRead({required this.text, required this.onRetry});
 
   @override
   Widget build(BuildContext context) => Column(
@@ -309,7 +255,9 @@ class _RelaysProblem extends StatelessWidget {
 /// What the user can do about a relay that does not do its job.
 class _RelayFix extends StatelessWidget {
   final RelayUrl relay;
-  final String help;
+
+  /// Null for a relay that does not answer, which lets nobody in.
+  final String? help;
 
   /// What the relay should let in, if there is one.
   final String? npub;
@@ -331,20 +279,21 @@ class _RelayFix extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(
-            start: RelayNoteText.textIndent,
-            top: 2,
-          ),
-          child: Text(
-            help,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+        if (help case final help?)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: RelayNoteText.textIndent,
+              top: 2,
+            ),
+            child: Text(
+              help,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
-        ),
         _Actions([
-          if (npub case final npub?)
+          if (npub case final npub? when help != null)
             _CopyTextButton(text: npub, label: l10n.copyNpub),
           TextButton(onPressed: onRetry, child: Text(l10n.tryAgain)),
           TextButton(
@@ -360,13 +309,11 @@ class _RelayFix extends StatelessWidget {
   }
 }
 
-/// Buttons whose first label lines up with the text above them, or the last
-/// one with the end of the column when [atEnd].
+/// Buttons whose first label lines up with the text above them.
 class _Actions extends StatelessWidget {
   final List<Widget> children;
-  final bool atEnd;
 
-  const _Actions(this.children, {this.atEnd = false});
+  const _Actions(this.children);
 
   /// What a text button keeps before its label.
   static const _padding = 12.0;
@@ -374,9 +321,7 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Transform.translate(
     offset: Offset(
-      atEnd == (Directionality.of(context) == TextDirection.ltr)
-          ? _padding
-          : -_padding,
+      Directionality.of(context) == TextDirection.ltr ? -_padding : _padding,
       0,
     ),
     child: Wrap(children: children),
@@ -401,11 +346,18 @@ class _BackupActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const icon = Icon(Icons.key, size: 16);
+    final l10n = context.l10n;
     if (!due) {
-      return _Actions([
-        TextButton.icon(icon: icon, label: Text(label), onPressed: onBackUp),
-        ...others,
-      ]);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          RelayNoteText((level: RelayNoteLevel.good, text: l10n.backedUp)),
+          _Actions([
+            TextButton(onPressed: onBackUp, child: Text(l10n.backUpAgain)),
+            ...others,
+          ]),
+        ],
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,7 +370,7 @@ class _BackupActions extends StatelessWidget {
               color: Theme.of(context).colorScheme.error,
             ),
             const SizedBox(width: 8),
-            Expanded(child: Text(context.l10n.notBackedUpYet)),
+            Expanded(child: Text(l10n.notBackedUpYet)),
           ],
         ),
         const SizedBox(height: 10),
@@ -487,7 +439,7 @@ class _Heading extends StatelessWidget {
               title,
               // between the title of the screen and those of the lists
               style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontSize: 19),
+                  ?.copyWith(fontSize: 20),
             ),
           ),
         ],
@@ -540,7 +492,12 @@ class _IdentityTileState extends State<_IdentityTile> {
           contentPadding: EdgeInsets.zero,
           // as tall without a name, which leaves out the second line
           minTileHeight: 72,
-          leading: Avatar(profiles: widget.profiles, pubkey: widget.pubkey),
+          horizontalTitleGap: _ListSection.iconGap,
+          leading: Avatar(
+            profiles: widget.profiles,
+            pubkey: widget.pubkey,
+            radius: _ListSection.iconSide / 2,
+          ),
           title: Text(
             name ?? npub,
             maxLines: 1,
@@ -624,9 +581,13 @@ class _DataKeyTile extends StatelessWidget {
             const KeyMark(KeyAxis.data),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                shortNpub(dataKey.pubkey),
-                style: Theme.of(context).textTheme.titleMedium,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  shortNpub(dataKey.pubkey),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
             ),
             if (reachable && dataKey.isActive)
@@ -686,43 +647,157 @@ class _CopyTextButtonState extends State<_CopyTextButton> {
   );
 }
 
-/// The title of a list, with the button that edits it.
-class _EditableTitle extends StatelessWidget {
+/// The lists of one key, one row each.
+class _ListsCard extends StatelessWidget {
+  final List<Widget> sections;
+
+  const _ListsCard(this.sections);
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    borderRadius: BorderRadius.circular(14),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, section) in sections.indexed) ...[
+          if (i > 0) const Divider(indent: _ListSection.textStart),
+          section,
+        ],
+      ],
+    ),
+  );
+}
+
+/// A list of relays or servers, folded to its [summary]. It opens by itself
+/// only when something is wrong as the screen opens: later, the rows under it
+/// would move while the user reads them.
+class _ListSection extends StatefulWidget {
+  final KeyAxis axis;
+  final IconData icon;
   final String title;
+  final String summary;
+
+  /// How the list fares, null while it is not known.
+  final RelayNoteLevel? level;
+  final String body;
+  final List<Widget> children;
 
   /// Null while the list can't be edited.
   final VoidCallback? onEdit;
 
-  const _EditableTitle({required this.title, required this.onEdit});
+  const _ListSection({
+    required this.axis,
+    required this.icon,
+    required this.title,
+    required this.summary,
+    this.level,
+    required this.body,
+    required this.children,
+    required this.onEdit,
+  });
+
+  static const _padding = 16.0;
+
+  /// Those of the tiles in the list, so that every name lines up.
+  static const iconSide = 36.0;
+  static const iconGap = 12.0;
+  static const textStart = _padding + iconSide + iconGap;
+
+  @override
+  State<_ListSection> createState() => _ListSectionState();
+}
+
+class _ListSectionState extends State<_ListSection> {
+  late var _isOpen = widget.level == RelayNoteLevel.problem;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Row(
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
+        MergeSemantics(
           child: Semantics(
             header: true,
-            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+            expanded: _isOpen,
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: _ListSection._padding,
+              ),
+              horizontalTitleGap: _ListSection.iconGap,
+              leading: SizedBox(
+                width: _ListSection.iconSide,
+                child: Icon(widget.icon, color: widget.axis.color(scheme)),
+              ),
+              minVerticalPadding: 12,
+              title: Text(
+                widget.title,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              subtitle: switch (widget.level) {
+                null => Text(
+                  widget.summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                final level => RelayNoteText((
+                  level: level,
+                  text: widget.summary,
+                )),
+              },
+              trailing: Icon(_isOpen ? Icons.expand_less : Icons.expand_more),
+              onTap: () => setState(() => _isOpen = !_isOpen),
+            ),
           ),
         ),
-        _Actions([
-          TextButton(
-            // no least width: a short label would sit in the middle of it
-            style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
-            onPressed: onEdit,
-            // the screen has one of these per list
-            child: Text(l10n.edit, semanticsLabel: '${l10n.edit}, $title'),
+        if (_isOpen)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              _ListSection._padding,
+              4,
+              _ListSection._padding,
+              8,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Description(widget.body),
+                const SizedBox(height: 8),
+                ...widget.children,
+                _Actions([
+                  TextButton(
+                    // no least width: a short label would sit in its middle
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
+                    onPressed: widget.onEdit,
+                    // the screen has one of these per list
+                    child: Text(
+                      l10n.edit,
+                      semanticsLabel: '${l10n.edit}, ${widget.title}',
+                    ),
+                  ),
+                ]),
+              ],
+            ),
           ),
-        ], atEnd: true),
       ],
     );
   }
 }
 
-/// A list of relays under its title, with what they are for.
+/// A list of relays, with what they are for and how each one fares.
 class _RelaysSection extends StatelessWidget {
   final Services services;
+  final KeyAxis axis;
+  final IconData icon;
   final String title;
   final String body;
   final List<RelayUrl> relays;
@@ -730,48 +805,122 @@ class _RelaysSection extends StatelessWidget {
   /// What there is to know about some of [relays].
   final Map<RelayUrl, RelayNote> notes;
 
+  /// Says of so many relays that nothing is wrong with them.
+  final String Function(int count) whenFine;
+
+  /// Whether [relays] are not known yet.
+  final bool isLoading;
+
+  /// Whether some of [relays] did not say yet how they fare.
+  final bool isChecking;
+
+  /// Why [relays] were not read.
+  final String? notRead;
+
+  /// Reads [relays] again.
+  final VoidCallback? onReadAgain;
+
   /// Null while the list can't be edited.
   final VoidCallback? onEdit;
 
   /// What the user can do about a relay whose note is a problem.
   final Widget Function(RelayUrl relay)? fixOf;
 
-  /// Shown under the relays, such as why they were not read.
-  final Widget? status;
-
   const _RelaysSection({
     required this.services,
+    this.axis = KeyAxis.identity,
+    required this.icon,
     required this.title,
     required this.body,
     required this.relays,
+    required this.notes,
+    required this.whenFine,
+    this.isLoading = false,
+    required this.isChecking,
+    this.notRead,
+    this.onReadAgain,
     required this.onEdit,
-    this.notes = const {},
-    this.fixOf,
-    this.status,
+    required this.fixOf,
   });
 
+  (RelayNoteLevel?, String) _summary(AppLocalizations l10n) {
+    int count(RelayNoteLevel level) =>
+        relays.where((relay) => notes[relay]?.level == level).length;
+    if (notRead != null) return (RelayNoteLevel.problem, l10n.couldNotBeRead);
+    if (count(RelayNoteLevel.problem) case final count when count > 0) {
+      return (RelayNoteLevel.problem, l10n.relaysWithProblem(count));
+    }
+    if (isLoading) return (null, l10n.loading);
+    if (isChecking) return (null, l10n.checkingRelays);
+    if (count(RelayNoteLevel.warning) case final count when count > 0) {
+      return (RelayNoteLevel.warning, l10n.relaysToReview(count));
+    }
+    if (relays.isEmpty) return (null, l10n.noneChosen);
+    return (RelayNoteLevel.good, whenFine(relays.length));
+  }
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _EditableTitle(title: title, onEdit: onEdit),
-      _Description(body),
-      const SizedBox(height: 8),
-      for (final relay in relays)
-        RelayTile(
-          services: services,
-          relay: relay,
-          detailed: false,
-          children: [
-            if (notes[relay] case final note?) ...[
-              RelayNoteText(note),
-              if (note.level == RelayNoteLevel.problem) ?fixOf?.call(relay),
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final (level, summary) = _summary(l10n);
+    return _ListSection(
+      axis: axis,
+      icon: icon,
+      title: title,
+      summary: summary,
+      level: level,
+      body: body,
+      onEdit: onEdit,
+      children: [
+        for (final relay in relays)
+          RelayTile(
+            services: services,
+            relay: relay,
+            detailed: false,
+            children: [
+              if (notes[relay] case final note?) ...[
+                RelayNoteText(note),
+                if (note.level == RelayNoteLevel.problem) ?fixOf?.call(relay),
+              ],
             ],
-          ],
-        ),
-      ?status,
-    ],
-  );
+          ),
+        if (notRead case final notRead?)
+          _NotRead(text: l10n.relayListNotRead(notRead), onRetry: onReadAgain!)
+        else if (isLoading || isChecking)
+          LinearProgressIndicator(
+            semanticsLabel: isLoading ? l10n.loading : l10n.checkingRelays,
+          ),
+      ],
+    );
+  }
+}
+
+/// Asks each relay of a list how it fares, once, as soon as the list has it.
+mixin _RelayChecks<W extends StatefulWidget, T extends Object> on State<W> {
+  /// What the check of each relay found, null while it runs.
+  final _found = <RelayUrl, T?>{};
+
+  Future<T> _check(RelayUrl relay);
+
+  bool _isChecking(List<RelayUrl> relays) =>
+      relays.any((relay) => _found[relay] == null);
+
+  void _checkNew(List<RelayUrl> relays) {
+    for (final relay in relays) {
+      if (_found.containsKey(relay)) continue;
+      _found[relay] = null;
+      unawaited(
+        _check(relay).then((found) {
+          if (mounted) setState(() => _found[relay] = found);
+        }),
+      );
+    }
+  }
+
+  void _checkAgain(List<RelayUrl> relays) => setState(() {
+    relays.forEach(_found.remove);
+    _checkNew(relays);
+  });
 }
 
 /// Where the identity receives its messages (kind 10050), each relay checked
@@ -795,45 +944,35 @@ class _MessageRelays extends StatefulWidget {
   State<_MessageRelays> createState() => _MessageRelaysState();
 }
 
-class _MessageRelaysState extends State<_MessageRelays> {
-  /// What the check of each relay found, null while it runs.
-  final _found = <RelayUrl, MessageRelayCheck?>{};
-
+class _MessageRelaysState extends State<_MessageRelays>
+    with _RelayChecks<_MessageRelays, MessageRelayCheck> {
   ChatService get _chat => widget.chat;
 
   @override
   void initState() {
     super.initState();
-    _checkNew();
+    _checkNew(_chat.identityRelays);
   }
 
   @override
   void didUpdateWidget(_MessageRelays oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _checkNew();
+    _checkNew(_chat.identityRelays);
   }
 
-  void _checkNew() {
-    for (final relay in _chat.identityRelays) {
-      if (_found.containsKey(relay)) continue;
-      _found[relay] = null;
-      unawaited(_check(relay));
-    }
-  }
-
-  Future<void> _check(RelayUrl relay) async {
-    final found = await widget.checks.check(relay);
-    if (mounted) setState(() => _found[relay] = found);
-  }
+  @override
+  Future<MessageRelayCheck> _check(RelayUrl relay) =>
+      widget.checks.check(relay);
 
   void _retry() {
     widget.checks.forget();
     _chat.retryMessageRelays();
-    setState(() {
-      _found.clear();
-      _checkNew();
-    });
+    _checkAgain(_chat.identityRelays);
   }
+
+  bool _isSilent(RelayUrl relay) =>
+      _chat.messageRelayRefusals[relay] == null &&
+      _found[relay]?.verdict == MessageRelayVerdict.silent;
 
   RelayNote? _noteOf(RelayUrl relay, AppLocalizations l10n) {
     if (_chat.messageRelayRefusals[relay] case final reason?) {
@@ -858,7 +997,6 @@ class _MessageRelaysState extends State<_MessageRelays> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final relays = _chat.identityRelays;
-    final notes = {for (final relay in relays) relay: ?_noteOf(relay, l10n)};
     Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
       context,
       services: widget.services,
@@ -884,23 +1022,37 @@ class _MessageRelaysState extends State<_MessageRelays> {
     );
     return _RelaysSection(
       services: widget.services,
+      icon: Icons.inbox_outlined,
       title: l10n.messageRelays,
       body: l10n.messageRelaysBody,
       relays: relays,
-      notes: notes,
+      notes: {for (final relay in relays) relay: ?_noteOf(relay, l10n)},
+      whenFine: l10n.relaysProtectMessages,
+      isChecking: _isChecking(relays),
       onEdit: edit,
       fixOf: (relay) => _RelayFix(
         relay: relay,
-        help: l10n.identityRelayHelp,
+        help: _isSilent(relay) ? null : l10n.identityRelayHelp,
         npub: widget.npub,
         onRetry: _retry,
         onReplace: () => edit(replacing: relay),
       ),
-      status: relays.any((relay) => _found[relay] == null)
-          ? LinearProgressIndicator(semanticsLabel: l10n.checkingRelays)
-          : null,
     );
   }
+}
+
+/// Whether each relay of a list answers, next to what it refuses.
+mixin _SilenceChecks<W extends StatefulWidget> on _RelayChecks<W, bool> {
+  Services get _services;
+
+  @override
+  Future<bool> _check(RelayUrl relay) async =>
+      (await _services.relayManager.connectRelay(relay)).connected;
+
+  RelayNote? _silenceOf(RelayUrl relay, AppLocalizations l10n) =>
+      _found[relay] == false
+      ? (level: RelayNoteLevel.problem, text: l10n.relayNotAnswering)
+      : null;
 }
 
 /// The relay list of the identity (kind 10002), asked from the relays when
@@ -920,7 +1072,8 @@ class _ProfileRelays extends StatefulWidget {
   State<_ProfileRelays> createState() => _ProfileRelaysState();
 }
 
-class _ProfileRelaysState extends State<_ProfileRelays> {
+class _ProfileRelaysState extends State<_ProfileRelays>
+    with _RelayChecks<_ProfileRelays, bool>, _SilenceChecks {
   late final _refusals = ProfileRefusals(
     queue: widget.editor.queue,
     identity: widget.editor.me,
@@ -930,6 +1083,14 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
 
   /// Why the list was not read. Nothing is saved then.
   String? _notRead;
+
+  @override
+  Services get _services => widget.services;
+
+  List<RelayUrl> get _relays => switch (_current) {
+    null => const [],
+    final current => allRelaysOf(current),
+  };
 
   @override
   void initState() {
@@ -953,6 +1114,7 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
       final current = await widget.editor.read();
       if (!mounted) return;
       _current = current;
+      _checkNew(_relays);
     } on RelayListNotReadException catch (e) {
       _notRead = e.reason;
     }
@@ -961,7 +1123,16 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
 
   Future<void> _save(List<String> relays) async {
     final saved = await widget.editor.save(current: _current, relays: relays);
-    if (mounted) setState(() => _current = saved);
+    if (!mounted) return;
+    setState(() {
+      _current = saved;
+      _checkNew(_relays);
+    });
+  }
+
+  Future<void> _retry(RelayUrl relay) {
+    _checkAgain([relay]);
+    return _refusals.retry(relay);
   }
 
   @override
@@ -969,12 +1140,8 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
     listenable: _refusals,
     builder: (context, _) {
       final l10n = context.l10n;
-      final current = _current;
-      final relays = current == null
-          ? const <RelayUrl>[]
-          : allRelaysOf(current);
-      final notRead = _notRead;
-      final canEdit = !_loading && notRead == null;
+      final relays = _relays;
+      final canEdit = !_loading && _notRead == null;
       Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
         context,
         services: widget.services,
@@ -991,38 +1158,139 @@ class _ProfileRelaysState extends State<_ProfileRelays> {
       );
       return _RelaysSection(
         services: widget.services,
+        icon: Icons.person_outline,
         title: l10n.profileRelays,
         body: l10n.profileRelaysBody,
         relays: relays,
         notes: {
           for (final relay in relays)
-            if (_refusals.refusalOf(relay) case final reason?)
-              relay: (
+            relay: ?switch (_refusals.refusalOf(relay)) {
+              null => _silenceOf(relay, l10n),
+              final reason => (
                 level: RelayNoteLevel.problem,
                 text: noteWithDetail(l10n, l10n.profileRelayRefuses, reason),
               ),
+            },
         },
+        whenFine: l10n.relaysAnswer,
+        isLoading: _loading,
+        isChecking: _isChecking(relays),
+        notRead: _notRead,
+        onReadAgain: _load,
         onEdit: canEdit ? edit : null,
         fixOf: canEdit
             ? (relay) => _RelayFix(
                 relay: relay,
-                help: l10n.identityRelayHelp,
+                help: _refusals.refusalOf(relay) == null
+                    ? null
+                    : l10n.identityRelayHelp,
                 npub: Npub(widget.editor.me).encode(),
-                onRetry: () => _refusals.retry(relay),
+                onRetry: () => _retry(relay),
                 onReplace: () => edit(replacing: relay),
               )
             : null,
-        status: _loading
-            ? LinearProgressIndicator(semanticsLabel: l10n.loading)
-            : notRead == null
-            ? null
-            : _RelaysProblem(
-                text: l10n.relayListNotRead(notRead),
-                onRetry: _load,
-              ),
       );
     },
   );
+}
+
+/// Where the data keys keep what they write (NIP-37), each relay checked when
+/// the screen opens.
+class _DataRelays extends StatefulWidget {
+  final Session session;
+  final List<DataKey> keys;
+
+  const _DataRelays({required this.session, required this.keys});
+
+  @override
+  State<_DataRelays> createState() => _DataRelaysState();
+}
+
+class _DataRelaysState extends State<_DataRelays>
+    with _RelayChecks<_DataRelays, bool>, _SilenceChecks {
+  Session get _session => widget.session;
+
+  @override
+  Services get _services => _session.services;
+
+  List<RelayUrl> get _relays => _session.chat?.dataRelays ?? const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _checkNew(_relays);
+  }
+
+  @override
+  void didUpdateWidget(_DataRelays oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _checkNew(_relays);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final chat = _session.chat;
+    final notRead = _session.relaysProblem?.detail;
+    final relays = _relays;
+    final messageRelays = chat?.identityRelays ?? const <RelayUrl>[];
+    final refusals = chat?.dataRelayRefusals ?? const {};
+    final active = [
+      for (final key in widget.keys)
+        if (key.isActive) key,
+    ];
+    Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
+      context,
+      services: _services,
+      title: l10n.dataRelays,
+      helper: l10n.dataRelaysHelper,
+      initial: relays,
+      offered: {
+        l10n.recommendedRelays: apartFrom(messageRelays, recommendedDataRelays),
+      },
+      folded: {l10n.otherDataRelays: apartFrom(messageRelays, otherDataRelays)},
+      replacing: replacing,
+      check: (relay) => noteIfSilent(_services.relayManager, relay, l10n),
+      onSave: _session.setDataRelays,
+    );
+    return _RelaysSection(
+      services: _services,
+      axis: KeyAxis.data,
+      icon: Icons.storage_outlined,
+      title: l10n.dataRelays,
+      body: l10n.dataRelaysBody,
+      relays: relays,
+      notes: {
+        for (final relay in relays)
+          relay: ?switch (refusals[relay]) {
+            null => _silenceOf(relay, l10n),
+            final reason => (
+              level: RelayNoteLevel.problem,
+              text: noteWithDetail(l10n, l10n.dataRelayRefuses, reason),
+            ),
+          },
+      },
+      whenFine: l10n.relaysAnswer,
+      isChecking: _isChecking(relays),
+      notRead: notRead,
+      onReadAgain: _session.refreshDataRelays,
+      onEdit: notRead != null ? null : edit,
+      fixOf: notRead != null || chat == null
+          ? null
+          : (relay) => _RelayFix(
+              relay: relay,
+              help: refusals[relay] == null ? null : l10n.dataRelaysRefuseHelp,
+              npub: active.length == 1
+                  ? Npub(active.single.pubkey).encode()
+                  : null,
+              onRetry: () {
+                chat.retryDataRelays();
+                _checkAgain([relay]);
+              },
+              onReplace: () => edit(replacing: relay),
+            ),
+    );
+  }
 }
 
 /// Reads a list of file servers when the screen opens.
@@ -1057,12 +1325,91 @@ mixin _ServerListReader<W extends StatefulWidget> on State<W> {
   }
 }
 
+/// A list of file servers, folded to their addresses.
+class _ServersSection extends StatelessWidget {
+  final Services services;
+  final IconData icon;
+  final String title;
+  final String body;
+  final List<String> servers;
+
+  /// The relays that may present [servers].
+  final List<String> relays;
+
+  /// The summary when there are no [servers], and what happens then.
+  final String none;
+  final String whenEmpty;
+  final bool isLoading;
+
+  /// Why [servers] were not read.
+  final String? notRead;
+  final VoidCallback onReadAgain;
+  final VoidCallback? onEdit;
+
+  /// Shown under the servers.
+  final List<Widget> children;
+
+  const _ServersSection({
+    required this.services,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.servers,
+    required this.relays,
+    required this.none,
+    required this.whenEmpty,
+    required this.isLoading,
+    required this.notRead,
+    required this.onReadAgain,
+    required this.onEdit,
+    this.children = const [],
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final notRead = this.notRead;
+    return _ListSection(
+      axis: KeyAxis.identity,
+      icon: icon,
+      title: title,
+      level: notRead == null ? null : RelayNoteLevel.problem,
+      summary: notRead != null
+          ? l10n.couldNotBeRead
+          : isLoading
+          ? l10n.loading
+          : servers.isEmpty
+          ? none
+          : servers.map(shownServer).join(', '),
+      body: body,
+      onEdit: onEdit,
+      children: [
+        if (isLoading)
+          LinearProgressIndicator(semanticsLabel: l10n.loading)
+        else if (notRead != null)
+          _NotRead(text: l10n.serverListNotRead(notRead), onRetry: onReadAgain)
+        else if (servers.isEmpty)
+          Text(whenEmpty),
+        for (final server in servers)
+          FileServerTile(services: services, server: server, relays: relays),
+        ...children,
+      ],
+    );
+  }
+}
+
 /// Where the identity puts the files it sends by link and its picture (kind
 /// 10063).
 class _BlossomServers extends StatefulWidget {
   final ServerListEditor editor;
+  final Services services;
+  final List<String> relays;
 
-  const _BlossomServers({required this.editor});
+  const _BlossomServers({
+    required this.editor,
+    required this.services,
+    required this.relays,
+  });
 
   @override
   State<_BlossomServers> createState() => _BlossomServersState();
@@ -1091,36 +1438,33 @@ class _BlossomServersState extends State<_BlossomServers>
     final servers = current == null
         ? const <BlossomServerUrl>[]
         : blossomServersOf(current);
-    final notRead = _notRead;
-    final none = l10n.blossomServersNone(_defaultHosts);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _EditableTitle(
-          title: l10n.blossomServers,
-          onEdit: _loading || notRead != null
-              ? null
-              : () => showFileServersDialog(
-                  context,
-                  title: l10n.blossomServers,
-                  helper: l10n.blossomServersHelper,
-                  whenEmpty: none,
-                  initial: servers,
-                  offered: defaultBlossomServers,
-                  folded: {l10n.otherBlossomServers: otherBlossomServers},
-                  onSave: _save,
-                ),
-        ),
-        _Description(l10n.blossomServersBody),
-        const SizedBox(height: 8),
-        if (_loading)
-          LinearProgressIndicator(semanticsLabel: l10n.loading)
-        else if (notRead != null)
-          _RelaysProblem(text: l10n.serverListNotRead(notRead), onRetry: _load)
-        else if (servers.isEmpty)
-          Text(none),
-        for (final server in servers) FileServerTile(server: server),
-      ],
+    final whenEmpty = l10n.blossomServersNone(_defaultHosts);
+    return _ServersSection(
+      services: widget.services,
+      icon: Icons.upload_outlined,
+      title: l10n.blossomServers,
+      body: l10n.blossomServersBody,
+      servers: servers,
+      relays: widget.relays,
+      none: _defaultHosts,
+      whenEmpty: whenEmpty,
+      isLoading: _loading,
+      notRead: _notRead,
+      onReadAgain: _load,
+      onEdit: _loading || _notRead != null
+          ? null
+          : () => showFileServersDialog(
+              context,
+              services: widget.services,
+              relays: widget.relays,
+              title: l10n.blossomServers,
+              helper: l10n.blossomServersHelper,
+              whenEmpty: whenEmpty,
+              initial: servers,
+              offered: defaultBlossomServers,
+              folded: {l10n.otherBlossomServers: otherBlossomServers},
+              onSave: _save,
+            ),
     );
   }
 }
@@ -1129,8 +1473,14 @@ class _BlossomServersState extends State<_BlossomServers>
 /// the screen opens.
 class _InboxServers extends StatefulWidget {
   final ServerListEditor editor;
+  final Services services;
+  final List<String> relays;
 
-  const _InboxServers({required this.editor});
+  const _InboxServers({
+    required this.editor,
+    required this.services,
+    required this.relays,
+  });
 
   @override
   State<_InboxServers> createState() => _InboxServersState();
@@ -1178,50 +1528,43 @@ class _InboxServersState extends State<_InboxServers> with _ServerListReader {
     final l10n = context.l10n;
     final servers = inboxServersIn(_current);
     final canOffer = !servers.contains(_offered.origin) && !_loading;
-    final notRead = _notRead;
-    final canEdit = !_loading && !_saving && notRead == null;
-    return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _EditableTitle(
-            title: l10n.inboxServers,
-            onEdit: canEdit
-                ? () => showFileServersDialog(
-                    context,
-                    title: l10n.inboxServers,
-                    helper: l10n.inboxServersHelper,
-                    whenEmpty: l10n.inboxServersNone,
-                    initial: servers.map(BlossomServerUrl.parse).toList(),
-                    offered: const [defaultInboxServer],
-                    onSave: _save,
-                  )
-                : null,
-          ),
-          _Description(l10n.inboxServersBody),
-          const SizedBox(height: 8),
-          if (_loading)
-            LinearProgressIndicator(semanticsLabel: l10n.loading)
-          else if (notRead != null)
-            _RelaysProblem(
-              text: l10n.serverListNotRead(notRead),
-              onRetry: _load,
+    final canEdit = !_loading && !_saving && _notRead == null;
+    return _ServersSection(
+      services: widget.services,
+      icon: Icons.download_outlined,
+      title: l10n.inboxServers,
+      body: l10n.inboxServersBody,
+      servers: servers,
+      relays: widget.relays,
+      none: l10n.noneChosen,
+      whenEmpty: l10n.inboxServersNone,
+      isLoading: _loading,
+      notRead: _notRead,
+      onReadAgain: _load,
+      onEdit: canEdit
+          ? () => showFileServersDialog(
+              context,
+              services: widget.services,
+              relays: widget.relays,
+              title: l10n.inboxServers,
+              helper: l10n.inboxServersHelper,
+              whenEmpty: l10n.inboxServersNone,
+              initial: servers.map(BlossomServerUrl.parse).toList(),
+              offered: const [defaultInboxServer],
+              onSave: _save,
             )
-          else if (servers.isEmpty)
-            Text(l10n.inboxServersNone),
-          for (final server in servers) FileServerTile(server: server),
-          if (canOffer && notRead == null)
-            _Actions([
-              TextButton.icon(
-                icon: const Icon(Icons.add, size: 18),
-                label: Text(l10n.receiveFilesOn(_offered.host)),
-                onPressed: canEdit ? () => _addOffered(servers) : null,
-              ),
-            ]),
-          if (_failure case final failure?) ErrorText(failure),
-        ],
-      ),
+          : null,
+      children: [
+        if (canOffer && _notRead == null)
+          _Actions([
+            TextButton.icon(
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(l10n.receiveFilesOn(_offered.host)),
+              onPressed: canEdit ? () => _addOffered(servers) : null,
+            ),
+          ]),
+        if (_failure case final failure?) ErrorText(failure),
+      ],
     );
   }
 }

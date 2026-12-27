@@ -112,6 +112,43 @@ void main() {
     );
   });
 
+  testWidgets('a file server shows as the relay that runs at its address', (
+    tester,
+  ) async {
+    final infos = FakeRelayInfo({_relay: full});
+    Future<void> showServer(String server) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: FileServerTile(
+              services: _Services(infos),
+              server: server,
+              relays: const [_relay],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await showServer('https://$_shown');
+    expect(find.text('Example'), findsOneWidget);
+    expect(find.text(_shown), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+
+    infos.asked.clear();
+    for (final other in ['files.example.com', '$_shown:8443']) {
+      await showServer('https://$other');
+      expect(find.byType(Text), findsOneWidget);
+      expect(find.text(other), findsOneWidget);
+    }
+    // iolite does not know whether a relay runs there
+    expect(infos.asked, isEmpty);
+  });
+
   testWidgets('one without encryption shows it', (tester) async {
     await show(tester, FakeRelayInfo(), relay: 'ws://relay.example.com');
     expect(find.text('ws://relay.example.com'), findsOneWidget);

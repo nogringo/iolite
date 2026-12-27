@@ -132,7 +132,7 @@ void main() {
     for (final relay in [data, safe, open]) {
       await tester.runAsync(relay.stop);
     }
-    await tester.pump(const Duration(seconds: 5));
+    await letSocketsClose(tester);
   }
 
   setUp(() {
@@ -142,7 +142,14 @@ void main() {
     _guard(safe);
   });
 
+  /// Shows the relays, folded under what they do for the messages.
+  Future<void> unfold(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(ListTile, 'Receiving messages'));
+    await tester.pump();
+  }
+
   final protects = find.text('Protects your messages');
+  final allProtect = find.text('1 relay that protects your messages');
   final exposes = find.textContaining('Lets anyone see');
   final tryAgain = find.widgetWithText(TextButton, 'Try again');
 
@@ -152,8 +159,11 @@ void main() {
     await show(tester, () => KeysScreen(session: session), on: [safe, open]);
     await until(
       tester,
-      () => protects.evaluate().isNotEmpty && exposes.evaluate().isNotEmpty,
+      () => find.text('1 relay to review').evaluate().isNotEmpty,
     );
+    await unfold(tester);
+    expect(protects, findsOneWidget);
+    expect(exposes, findsOneWidget);
     // asking again would change nothing
     expect(tryAgain, findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
@@ -164,7 +174,9 @@ void main() {
   testWidgets('a relay that shows the messages is added only once the user '
       'saw that', (tester) async {
     await show(tester, () => KeysScreen(session: session), on: [safe]);
-    await until(tester, () => protects.evaluate().isNotEmpty);
+    await until(tester, () => allProtect.evaluate().isNotEmpty);
+    await unfold(tester);
+    expect(protects, findsOneWidget);
 
     await tester.tap(find.widgetWithText(TextButton, 'Edit').first);
     await tester.pump();
@@ -243,7 +255,9 @@ void main() {
     tester,
   ) async {
     await show(tester, () => KeysScreen(session: session), on: [safe]);
-    await until(tester, () => protects.evaluate().isNotEmpty);
+    await until(tester, () => allProtect.evaluate().isNotEmpty);
+    await unfold(tester);
+    expect(protects, findsOneWidget);
     final [holder, other, ...] = otherMessageRelays;
     final before = chat.dataRelays;
     chat.outbox.relays = [...before, RelayUrl.parse(holder)];
@@ -266,11 +280,16 @@ void main() {
     tester,
   ) async {
     await show(tester, () => KeysScreen(session: session), on: [safe]);
-    await until(tester, () => protects.evaluate().isNotEmpty);
+    await until(tester, () => allProtect.evaluate().isNotEmpty);
+    await unfold(tester);
+    expect(protects, findsOneWidget);
     tester.view.physicalSize = const Size(400, 600);
     await tester.pump();
 
-    await tester.tap(find.widgetWithText(TextButton, 'Edit').first);
+    final edit = find.widgetWithText(TextButton, 'Edit');
+    await tester.ensureVisible(edit);
+    await tester.pump();
+    await tester.tap(edit);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     final others = find.text('Other relays that protect your messages');
@@ -310,7 +329,9 @@ void main() {
       return guarded(client, message);
     };
     await show(tester, () => KeysScreen(session: session), on: [safe]);
-    await until(tester, () => protects.evaluate().isNotEmpty);
+    await until(tester, () => allProtect.evaluate().isNotEmpty);
+    await unfold(tester);
+    expect(protects, findsOneWidget);
     expect(find.textContaining('members only'), findsNothing);
     expect(
       (await tester.runAsync(() => session.messageRelayChecks.check(safe.url)))!

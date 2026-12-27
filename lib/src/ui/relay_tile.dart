@@ -14,11 +14,27 @@ String shownServer(String server) => server.startsWith('https://')
     ? server.substring('https://'.length)
     : server;
 
+/// The one of [relays] that runs at the address of [server], if any.
+String? relayAt(String server, Iterable<String> relays) {
+  final Uri(:scheme, :authority) = Uri.parse(server);
+  final origin = (scheme == 'https' ? 'wss' : 'ws', authority);
+  return relays.where((relay) {
+    final Uri(:scheme, :authority) = Uri.parse(relay);
+    return (scheme, authority) == origin;
+  }).firstOrNull;
+}
+
 /// A relay, the way it presents itself (NIP-11). Nothing of that is verified,
 /// and many share a name: the address always shows.
 class RelayTile extends StatelessWidget {
   final Services services;
   final String relay;
+
+  /// Shown as its address.
+  final String? address;
+
+  /// Shown when the relay has no picture.
+  final IconData icon;
 
   /// Whether to show what the relay says it is for, and who runs it.
   final bool detailed;
@@ -33,6 +49,8 @@ class RelayTile extends StatelessWidget {
     super.key,
     required this.services,
     required this.relay,
+    this.address,
+    this.icon = Icons.dns_outlined,
     this.detailed = true,
     this.children = const [],
     this.actions = const [],
@@ -66,7 +84,7 @@ class RelayTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _TileIcon(Icons.dns_outlined, url: info?.icon),
+            _TileIcon(icon, url: info?.icon),
             const SizedBox(width: 12),
             Expanded(
               child: ConstrainedBox(
@@ -85,7 +103,7 @@ class RelayTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     Text(
-                      shownRelay(relay),
+                      address ?? shownRelay(relay),
                       style: name == null
                           ? theme.textTheme.titleSmall
                           : secondary,
@@ -134,36 +152,55 @@ class RelayTile extends StatelessWidget {
   );
 }
 
-/// A file server, laid out as a [RelayTile]. It has no way to present itself.
+/// A file server, laid out as a [RelayTile]. It has no way to present itself,
+/// unless one of [relays] runs at its address and does it for both.
 class FileServerTile extends StatelessWidget {
+  final Services services;
   final String server;
+  final Iterable<String> relays;
 
   /// Shown at the end of the row.
   final List<Widget> actions;
 
   const FileServerTile({
     super.key,
+    required this.services,
     required this.server,
+    this.relays = const [],
     this.actions = const [],
   });
 
+  static const _icon = Icons.folder_outlined;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: Row(
-      children: [
-        const _TileIcon(Icons.folder_outlined),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            shownServer(server),
-            style: Theme.of(context).textTheme.titleSmall,
+  Widget build(BuildContext context) {
+    if (relayAt(server, relays) case final relay?) {
+      return RelayTile(
+        services: services,
+        relay: relay,
+        address: shownServer(server),
+        icon: _icon,
+        detailed: false,
+        actions: actions,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          const _TileIcon(_icon),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              shownServer(server),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
           ),
-        ),
-        ...actions,
-      ],
-    ),
-  );
+          ...actions,
+        ],
+      ),
+    );
+  }
 }
 
 /// The picture at [url], or [fallback]. Square, where the picture of a person

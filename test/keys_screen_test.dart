@@ -75,6 +75,12 @@ class _SilentRelays implements ServerListEditor {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Folds or unfolds the list called [title].
+Future<void> _tapList(WidgetTester tester, String title) async {
+  await tester.tap(find.widgetWithText(ListTile, title));
+  await tester.pump();
+}
+
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
@@ -136,6 +142,13 @@ void main() {
     bool enabled(Finder button) =>
         tester.widget<ButtonStyleButton>(button).onPressed != null;
 
+    // each list says how it fares, and shows the rest once asked
+    expect(edit, findsNothing);
+    await until(() => find.text('None chosen').evaluate().length == 2);
+    await until(() => find.text('1 relay, online').evaluate().isNotEmpty);
+    await _tapList(tester, 'Receiving messages');
+    await _tapList(tester, 'Public profile');
+
     // the test font is wide: at this scale the label is short, as in Roboto
     tester.platformDispatcher.textScaleFactorTestValue = 0.4;
     await tester.pump();
@@ -158,7 +171,6 @@ void main() {
     await tester.pump();
 
     // the relay list is not rewritten before the relays gave it
-    expect(find.text('Profile relays'), findsOneWidget);
     await until(() => enabled(edit.at(1)));
     expect(find.text(other.url), findsNothing);
 
@@ -200,7 +212,6 @@ void main() {
       ['r', other.url],
     ]);
 
-    expect(find.text('Message relays'), findsOneWidget);
     await tester.tap(edit.at(0));
     await tester.pump();
     // a pasted list, each relay once however it was written
@@ -247,8 +258,7 @@ void main() {
     await tester.runAsync(relayManager.dispose);
     await tester.runAsync(relay.stop);
     await tester.runAsync(other.stop);
-    // a refused connection waits before its next attempt, and gives up then
-    await tester.pump(const Duration(seconds: 5));
+    await letSocketsClose(tester);
   });
 
   testWidgets('a profile relay that refuses the profile says so, and is asked '
@@ -318,9 +328,14 @@ void main() {
     final refusal = find.text(
       'Refuses your profile or your lists: not on the list',
     );
-    await until(() => refusal.evaluate().isNotEmpty);
+    // the folded list says it already
+    await until(() => find.text('1 relay has a problem').evaluate().isNotEmpty);
+    expect(refusal, findsNothing);
+    await _tapList(tester, 'Public profile');
     // the other relay took it
     expect(refusal, findsOneWidget);
+    final checking = find.byType(LinearProgressIndicator);
+    await until(() => checking.evaluate().isEmpty);
 
     await tester.tap(find.widgetWithText(TextButton, 'Replace'));
     await tester.pump();
@@ -345,7 +360,107 @@ void main() {
     await tester.runAsync(relayManager.dispose);
     await tester.runAsync(relay.stop);
     await tester.runAsync(other.stop);
-    await tester.pump(const Duration(seconds: 5));
+    await letSocketsClose(tester);
+  });
+
+  testWidgets('a profile relay or a data relay that does not answer says so, '
+      'until it does', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = LocalOnly();
+    final relay = MockRelay();
+    final other = MockRelay();
+    await tester.runAsync(relay.start);
+    await tester.runAsync(other.start);
+    final otherUrl = other.url;
+    final port = Uri.parse(otherUrl).port;
+    await tester.runAsync(other.stop);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    await tester.runAsync(() async {
+      relay.publish(
+        await chat.identity.sign(
+          Nip01Event(
+            pubkey: chat.me,
+            kind: 10002,
+            tags: [
+              ['r', relay.url],
+              ['r', otherUrl],
+            ],
+            content: '',
+          ),
+        ),
+      );
+    });
+    chat.setDataRelays([relay.url, otherUrl]);
+
+    final relayManager = RelayManager(
+      nostrTransportFactory: webSocketTransportFactory(),
+    );
+    final session =
+        _Session(_Services(Profiles(NoProfile()), relayManager), chat.identity)
+          ..chat = chat
+          ..dataSigners = chat.dataSigners
+          ..relayList = RelayListEditor(
+            identity: chat.identity,
+            fetcher: Nip65Fetcher(
+              reqs: chat.reqs,
+              relays: [relay.url],
+              timeout: const Duration(minutes: 1),
+              maxAge: Duration.zero,
+            ),
+            queue: chat.queue,
+            indexers: [relay.url],
+          );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: KeysScreen(session: session),
+      ),
+    );
+    final problem = find.text('1 relay has a problem');
+    await until(() => problem.evaluate().length == 2);
+    // nothing moves under the user once the screen is open
+    final silent = find.text('Does not answer');
+    expect(silent, findsNothing);
+
+    await _tapList(tester, 'Public profile');
+    await _tapList(tester, 'Data relays');
+    expect(silent, findsNWidgets(2));
+    // it lets nobody in: an npub would not help
+    expect(find.textContaining('for its members'), findsNothing);
+    expect(find.text('Copy npub'), findsNothing);
+
+    final back = MockRelay(port: port);
+    await tester.runAsync(back.start);
+    final tryAgain = find.widgetWithText(TextButton, 'Try again');
+    await tester.tap(tryAgain.first);
+    await until(() => silent.evaluate().length == 1);
+    await tester.tap(tryAgain);
+    await until(() => silent.evaluate().isEmpty);
+    expect(problem, findsNothing);
+    expect(find.text('2 relays, all online'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relayManager.dispose);
+    await tester.runAsync(relay.stop);
+    await tester.runAsync(back.stop);
+    await letSocketsClose(tester);
   });
 
   testWidgets('the identity takes off a server where it receives '
@@ -408,11 +523,12 @@ void main() {
         home: KeysScreen(session: session),
       ),
     );
+    // folded, the list shows its addresses
     await until(() => find.text(shownServer(server)).evaluate().isNotEmpty);
-    expect(find.text('Files sent to you'), findsOneWidget);
+    await _tapList(tester, 'Receiving files');
+    expect(find.text(shownServer(server)), findsNWidgets(2));
 
-    // after the message relays
-    final edit = find.widgetWithText(TextButton, 'Edit').at(1);
+    final edit = find.widgetWithText(TextButton, 'Edit');
     final save = find.widgetWithText(FilledButton, 'Save servers');
     expect(find.byTooltip('Remove ${shownServer(server)}'), findsNothing);
     await tester.tap(edit);
@@ -422,6 +538,8 @@ void main() {
     await tester.tap(save);
     await until(() => save.evaluate().isEmpty);
     expect(find.textContaining('go by link'), findsOneWidget);
+    // as the message relays
+    expect(find.text('None chosen'), findsNWidgets(2));
     List<Nip01Event> held() => relay.matchingEvents(
       Filter(authors: [chat.me], kinds: [kInboxServersKind]),
     );
@@ -460,7 +578,7 @@ void main() {
     await until(() => closed);
     await tester.runAsync(relayManager.dispose);
     await tester.runAsync(relay.stop);
-    await tester.pump(const Duration(seconds: 5));
+    await letSocketsClose(tester);
   });
 
   testWidgets('the identity chooses where it puts its files', (tester) async {
@@ -510,11 +628,16 @@ void main() {
       'You have not chosen any. '
       'iolite uses these: blossom.yakihonne.com, nostr.download.',
     );
-    await until(() => none.evaluate().isNotEmpty);
-    expect(find.text('Files you send'), findsOneWidget);
+    await until(
+      () => find
+          .text('blossom.yakihonne.com, nostr.download')
+          .evaluate()
+          .isNotEmpty,
+    );
+    await _tapList(tester, 'Sending files');
+    expect(none, findsOneWidget);
 
-    // after the message relays
-    final edit = find.widgetWithText(TextButton, 'Edit').at(1);
+    final edit = find.widgetWithText(TextButton, 'Edit');
     final save = find.widgetWithText(FilledButton, 'Save servers');
     final field = find.byType(TextField);
     List<List<String>>? saved() => relay
@@ -588,7 +711,7 @@ void main() {
     await until(() => closed);
     await tester.runAsync(relayManager.dispose);
     await tester.runAsync(relay.stop);
-    await tester.pump(const Duration(seconds: 5));
+    await letSocketsClose(tester);
   });
 
   testWidgets('a list of file servers that was not read is not edited', (
@@ -615,8 +738,9 @@ void main() {
       ),
     );
     await tester.pump();
-    // of the files, then of the data relays
-    final edit = find.widgetWithText(TextButton, 'Edit').first;
+    expect(find.text('Could not be read'), findsOneWidget);
+    await _tapList(tester, 'Sending files');
+    final edit = find.widgetWithText(TextButton, 'Edit');
     bool canEdit() => tester.widget<TextButton>(edit).onPressed != null;
     expect(find.textContaining('iolite will not rewrite it'), findsOneWidget);
     expect(find.textContaining('You have not chosen any'), findsNothing);
@@ -632,6 +756,8 @@ void main() {
   group('the nsec of the identity', () {
     final copyNsec = find.text('Copy nsec');
     final backUp = find.text('Back up account');
+    final backedUp = find.text('Backed up');
+    final backUpAgain = find.text('Back up again');
     final filledBackUp = find.widgetWithText(FilledButton, 'Back up account');
     final saferElsewhere = find.textContaining('into a signer app or a bunker');
     final move = find.text('Move to a signer app');
@@ -682,7 +808,8 @@ void main() {
       final account =
           const Bip340SignerFactory().createWithNewKeyPair() as Bip340Signer;
       await open(tester, account);
-      expect(backUp, findsOneWidget);
+      expect(backedUp, findsOneWidget);
+      expect(backUpAgain, findsOneWidget);
       expect(filledBackUp, findsNothing);
       expect(notBackedUp, findsNothing);
       // the key is never one tap away from the clipboard
@@ -710,6 +837,7 @@ void main() {
       );
       expect(notBackedUp, findsOneWidget);
       expect(filledBackUp, findsOneWidget);
+      expect(backedUp, findsNothing);
     });
 
     testWidgets('is not offered when a signer app holds the key', (
@@ -728,6 +856,7 @@ void main() {
       expect(find.text('Identity'), findsOneWidget);
       expect(move, findsNothing);
       expect(backUp, findsNothing);
+      expect(backedUp, findsNothing);
     });
   });
 }
