@@ -19,14 +19,15 @@ class NoRelayWorksException implements Exception {
   String toString() => 'None of the relays to offer works';
 }
 
-/// Takes the relays that refuse the user, or lose their data, off their lists
-/// and puts others in their place, for whoever does not know what a relay is.
+/// Takes the relays that refuse the user, lose their data or are gone off their
+/// lists and puts others in their place, for whoever does not know what a relay
+/// is.
 class RelayRepair {
   final Session session;
   final RelayOffer forMessages;
   final RelayOffer forData;
 
-  /// Those taken off since iolite started: they would refuse again.
+  /// Those taken off since iolite started: they would fail again.
   final _takenOff = <RelayUrl>{};
 
   /// With as many, a list needs none of the other relays of an offer, which
@@ -50,18 +51,23 @@ class RelayRepair {
   /// Whether a data relay does its job. Otherwise the only copy of some
   /// messages may be on those that do not, and the user decides.
   bool get canRepairData => !_chat.dataRelays.every(
-    {..._chat.dataRelayRefusals.keys, ..._chat.forgetfulDataRelays}.contains,
+    {
+      ..._chat.dataRelayRefusals.keys,
+      ..._chat.forgetfulDataRelays,
+      ..._chat.goneDataRelays,
+    }.contains,
   );
 
   /// One identity signature, or none when it is enough to ask again.
   Future<void> repairMessages() async {
-    final refusing = _refusingForGood(_chat.messageRelayRefusals, [
-      session.account,
-    ]);
-    if (refusing.isEmpty) return _chat.retryMessageRelays();
+    final failing = {
+      ..._refusingForGood(_chat.messageRelayRefusals, [session.account]),
+      ..._chat.goneMessageRelays,
+    };
+    if (failing.isEmpty) return _chat.retryMessageRelays();
     await _chat.publishDmRelays(
       await _replace(
-        refusing,
+        failing,
         among: _chat.identityRelays,
         apartFrom: _chat.dataRelays,
         offer: forMessages,
@@ -78,6 +84,7 @@ class RelayRepair {
     final failing = {
       ..._refusingForGood(_chat.dataRelayRefusals, _chat.writableKeys),
       ..._chat.forgetfulDataRelays,
+      ..._chat.goneDataRelays,
     };
     if (failing.isEmpty) return _chat.retryDataRelays();
     await session.setDataRelays(
@@ -113,16 +120,16 @@ class RelayRepair {
   }
 
   Future<List<RelayUrl>> _replace(
-    Set<RelayUrl> refusing, {
+    Set<RelayUrl> failing, {
     required List<RelayUrl> among,
     required List<RelayUrl> apartFrom,
     required RelayOffer offer,
     required Future<bool> Function(RelayUrl relay) works,
   }) async {
-    _takenOff.addAll(refusing);
+    _takenOff.addAll(failing);
     final relays = [
       for (final relay in among)
-        if (!refusing.contains(relay)) relay,
+        if (!failing.contains(relay)) relay,
     ];
     final excluded = {...among, ...apartFrom, ..._takenOff};
     Future<void> add(List<String> offered, {required int upTo}) async {

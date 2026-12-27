@@ -305,6 +305,24 @@ void main() {
       expect(a.chat.dataRelayRefusals, isEmpty);
     });
 
+    test('one that is gone says so until it is back', () async {
+      final port = Uri.parse(two.url).port;
+      await two.stop();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        dataRelays: [one.url, two.url],
+      );
+      await until(() => a.chat.goneDataRelays.isNotEmpty);
+      expect(a.chat.goneDataRelays, {two.url});
+      expect(a.chat.goneMessageRelays, isEmpty);
+
+      two = MockRelay(port: port);
+      await two.start();
+      a.chat.reconnect();
+      await until(() => a.chat.goneDataRelays.isEmpty);
+    });
+
     group('checks:', () {
       late LocalStore store;
 
@@ -579,6 +597,40 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 1));
       expect(a.chat.messageRelayRefusals, isEmpty);
       expect(a.chat.servesIdentity(gone.url), isFalse);
+    });
+
+    test('one that is gone says so while another one answers', () async {
+      final other = MockRelay();
+      await other.start();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.publishDmRelays([relay.url, other.url]);
+      await until(() => a.chat.servesIdentity(other.url));
+      await devices.removeLast().close();
+      await other.stop();
+
+      final again = await open(identity: alice, dataKeys: [aliceData]);
+      await until(() => again.chat.goneMessageRelays.isNotEmpty);
+      expect(again.chat.goneMessageRelays, {other.url});
+      expect(again.chat.messageRelayRefusals, isEmpty);
+    });
+
+    test('none is gone for a device that is offline', () async {
+      final store = newStore();
+      await open(identity: alice, dataKeys: [aliceData], store: store);
+      await until(() async => await ChatStore(store).messageRelays() != null);
+      await devices.removeLast().close();
+      await relay.stop();
+
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      expect(a.chat.identityRelays, [relay.url]);
+      await Future<void>.delayed(const Duration(seconds: 8));
+      expect(a.chat.goneMessageRelays, isEmpty);
+      expect(a.chat.goneDataRelays, isEmpty);
+      expect(await ChatStore(store).silentRelays(), isEmpty);
     });
 
     test(

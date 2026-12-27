@@ -29,6 +29,9 @@ class RelayHistory {
   /// Where the subscription to the new events stands.
   final void Function(RelayOutcomes outcomes) onOutcomes;
 
+  /// See [RelayWatch.onTried].
+  final void Function(RelayUrl relay, bool answers)? onTried;
+
   /// Every relay that answers gave what it holds.
   final void Function()? onRead;
 
@@ -45,6 +48,7 @@ class RelayHistory {
     required this.auth,
     required this.onEvent,
     required this.onOutcomes,
+    this.onTried,
     this.onRead,
     this.pageSize = 500,
   });
@@ -66,6 +70,7 @@ class RelayHistory {
     auth: auth,
     onEvent: onEvent,
     onOutcomes: _onOutcomes,
+    onTried: onTried,
   );
   final _pages = <RelayReq>{};
   final _caughtUp = <RelayUrl>{};

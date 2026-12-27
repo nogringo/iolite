@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
@@ -292,6 +293,42 @@ void main() {
     expect(find.text('Repair'), findsNothing);
     expect(tester.takeException(), isNull);
     await close(tester);
+  });
+
+  testWidgets('one press replaces a relay that is gone', (tester) async {
+    await show(
+      tester,
+      () => HomeScreen(session: session, links: NostrLinks()),
+      on: [safe, open],
+    );
+    await until(tester, () => chat.servesIdentity(open.url));
+    expect(missing, findsNothing);
+    await tester.runAsync(() async {
+      await open.stop();
+      // or the connection would be given up only after an hour
+      await chat.relayManager.closeConnectionsTo(open.url);
+      final waited = Stopwatch()..start();
+      while (chat.goneMessageRelays.isEmpty && waited.elapsed.inSeconds < 15) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    });
+    await until(tester, () => missing.evaluate().isNotEmpty);
+    expect(chat.goneMessageRelays, {open.url});
+
+    final other = MockRelay();
+    _guard(other);
+    await tester.runAsync(other.start);
+    session.offered.add(other.url);
+    await tester.tap(find.text('Repair'));
+    await until(
+      tester,
+      () => listEquals(chat.identityRelays, [safe.url, other.url]),
+    );
+    await until(tester, () => missing.evaluate().isEmpty);
+    expect(find.text('Repair'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+    await tester.runAsync(other.stop);
   });
 
   testWidgets('a relay that holds the data of the user is not offered', (

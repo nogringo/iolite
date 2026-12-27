@@ -480,7 +480,8 @@ class _HomeScreenState extends State<HomeScreen> {
           action: l10n.receiveMessages,
           onAction: () => _chat.publishDmRelays(defaultMessageRelays),
         )
-      else if (_chat.messageRelayRefusals.isNotEmpty)
+      else if (_chat.messageRelayRefusals.isNotEmpty ||
+          _chat.goneMessageRelays.isNotEmpty)
         _RepairNotice(
           key: const ValueKey(KeyAxis.identity),
           axis: KeyAxis.identity,
@@ -503,7 +504,8 @@ class _HomeScreenState extends State<HomeScreen> {
           onAction: widget.session.refreshDataRelays,
         )
       else if (_chat.dataRelayRefusals.isNotEmpty ||
-          _chat.forgetfulDataRelays.isNotEmpty)
+          _chat.forgetfulDataRelays.isNotEmpty ||
+          _chat.goneDataRelays.isNotEmpty)
         widget.session.relayRepair.canRepairData
             ? _RepairNotice(
                 key: const ValueKey(KeyAxis.data),

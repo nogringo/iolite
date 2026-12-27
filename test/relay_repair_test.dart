@@ -25,6 +25,10 @@ class _Chat extends ChangeNotifier implements ChatService {
   @override
   Set<RelayUrl> forgetfulDataRelays = {};
   @override
+  Set<RelayUrl> goneMessageRelays = {};
+  @override
+  Set<RelayUrl> goneDataRelays = {};
+  @override
   List<NostrSigner> writableKeys = [
     const Bip340SignerFactory().createWithNewKeyPair(),
   ];
@@ -191,5 +195,29 @@ void main() {
     await repair.repairData();
     expect(chat.dataRelays, _relays('mine'));
     expect(chat.retries, 0);
+  });
+
+  test('a relay that is gone gives its place too', () async {
+    chat
+      ..identityRelays = _relays('mine gone')
+      ..goneMessageRelays = {_relay('gone')};
+    await repair.repairMessages();
+    expect(chat.identityRelays, _relays('mine r1'));
+
+    chat
+      ..dataRelays = _relays('data gone')
+      ..goneDataRelays = {_relay('gone')};
+    expect(repair.canRepairData, isTrue);
+    await repair.repairData();
+    expect(chat.dataRelays, _relays('data'));
+    expect(chat.retries, 0);
+  });
+
+  test('data relays that are all gone are left to the user', () {
+    chat
+      ..dataRelays = _relays('a b')
+      ..dataRelayRefusals = {_relay('a'): ''}
+      ..goneDataRelays = {_relay('b')};
+    expect(repair.canRepairData, isFalse);
   });
 }

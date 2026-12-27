@@ -100,7 +100,7 @@ Whoever wants another one opens a list of relays that passed the same check, but
 
 Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises other relays when the user has some. Its own defaults have one in common, the relay of iolite. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
 
-iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the four cases below rely on.
+iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the five cases below rely on.
 
 ### No list yet
 
@@ -127,7 +127,7 @@ The list belongs to the identity, so a relay that filters by pubkey may know the
 
 The message relays (kind 10050) that do not give the identity its messages are repaired the same way. The relay that takes the place first passes the [check of the message relays](../lib/src/message_relay_checks.dart): it gives a message to its recipient and shows it to nobody else.
 
-A relay that does not answer refuses nothing: the publish queue tries again.
+A relay that does not answer refuses nothing: the publish queue tries again, until the relay [is gone](#a-relay-is-gone).
 
 ### A relay loses the data
 
@@ -136,6 +136,14 @@ A relay may lose events after it took them: it purges some kinds, its operator s
 A relay that lacks one of them is sent again all this device keeps, as they were signed. Another device may simply not have sent it there yet, so this counts as a loss only for an event the relay took from this device or gave at the last check.
 
 A relay that loses some again after that does not keep the data. iolite treats it as one that refuses: the main screen offers to repair, which replaces it, and the details say that it does not keep the data. It is not sent everything a third time, unless the user tries it again. A relay that does not answer lost nothing: it is asked at the next occasion.
+
+### A relay is gone
+
+A relay may shut down for good, and what is sent to it alone is lost. iolite cannot tell that from an outage, and some relays run at home, so it waits: a relay is gone when it still fails three days after it first did, without an answer in between. One day is enough when no relay of the list answers, since nobody can then write to the user, or the data has no copy elsewhere. The date of the first failure is kept on the device, for each relay.
+
+Only a failure while another relay is connected counts, or a device without a network would find them all gone. A relay of a private network or of Tor never counts, on either side: it may answer another device of the user, and it does not show that this one is online. In a browser, the same goes for a relay without TLS.
+
+iolite treats a relay that is gone as one that refuses for good, among the message relays as among the private ones: the main screen says so, and "Repair" replaces it. When none of the private relays is left, the user decides. A relay that answers again is not gone any more.
 
 ## What iolite stores under a data key
 

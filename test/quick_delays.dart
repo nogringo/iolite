@@ -11,6 +11,8 @@ const quickDelays = Delays(
   vanish: Duration(seconds: 2),
   noteFiles: Duration(seconds: 2),
   dataRelayCheck: Duration.zero,
+  silentRelay: Duration.zero,
+  silentRelays: Duration.zero,
 );
 
 /// How long a publish queue waits for a relay that says nothing.

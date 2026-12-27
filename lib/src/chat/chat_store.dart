@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dostr_nip01/dostr_nip01.dart';
+import 'package:dostr_core/dostr_core.dart';
 
 import '../storage/local_file.dart';
 import '../storage/asked_files.dart';
@@ -244,6 +244,22 @@ class ChatStore {
       store.write(Tables.readRelays, {_relayListKey: event.toJsonString()});
 
   static const _relayListKey = 'relay list';
+
+  /// When each relay that does not answer first failed, in milliseconds.
+  Future<Map<RelayUrl, int>> silentRelays() async {
+    final saved = await store.read(Tables.readRelays, _silentRelaysKey);
+    if (saved == null) return {};
+    return {
+      for (final MapEntry(key: url, value: since)
+          in (jsonDecode(saved) as Map<String, Object?>).entries)
+        ?RelayUrl.tryParse(url): since as int,
+    };
+  }
+
+  Future<void> putSilentRelays(Map<RelayUrl, int> relays) =>
+      store.write(Tables.readRelays, {_silentRelaysKey: jsonEncode(relays)});
+
+  static const _silentRelaysKey = 'silent relays';
 
   /// What the identity signed to read the files sent to it on [origin].
   Future<String?> readToken(String origin) =>

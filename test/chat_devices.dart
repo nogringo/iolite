@@ -238,6 +238,7 @@ Future<Device> open({
     httpClient: blossom.client,
     copyWait: copyWait,
     delays: quickDelays,
+    isPublic: (_) => true,
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list:
         list ??

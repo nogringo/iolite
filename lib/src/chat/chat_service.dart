@@ -34,6 +34,7 @@ import 'message_relays.dart';
 import 'models.dart';
 import 'pending_file.dart';
 import 'relay_history.dart';
+import 'relay_silences.dart';
 import 'relay_watch.dart';
 import 'scheduled.dart';
 import 'scheduler_client.dart';
@@ -157,6 +158,16 @@ class ChatService extends ChangeNotifier {
     every: delays.dataRelayCheck,
     onChanged: _changed,
   );
+
+  late final _silences = RelaySilences(
+    store: store,
+    patience: delays.silentRelay,
+    patienceForAll: delays.silentRelays,
+    onChanged: _changed,
+  );
+
+  /// Whether other devices reach a relay too, see [_onTried].
+  final bool Function(RelayUrl relay) isPublic;
 
   late final deliveries = Deliveries(
     store: store.store,
@@ -430,6 +441,7 @@ class ChatService extends ChangeNotifier {
     this.schedulerIndexers,
     this.copyWait = const Duration(minutes: 1),
     this.delays = const Delays(),
+    this.isPublic = isPublicRelay,
     this.fallbacks = fallbackRelays,
   }) : defaultScheduler = defaultScheduler ?? proposedScheduler,
        proposedFileServer =
@@ -452,6 +464,9 @@ class ChatService extends ChangeNotifier {
     for (final relay in identityRelays) relay: ?_unreadMessages[relay],
   };
 
+  /// The message relays that stopped answering for good.
+  Set<RelayUrl> get goneMessageRelays => _silences.goneAmong(identityRelays);
+
   bool servesIdentity(RelayUrl relay) => _serving.contains(relay);
 
   /// The private relays of the identity. Empty while they are not known: what
@@ -466,6 +481,9 @@ class ChatService extends ChangeNotifier {
 
   /// The data relays that do not keep what they take.
   Set<RelayUrl> get forgetfulDataRelays => _dataRelayChecks.forgetful;
+
+  /// The data relays that stopped answering for good.
+  Set<RelayUrl> get goneDataRelays => _silences.goneAmong(dataRelays);
 
   /// The active `dm` keys this device can sign with.
   List<NostrSigner> get writableKeys => [
@@ -960,6 +978,7 @@ class ChatService extends ChangeNotifier {
   Future<void> _openStore() async {
     await outbox.open();
     await _dataRelayChecks.open();
+    await _silences.open();
     for (final MapEntry(key: eventId, value: rumorId)
         in (await store.knownEvents()).entries) {
       _knownEvents.add(eventId);
@@ -1632,6 +1651,7 @@ class ChatService extends ChangeNotifier {
       auth: auth,
       onEvent: _receive,
       onOutcomes: onOutcomes,
+      onTried: _onTried,
       onRead: onRead,
     )..open(),
   );
@@ -1674,6 +1694,23 @@ class ChatService extends ChangeNotifier {
           break;
       }
     }
+  }
+
+  /// A relay of a private network is not gone: it may answer another device
+  /// of the user. Nor does it tell that this one is online.
+  void _onTried(RelayUrl relay, bool answers) {
+    if (!isPublic(relay)) return;
+    if (answers) {
+      unawaited(_writing(_silences.noteAnswer(relay)));
+      return;
+    }
+    final isOnline = relayManager.connectivities.values.any(
+      (other) =>
+          other.isConnected &&
+          other.key.url != relay &&
+          isPublic(other.key.url),
+    );
+    if (isOnline) unawaited(_writing(_silences.noteFailure(relay)));
   }
 
   /// Opens [event], unless it was already. One its signer does not open is

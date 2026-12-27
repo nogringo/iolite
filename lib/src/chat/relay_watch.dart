@@ -21,6 +21,9 @@ class RelayWatch {
   /// and each time its connection comes back.
   final void Function(RelayUrl relay, RelayOutcomes outcomes)? onOutcomes;
 
+  /// Whether a relay answers, each time it is tried.
+  final void Function(RelayUrl relay, bool answers)? onTried;
+
   RelayWatch({
     required this.relayManager,
     required this.reqs,
@@ -29,6 +32,7 @@ class RelayWatch {
     required this.auth,
     required this.onEvent,
     this.onOutcomes,
+    this.onTried,
   });
 
   final _live = <RelayUrl, RelayReq>{};
@@ -51,8 +55,11 @@ class RelayWatch {
     req.events.listen((received) => onEvent(received.event));
     req.outcomesStream.listen((outcomes) {
       if (_closed) return;
-      if (outcomes[relay]?.status == RelayRequestStatus.eose) {
-        _attempts.remove(relay);
+      final status = outcomes[relay]?.status;
+      if (status == RelayRequestStatus.eose) _attempts.remove(relay);
+      if (status == RelayRequestStatus.eose ||
+          status == RelayRequestStatus.closed) {
+        onTried?.call(relay, true);
       }
       onOutcomes?.call(relay, outcomes);
     });
@@ -82,6 +89,7 @@ class RelayWatch {
     // a REQ alone leaves a relay that just failed alone for a minute
     final (:connected, failure: _) = await relayManager.connectRelay(relay);
     if (_closed) return;
+    onTried?.call(relay, connected);
     connected ? _listenTo(relay) : _listenLater(relay);
   }
 
