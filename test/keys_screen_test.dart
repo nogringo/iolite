@@ -50,13 +50,6 @@ class _Session extends Session {
   MessageRelayChecks get messageRelayChecks => NoDoubts(services.relayManager);
 }
 
-class _NotBackedUp extends Session {
-  _NotBackedUp(super.services, super.account);
-
-  @override
-  bool get backupDue => true;
-}
-
 class _NoDataSigners implements DataSigners {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -755,20 +748,10 @@ void main() {
 
   group('the nsec of the identity', () {
     final copyNsec = find.text('Copy nsec');
-    final backUp = find.text('Back up account');
-    final backedUp = find.text('Backed up');
-    final backUpAgain = find.text('Back up again');
-    final filledBackUp = find.widgetWithText(FilledButton, 'Back up account');
     final saferElsewhere = find.textContaining('into a signer app or a bunker');
     final move = find.text('Move to a signer app');
-    final notBackedUp = find.text('Not backed up yet.');
 
-    Future<void> open(
-      WidgetTester tester,
-      NostrSigner account, {
-      Session Function(Services services, NostrSigner account) session =
-          Session.new,
-    }) async {
+    Future<void> open(WidgetTester tester, NostrSigner account) async {
       final relayManager = RelayManager(
         nostrTransportFactory: webSocketTransportFactory(),
       );
@@ -778,7 +761,7 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: KeysScreen(
-            session: session(
+            session: Session(
               _Services(Profiles(NoProfile()), relayManager),
               account,
             )..dataSigners = _NoDataSigners(),
@@ -808,10 +791,6 @@ void main() {
       final account =
           const Bip340SignerFactory().createWithNewKeyPair() as Bip340Signer;
       await open(tester, account);
-      expect(backedUp, findsOneWidget);
-      expect(backUpAgain, findsOneWidget);
-      expect(filledBackUp, findsNothing);
-      expect(notBackedUp, findsNothing);
       // the key is never one tap away from the clipboard
       expect(copyNsec, findsNothing);
       // without a name, the npub is the title and nothing more
@@ -825,19 +804,6 @@ void main() {
       await tester.pump();
       expect(copied, [Nsec(account.privateKey!).encode()]);
       expect(find.text('Copied'), findsOneWidget);
-    });
-
-    testWidgets('says that it has no backup yet, and puts it first', (
-      tester,
-    ) async {
-      await open(
-        tester,
-        const Bip340SignerFactory().createWithNewKeyPair(),
-        session: _NotBackedUp.new,
-      );
-      expect(notBackedUp, findsOneWidget);
-      expect(filledBackUp, findsOneWidget);
-      expect(backedUp, findsNothing);
     });
 
     testWidgets('is not offered when a signer app holds the key', (
@@ -855,8 +821,6 @@ void main() {
 
       expect(find.text('Identity'), findsOneWidget);
       expect(move, findsNothing);
-      expect(backUp, findsNothing);
-      expect(backedUp, findsNothing);
     });
   });
 }

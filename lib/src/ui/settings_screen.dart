@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_service.dart';
 import '../push/push_subscriptions.dart';
 import '../services.dart';
+import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'delete_account_dialog.dart';
 import 'edit_profile_screen.dart';
@@ -28,7 +29,12 @@ class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.session, this.push});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final l10n = context.l10n;
     final services = session.services;
     final chat = session.chat!;
@@ -48,6 +54,7 @@ class SettingsScreen extends StatelessWidget {
       String title,
       VoidCallback onTap, {
       Widget? value,
+      String? hint,
       Color? color,
     }) => ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: _gutter),
@@ -61,6 +68,7 @@ class SettingsScreen extends StatelessWidget {
         spacing: 16,
         children: [Text(title), ?value],
       ),
+      subtitle: hint == null ? null : Text(hint),
       onTap: onTap,
     );
 
@@ -91,11 +99,18 @@ class SettingsScreen extends StatelessWidget {
                   style: quiet,
                 ),
               ),
-              entry(
-                const Icon(Icons.key_outlined),
-                l10n.keysAndServers,
-                () => open(KeysScreen(session: session)),
-              ),
+              if (canBackUp(session))
+                entry(
+                  const Icon(Icons.key_outlined),
+                  backUpLabel(session, l10n),
+                  () => showBackupDialog(context, session),
+                  value: session.backupDue
+                      ? Text(
+                          l10n.notBackedUpYet,
+                          style: TextStyle(color: scheme.error),
+                        )
+                      : Text(l10n.backedUp, style: quiet),
+                ),
               if (push case final push?)
                 entry(
                   const Icon(Icons.notifications_outlined),
@@ -123,6 +138,12 @@ class SettingsScreen extends StatelessWidget {
                     style: quiet,
                   ),
                 ),
+              ),
+              entry(
+                const Icon(Icons.tune),
+                l10n.advanced,
+                () => open(KeysScreen(session: session)),
+                hint: l10n.advancedHint,
               ),
               const Divider(height: 17, indent: _gutter, endIndent: _gutter),
               entry(

@@ -38,9 +38,7 @@ class IdentityMenu extends StatelessWidget {
     final l10n = context.l10n;
     final onSettings = this.onSettings;
     final backupDue = onSettings != null && session.backupDue;
-    final backUp = backupDue && !holdsIdentityKey(session)
-        ? l10n.backUpDataKey
-        : l10n.backUpAccount;
+    late final backUp = backUpLabel(session, l10n);
     final dot = backupDue
         ? _Dot(session.identityBackupDue ? KeyAxis.identity : KeyAxis.data)
         : null;

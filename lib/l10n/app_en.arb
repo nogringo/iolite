@@ -151,7 +151,8 @@
   "messages": "Messages",
   "newConversation": "New conversation",
   "settings": "Settings",
-  "keysAndServers": "Keys and servers",
+  "advanced": "Advanced",
+  "advancedHint": "Keys, relays and servers. iolite takes care of them for you.",
   "blockedAccounts": "Blocked accounts",
   "members": "Members",
   "noDmRelaysNotice": "Nobody can write to you yet: your identity hasn't said where it receives messages.",
@@ -632,9 +633,8 @@
   "backUp": "Back up",
   "backUpAccount": "Back up account",
   "backUpDataKey": "Back up data key",
-  "notBackedUpYet": "Not backed up yet.",
+  "notBackedUpYet": "Not backed up yet",
   "backedUp": "Backed up",
-  "backUpAgain": "Back up again",
   "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
   "ownKeyBackupNotice": "Your Nostr key alone does not bring back the messages you sent. Back up the whole account.",
   "@ownKeyBackupNotice": {
@@ -1440,7 +1440,7 @@
   "callNotThroughVpn": "The call did not get through your VPN. iolite does not go around it, or the other would learn your IP address.",
   "callWithoutRelay": "Your IP address stays hidden in calls, and no server was there to carry this one. Try again, or stop hiding it in the settings.",
   "hideAddress": "Hide your IP address in calls",
-  "hideAddressHint": "Your calls then go through the server of one of your message relays. The other sees the address of that server, which cannot hear you.",
+  "hideAddressHint": "Your calls then go through a server, which cannot hear you. The other person sees the address of that server, not yours.",
   "hideAddressUnavailable": "None of your message relays carries calls: with this on, you cannot call.",
   "callLost": "The connection was lost."
 }

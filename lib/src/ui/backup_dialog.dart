@@ -30,6 +30,20 @@ String _backupOf(Session session, AppLocalizations l10n) => [
       l10n.backupDataKeyLine(nsec),
 ].join('\n');
 
+/// Whether iolite holds a key of [session] that a backup would keep.
+bool canBackUp(Session session) =>
+    holdsIdentityKey(session) ||
+    session.list
+        .keysOf(kDmScope)
+        .any(
+          (key) => nsecOf(session.dataSigners?.signerOf(key.pubkey)) != null,
+        );
+
+/// What the backup of [session] is called, which depends on the keys iolite
+/// holds.
+String backUpLabel(Session session, AppLocalizations l10n) =>
+    holdsIdentityKey(session) ? l10n.backUpAccount : l10n.backUpDataKey;
+
 /// Gives the user one text to keep, with every key of their account that
 /// iolite holds.
 Future<void> showBackupDialog(BuildContext context, Session session) =>
@@ -64,7 +78,7 @@ class _BackupDialogState extends State<_BackupDialog> {
     final l10n = context.l10n;
     final whole = holdsIdentityKey(widget.session);
     return AlertDialog(
-      title: Text(whole ? l10n.backUpAccount : l10n.backUpDataKey),
+      title: Text(backUpLabel(widget.session, l10n)),
       content: SizedBox(
         width: 400,
         child: SingleChildScrollView(

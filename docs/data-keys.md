@@ -378,7 +378,7 @@ One tap, for a user who has no Nostr key. Nothing is typed and no relay is waite
 
 The keys are on this device only, and nobody can give them back. From the first message on, the conversation list asks the user to back the account up, until they say they did. Logging out before that asks for a confirmation. The reminder is kept on the device. An identity that iolite did not make gets it only for the data key that iolite made for it (see below), and is not told that its account is on this device alone.
 
-The backup is one text with the nsec of the identity on its first line, then one line per data key this device holds. Pasted at the login of another device, it gives both, and the data key list says which data keys are in use. When the identity is in a signer, the backup holds the data keys alone, to paste where iolite asks for a data key.
+The backup is one text with the nsec of the identity on its first line, then one line per data key this device holds. Pasted at the login of another device, it gives both, and the data key list says which data keys are in use. When the identity is in a signer, the backup holds the data keys alone, to paste where iolite asks for a data key. The settings keep offering it once it is made. The keys themselves, the relays and the servers are behind "Advanced" there: nobody needs them to send a message.
 
 ### First launch of an existing identity
 

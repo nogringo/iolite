@@ -105,7 +105,7 @@ class KeysScreen extends StatelessWidget {
       final presenting = [...?chat?.identityRelays, ...defaultMessageRelays];
       return Scaffold(
         appBar: ColumnAppBar(
-          title: Text(l10n.keysAndServers),
+          title: Text(l10n.advanced),
           maxWidth: _maxWidth,
           gutter: _gutter,
         ),
@@ -132,18 +132,13 @@ class KeysScreen extends StatelessWidget {
                   children: [
                     _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
                     if (identityNsec != null)
-                      _BackupActions(
-                        due: session.backupDue,
-                        label: l10n.backUpAccount,
-                        onBackUp: () => showBackupDialog(context, session),
-                        others: [
-                          TextButton(
-                            onPressed: () =>
-                                showMoveToSignerDialog(context, identityNsec),
-                            child: Text(l10n.moveToSigner),
-                          ),
-                        ],
-                      ),
+                      _Actions([
+                        TextButton(
+                          onPressed: () =>
+                              showMoveToSignerDialog(context, identityNsec),
+                          child: Text(l10n.moveToSigner),
+                        ),
+                      ]),
                   ],
                 ),
                 _ListsCard([
@@ -184,13 +179,6 @@ class KeysScreen extends StatelessWidget {
                     npub: Npub(key.pubkey).encode(),
                     dataKey: key,
                     kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
-                    backupDue: session.backupDue,
-                    // the backup of the account holds it already
-                    onBackUp:
-                        identityNsec == null &&
-                            nsecOf(signers.signerOf(key.pubkey)) != null
-                        ? () => showBackupDialog(context, session)
-                        : null,
                     onReach: () => _addKey(
                       context,
                       title: l10n.addKeyToDeviceTitle,
@@ -326,69 +314,6 @@ class _Actions extends StatelessWidget {
     ),
     child: Wrap(children: children),
   );
-}
-
-/// The backup of a key that iolite holds, which stands out as long as it is
-/// [due].
-class _BackupActions extends StatelessWidget {
-  final bool due;
-  final String label;
-  final VoidCallback onBackUp;
-  final List<Widget> others;
-
-  const _BackupActions({
-    required this.due,
-    required this.label,
-    required this.onBackUp,
-    required this.others,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const icon = Icon(Icons.key, size: 16);
-    final l10n = context.l10n;
-    if (!due) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          RelayNoteText((level: RelayNoteLevel.good, text: l10n.backedUp)),
-          _Actions([
-            TextButton(onPressed: onBackUp, child: Text(l10n.backUpAgain)),
-            ...others,
-          ]),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(
-              Icons.warning_amber,
-              size: 18,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: Text(l10n.notBackedUpYet)),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 4,
-          children: [
-            FilledButton.icon(
-              icon: icon,
-              label: Text(label),
-              onPressed: onBackUp,
-            ),
-            ...others,
-          ],
-        ),
-        const SizedBox(height: 8),
-      ],
-    );
-  }
 }
 
 /// A key, what it is and what can be done with it.
@@ -537,11 +462,6 @@ class _DataKeyTile extends StatelessWidget {
   final String npub;
   final DataKey dataKey;
   final String? kind;
-
-  final bool backupDue;
-
-  /// Null when there is nothing for the user to back up here.
-  final VoidCallback? onBackUp;
   final VoidCallback onReach;
   final VoidCallback onRotate;
 
@@ -549,8 +469,6 @@ class _DataKeyTile extends StatelessWidget {
     required this.npub,
     required this.dataKey,
     required this.kind,
-    required this.backupDue,
-    required this.onBackUp,
     required this.onReach,
     required this.onRotate,
   });
@@ -568,7 +486,6 @@ class _DataKeyTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final l10n = context.l10n;
     final reachable = kind != null;
-    final copyNpub = _CopyTextButton(text: npub, label: l10n.copyNpub);
     final status = switch (dataKey) {
       DataKey(isActive: true) => l10n.keyActive,
       DataKey(isRetiring: true) => l10n.keyRetiring,
@@ -602,19 +519,11 @@ class _DataKeyTile extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        if (onBackUp case final onBackUp?)
-          _BackupActions(
-            due: backupDue,
-            label: l10n.backUpDataKey,
-            onBackUp: onBackUp,
-            others: [copyNpub],
-          )
-        else
-          _Actions([
-            if (!reachable)
-              TextButton(onPressed: onReach, child: Text(l10n.addToThisDevice)),
-            copyNpub,
-          ]),
+        _Actions([
+          if (!reachable)
+            TextButton(onPressed: onReach, child: Text(l10n.addToThisDevice)),
+          _CopyTextButton(text: npub, label: l10n.copyNpub),
+        ]),
       ],
     );
   }

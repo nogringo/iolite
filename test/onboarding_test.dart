@@ -407,7 +407,9 @@ void main() {
       expect(find.text('Back up account'), findsNothing);
       await tester.tap(find.text('Settings'));
       await settle(tester);
-      expect(find.text('Keys and servers'), findsOneWidget);
+      // it can be made again from there
+      expect(find.text('Back up account'), findsOneWidget);
+      expect(find.text('Backed up'), findsOneWidget);
       expect(find.text('Language'), findsOneWidget);
       // nothing wakes iolite here
       expect(find.text('Notifications'), findsNothing);
@@ -416,7 +418,7 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect(find.text('Blocked accounts'), findsOneWidget);
-      expect(find.text('Keys and servers'), findsNothing);
+      expect(find.text('Language'), findsNothing);
       expect(tester.takeException(), isNull);
       await close(tester);
     });

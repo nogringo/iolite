@@ -1,9 +1,13 @@
+import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_nip55/dostr_nip55.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:iolite/src/calls/call_relays.dart';
 import 'package:iolite/src/chat/chat_service.dart';
+import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/profile_editor.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
@@ -40,6 +44,19 @@ class _Chat extends ChangeNotifier implements ChatService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _OneDataSigner implements DataSigners {
+  final NostrSigner _signer;
+
+  _OneDataSigner(this._signer);
+
+  @override
+  NostrSigner? signerOf(String pubkey) =>
+      pubkey == _signer.publicKey ? _signer : null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Session extends ChangeNotifier implements Session {
   @override
   final Services services;
@@ -49,8 +66,30 @@ class _Session extends ChangeNotifier implements Session {
   final ChatService chat = _Chat();
   @override
   ProfileEditor? get profile => null;
+  @override
+  NostrSigner account = const Bip340SignerFactory().createWithNewKeyPair();
+  @override
+  DataSigners? dataSigners;
+  @override
+  DataKeyList list = const DataKeyList();
+  @override
+  var backupDue = false;
+  @override
+  bool get identityBackupDue => backupDue;
 
   _Session(this.services);
+
+  /// Has a signer app hold the identity.
+  void moveToSigner() => account = Nip55Signer(
+    publicKey: account.publicKey,
+    signerApp: const Nip55SignerApp(package: 'com.example.signer'),
+  );
+
+  @override
+  Future<void> backupSaved() async {
+    backupDue = false;
+    notifyListeners();
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -113,6 +152,60 @@ void main() {
     expect(
       tester.getTopLeft(find.text('Edit profile')).dx,
       tester.getTopLeft(find.text('Language')).dx,
+    );
+  });
+
+  testWidgets('the account is backed up from here, as often as asked', (
+    tester,
+  ) async {
+    session.backupDue = true;
+    await show(tester, width: 1200);
+    expect(find.text('Not backed up yet'), findsOneWidget);
+
+    await tester.tap(find.text('Back up account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I saved it'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not backed up yet'), findsNothing);
+    expect(find.text('Backed up'), findsOneWidget);
+
+    await tester.tap(find.text('Back up account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy the backup'), findsOneWidget);
+  });
+
+  testWidgets('the backup is only for the keys iolite holds', (tester) async {
+    session.moveToSigner();
+    await show(tester, width: 1200);
+    expect(find.textContaining('Back up'), findsNothing);
+
+    final dataKey = const Bip340SignerFactory().createWithNewKeyPair();
+    session
+      ..list = DataKeyList(
+        keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],
+      )
+      ..dataSigners = _OneDataSigner(dataKey);
+    await show(tester, width: 1200);
+    session.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('Back up data key'), findsOneWidget);
+    expect(find.text('Back up account'), findsNothing);
+  });
+
+  testWidgets('the keys, the relays and the servers are behind the last '
+      'setting', (tester) async {
+    await show(tester, width: 1200);
+    final titles = find.textContaining(
+      RegExp('key|relay|server', caseSensitive: false),
+    );
+    // the other one is of the calls
+    expect(tester.widgetList<Text>(titles).map((text) => text.data), [
+      contains('which cannot hear you'),
+      'Keys, relays and servers. iolite takes care of them for you.',
+    ]);
+    expect(
+      tester.getTopLeft(find.text('Advanced')).dy,
+      greaterThan(tester.getTopLeft(find.text('Language')).dy),
     );
   });
 
