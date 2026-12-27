@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["936HBZB935.com.nogringo.iolite"],
+        "components": [
+          { "#": "npub1*" },
+          { "#": "nprofile1*" }
+        ]
+      }
+    ]
+  }
+}

@@ -48,6 +48,8 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: build/web
+          # .well-known, for the links that open the apps
+          include-hidden-files: true
 
       # The artifact listing can lag behind the upload (actions/deploy-pages#451). Retry the deploy only: a second upload breaks the lookup.
       - name: Deploy to GitHub Pages

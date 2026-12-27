@@ -12,12 +12,13 @@ import 'profiles.dart';
 String invitationOf(String pubkey) => '$appUrl/#${Npub(pubkey).encode()}';
 
 /// Who [uri] invites to write to, null when it is no [invitationOf] someone.
-String? inviterIn(Uri uri) =>
-    uri.host == Uri.parse(appUrl).host ? pubkeyIn(uri.fragment) : null;
+String? inviterIn(Uri uri) => _isOfApp(uri) ? pubkeyIn(uri.fragment) : null;
+
+bool _isOfApp(Uri uri) => uri.host == Uri.parse(appUrl).host;
 
 /// The link to a person the system last gave iolite, kept until a screen can
-/// open it: a `nostr:` one (NIP-21), or on the web what follows the # in the
-/// address of the page.
+/// open it: a `nostr:` one (NIP-21), an [invitationOf] someone, or on the web
+/// what follows the # in the address of the page.
 class NostrLinks extends ValueNotifier<String?> with WidgetsBindingObserver {
   NostrLinks() : super(null);
 
@@ -39,11 +40,20 @@ class NostrLinks extends ValueNotifier<String?> with WidgetsBindingObserver {
     switch (defaultTargetPlatform) {
       case TargetPlatform.android || TargetPlatform.iOS || TargetPlatform.macOS:
         AppLinks().stringLinkStream
-            // the share extension of iOS has a link of its own, see Shares
-            .where((link) => link.toLowerCase().startsWith('nostr:'))
+            .where(isForPerson)
             .listen((link) => value = link, onError: (_) {});
       default:
     }
+  }
+
+  /// Not the link of the share extension of iOS (see Shares), nor the page
+  /// alone, which Android gives iolite too.
+  @visibleForTesting
+  static bool isForPerson(String link) {
+    final uri = Uri.tryParse(link);
+    if (uri == null) return false;
+    return uri.isScheme('nostr') ||
+        _isOfApp(uri) && _person.hasMatch(uri.fragment);
   }
 
   String? take() {

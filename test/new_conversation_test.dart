@@ -485,6 +485,27 @@ void main() {
     }
   });
 
+  test('the system gives the links of people, among others', () {
+    final npub = Npub(bob).encode();
+    for (final link in [
+      'nostr:$npub',
+      'NOSTR:${npub.toUpperCase()}',
+      // the home screen says that it opens people only
+      'nostr:${Note('a' * 64).encode()}',
+      invitationOf(bob),
+    ]) {
+      expect(NostrLinks.isForPerson(link), isTrue, reason: link);
+    }
+    for (final link in [
+      'https://iolite.uid.ovh/',
+      'https://iolite.uid.ovh/#/',
+      'https://njump.me/#$npub',
+      'com.nogringo.iolite://share',
+    ]) {
+      expect(NostrLinks.isForPerson(link), isFalse, reason: link);
+    }
+  });
+
   test('a new address of the page counts when it names someone', () async {
     Future<String?> opened(String route) async {
       final links = NostrLinks();

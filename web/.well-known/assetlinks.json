@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.nogringo.iolite",
+      "sha256_cert_fingerprints": [
+        "3D:EC:02:36:B3:B8:FF:1E:4B:01:71:E7:9F:89:FA:FB:F3:8B:5F:CB:BB:C5:D1:A6:AC:68:D6:14:84:BE:8F:F5"
+      ]
+    }
+  }
+]
