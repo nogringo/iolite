@@ -194,7 +194,7 @@ void main() {
     final question = conversation.last!;
     final actions = find.byTooltip('Message actions');
     await until(tester, () => actions.evaluate().isNotEmpty);
-    await tester.tap(actions);
+    await tester.longPress(find.text('question'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reply'));
     await tester.pumpAndSettle();

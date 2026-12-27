@@ -439,6 +439,7 @@
   "reactions": "回应",
   "seeReactions": "查看回应",
   "copyText": "复制文本",
+  "selectText": "选择文本",
   "satoshis": "{count} sat",
   "cashuToken": "Cashu 代币，{amount}",
   "copyCashuToken": "复制代币",

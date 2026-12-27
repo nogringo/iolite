@@ -123,6 +123,12 @@ const _timers = [300, 3600, 86400, 604800, 2419200];
 /// Between the messages and the sides, inside the band of a message.
 const _margin = EdgeInsets.symmetric(horizontal: 16);
 
+/// Whether a finger is what points, on a phone or a tablet: a long press and
+/// a swipe act on a message, whose text is then selected from its menu.
+bool get _fingerFirst =>
+    defaultTargetPlatform == TargetPlatform.iOS ||
+    defaultTargetPlatform == TargetPlatform.android;
+
 /// Sets after how long what the user sends to a conversation disappears.
 Future<void> _pickDisappearAfter(
   BuildContext context,
@@ -2636,6 +2642,22 @@ class _Bubble extends StatelessWidget {
     ),
   );
 
+  /// Shows the text where a long press and a drag select it.
+  Future<void> _selectText(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.l10n.selectText),
+      scrollable: true,
+      content: SelectableText(chat.textOf(message)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.l10n.close),
+        ),
+      ],
+    ),
+  );
+
   /// The pages the text names, once each.
   Set<Uri> get _pages => message.file == null
       ? {for (final piece in markdownOf(chat.textOf(message))) ?piece.link}
@@ -2680,6 +2702,11 @@ class _Bubble extends StatelessWidget {
         value: () =>
             Clipboard.setData(ClipboardData(text: chat.textOf(message))),
         child: Text(context.l10n.copyText),
+      ),
+    if (message.file == null && _fingerFirst)
+      MenuItem(
+        value: () => _selectText(context),
+        child: Text(context.l10n.selectText),
       ),
     // a keyboard and a screen reader do not reach those in the text
     if (message.file == null) ...[
@@ -2760,13 +2787,17 @@ class _Bubble extends StatelessWidget {
     // the band of an open menu leaves the bubbles as far apart as before
     return Padding(
       padding: EdgeInsets.only(top: startsGroup ? 8 : 0),
-      child: ColoredBox(
-        color: menu?.isOpen ?? false
-            ? theme.colorScheme.primary.withValues(alpha: 0.2)
-            : Colors.transparent,
-        child: Padding(
-          padding: _margin.copyWith(top: 1, bottom: 1),
-          child: _column(context, theme, menu),
+      child: _ByFinger(
+        onLongPress: menu == null ? null : (at) => menu.openAt(at.dy),
+        onSwipe: onReply,
+        child: ColoredBox(
+          color: menu?.isOpen ?? false
+              ? theme.colorScheme.primary.withValues(alpha: 0.2)
+              : Colors.transparent,
+          child: Padding(
+            padding: _margin.copyWith(top: 1, bottom: 1),
+            child: _column(context, theme, menu),
+          ),
         ),
       ),
     );
@@ -2976,6 +3007,7 @@ class _Bubble extends StatelessWidget {
       style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
       onOpen: onOpenLink,
       emojis: loadsImage ? customEmojisOf(message.rumor) : const {},
+      selectable: !_fingerFirst,
     );
     final cards = <({int start, int end, Widget? shown})>[
       for (final (:start, :end, :token) in cashuTokensIn(text))
@@ -3068,9 +3100,178 @@ class _RightClick extends TapGestureRecognizer {
   }
 }
 
+/// What a finger does on a message: a long press where it is opens its menu,
+/// a swipe to the right answers it. A mouse selects the text with both.
+class _ByFinger extends StatefulWidget {
+  /// Null for a message that has no menu.
+  final void Function(Offset at)? onLongPress;
+
+  /// Null for a message the user cannot answer.
+  final VoidCallback? onSwipe;
+  final Widget child;
+
+  const _ByFinger({
+    required this.onLongPress,
+    required this.onSwipe,
+    required this.child,
+  });
+
+  @override
+  State<_ByFinger> createState() => _ByFingerState();
+}
+
+class _ByFingerState extends State<_ByFinger>
+    with SingleTickerProviderStateMixin {
+  static const _fingers = {PointerDeviceKind.touch, PointerDeviceKind.stylus};
+
+  /// How far the message follows the finger, and from where it is answered.
+  static const _reach = 64.0;
+  static const _answersFrom = 48.0;
+
+  /// How far the message is from its place.
+  late final _moved = AnimationController(vsync: this, upperBound: _reach);
+
+  /// Where the message would be under the finger, had it not moved.
+  Offset _from = Offset.zero;
+
+  /// From there to the finger, which goes further than the message.
+  Offset _pull = Offset.zero;
+
+  /// Not for a finger that went up or down more than aside: it was scrolling.
+  bool get _answers =>
+      _moved.value >= _answersFrom && _pull.dx > _pull.dy.abs();
+
+  @override
+  void dispose() {
+    _moved.dispose();
+    super.dispose();
+  }
+
+  void _follow(DragUpdateDetails details) {
+    final answered = _answers;
+    _pull = details.globalPosition - _from;
+    _moved.value = _pull.dx;
+    if (_answers && !answered) HapticFeedback.selectionClick();
+  }
+
+  void _release({required bool answers}) {
+    if (answers && _answers) widget.onSwipe!();
+    _moved.animateBack(
+      0,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onLongPress = widget.onLongPress;
+    final swipes = widget.onSwipe != null;
+    if (onLongPress == null && !swipes) return widget.child;
+    final settings = MediaQuery.maybeGestureSettingsOf(context);
+    return RawGestureDetector(
+      // a screen reader has the button of the menu
+      excludeFromSemantics: true,
+      gestures: {
+        if (onLongPress != null)
+          LongPressGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+                () => LongPressGestureRecognizer(supportedDevices: _fingers),
+                (press) => press
+                  ..gestureSettings = settings
+                  ..onLongPressStart = (details) =>
+                      onLongPress(details.globalPosition),
+              ),
+        if (swipes)
+          HorizontalDragGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<
+                HorizontalDragGestureRecognizer
+              >(
+                () =>
+                    HorizontalDragGestureRecognizer(supportedDevices: _fingers),
+                (swipe) => swipe
+                  // twice as far as the list needs to scroll, which a thumb
+                  // starts sideways
+                  ..gestureSettings = DeviceGestureSettings(
+                    touchSlop: 2 * (settings?.touchSlop ?? kTouchSlop),
+                  )
+                  // a message on its way back from another swipe is caught
+                  // where it is
+                  ..onStart = ((details) =>
+                      _from = details.globalPosition - Offset(_moved.value, 0))
+                  ..onUpdate = _follow
+                  ..onEnd = ((_) => _release(answers: true))
+                  ..onCancel = (() => _release(answers: false)),
+              ),
+      },
+      child: AnimatedBuilder(
+        animation: _moved,
+        child: widget.child,
+        // the message stays the last, or what it holds would start over
+        builder: (context, child) => Stack(
+          fit: StackFit.passthrough,
+          children: [
+            if (_moved.value > 0) Positioned.fill(child: _arrow(context)),
+            Transform.translate(offset: Offset(_moved.value, 0), child: child),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Comes out from under the message, and tells once it is far enough.
+  Widget _arrow(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shown = min(_moved.value / _answersFrom, 1.0);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: EdgeInsets.only(left: _margin.left),
+        child: Opacity(
+          opacity: shown,
+          child: Transform.scale(
+            scale: 0.5 + shown / 2,
+            child: Icon(
+              Icons.reply,
+              color: _answers ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps the pointers off its child, which the keyboard and a screen reader
+/// still reach: an [IgnorePointer] turns the screen reader away too.
+class _OutOfReach extends SingleChildRenderObjectWidget {
+  final bool isOut;
+
+  const _OutOfReach({required this.isOut, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderOutOfReach()..isOut = isOut;
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderOutOfReach renderObject,
+  ) => renderObject.isOut = isOut;
+}
+
+class _RenderOutOfReach extends RenderProxyBox {
+  bool isOut = false;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      !isOut && super.hitTest(result, position: position);
+}
+
 /// A message beside the button of its menu, which a right click opens too.
 /// Where there is a mouse, the button shows only on the message under it, or
-/// once the keyboard is on it.
+/// once the keyboard is on it. Where a finger points, it shows only for the
+/// keyboard and for a screen reader: a long press opens the menu.
 class _MenuOnHover extends StatefulWidget {
   final PopupMenuItemBuilder<VoidCallback> items;
 
@@ -3139,11 +3340,21 @@ class _MenuOnHoverState extends State<_MenuOnHover> {
           listenable: mouse,
           builder: (context, button) {
             _mouseCame |= mouse.mouseIsConnected;
-            return Opacity(
-              opacity: _hovered || _focused || _open || !_mouseCame ? 1 : 0,
-              // hidden from the eye only
-              alwaysIncludeSemantics: true,
-              child: button,
+            final shown =
+                _hovered ||
+                _focused ||
+                _open ||
+                MediaQuery.accessibleNavigationOf(context) ||
+                !(_mouseCame || _fingerFirst);
+            return _OutOfReach(
+              // no finger opens the menu from where nothing shows
+              isOut: !shown && !_mouseCame,
+              child: Opacity(
+                opacity: shown ? 1 : 0,
+                // hidden from the eye only
+                alwaysIncludeSemantics: true,
+                child: button,
+              ),
             );
           },
           child: Focus(

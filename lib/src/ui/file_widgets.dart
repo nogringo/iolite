@@ -638,6 +638,8 @@ class _FileContentState extends State<FileContent> {
       _ImageActions(
         onCopy: () => _copy(image),
         onSave: _save,
+        // it opens the menu of the message
+        byLongPress: false,
         child: Semantics(
           button: true,
           label: '${context.l10n.image}, ${context.l10n.openImage}',
@@ -896,11 +898,15 @@ Future<bool> _copyImage(LocalFile image) async {
 class _ImageActions extends StatelessWidget {
   final VoidCallback onCopy;
   final VoidCallback onSave;
+
+  /// Whether a long press opens it. A screen reader opens it either way.
+  final bool byLongPress;
   final Widget child;
 
   const _ImageActions({
     required this.onCopy,
     required this.onSave,
+    this.byLongPress = true,
     required this.child,
   });
 
@@ -940,7 +946,9 @@ class _ImageActions extends StatelessWidget {
         onLongPressHint: context.l10n.showActions,
         child: GestureDetector(
           excludeFromSemantics: true,
-          onLongPressStart: (details) => _menu(context, details.globalPosition),
+          onLongPressStart: byLongPress
+              ? (details) => _menu(context, details.globalPosition)
+              : null,
           onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
           child: child,
         ),

@@ -1177,6 +1177,10 @@
   "reactions": "Reactions",
   "seeReactions": "See the reactions",
   "copyText": "Copy the text",
+  "selectText": "Select text",
+  "@selectText": {
+    "description": "Entry of the menu of a message on a phone, and title of the dialog it opens, where part of the text of the message can be selected"
+  },
   "satoshis": "{count, plural, =1{{count} sat} other{{count} sats}}",
   "@satoshis": {
     "placeholders": {

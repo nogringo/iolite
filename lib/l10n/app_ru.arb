@@ -439,6 +439,7 @@
   "reactions": "Реакции",
   "seeReactions": "Показать реакции",
   "copyText": "Копировать текст",
+  "selectText": "Выделить текст",
   "satoshis": "{count, plural, one{{count} сат} few{{count} сата} many{{count} сатов} other{{count} сата}}",
   "cashuToken": "Токен Cashu, {amount}",
   "copyCashuToken": "Копировать токен",

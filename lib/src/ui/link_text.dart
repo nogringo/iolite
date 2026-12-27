@@ -27,8 +27,8 @@ Future<bool> _launch(Uri uri, {String? webOnlyWindowName}) async {
   }
 }
 
-/// A text one can select, drawn with its markdown, whose web addresses open
-/// when tapped. See [markdownOf].
+/// A text drawn with its markdown, whose web addresses open when tapped. See
+/// [markdownOf].
 class LinkText extends StatefulWidget {
   final String text;
   final TextStyle style;
@@ -37,12 +37,17 @@ class LinkText extends StatefulWidget {
   /// The images shown in place of `:shortcode:`, by shortcode (NIP-30).
   final Map<String, Uri> emojis;
 
+  /// Whether one can select it. A text one can select keeps the long press
+  /// and the drag of a finger for itself.
+  final bool selectable;
+
   const LinkText(
     this.text, {
     super.key,
     required this.style,
     required this.onOpen,
     this.emojis = const {},
+    this.selectable = true,
   });
 
   @override
@@ -128,10 +133,10 @@ class _LinkTextState extends State<LinkText> {
   Widget build(BuildContext context) {
     final style = widget.style;
     if (_pieces.every((piece) => piece.isPlain) && widget.emojis.isEmpty) {
-      return SelectableText(
-        _pieces.map((piece) => piece.text).join(),
-        style: style,
-      );
+      final text = _pieces.map((piece) => piece.text).join();
+      return widget.selectable
+          ? SelectableText(text, style: style)
+          : Text(text, style: style);
     }
     final spans = <InlineSpan>[
       for (final (index, piece) in _pieces.indexed)
@@ -153,7 +158,10 @@ class _LinkTextState extends State<LinkText> {
             children: _withEmojis(piece.text, style.merge(_lookOf(piece))),
           ),
     ];
-    return SelectableText.rich(TextSpan(children: spans), style: style);
+    final text = TextSpan(children: spans);
+    return widget.selectable
+        ? SelectableText.rich(text, style: style)
+        : Text.rich(text, style: style);
   }
 
   TextStyle _lookOf(MarkdownPiece piece) => TextStyle(

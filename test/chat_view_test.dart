@@ -69,14 +69,7 @@ void main() {
     expect(find.byTooltip('Message actions'), findsNWidgets(2));
 
     Future<void> openMenuOf(String content) async {
-      await tester.tap(
-        find.descendant(
-          of: find
-              .ancestor(of: find.text(content), matching: find.byType(Row))
-              .first,
-          matching: find.byTooltip('Message actions'),
-        ),
-      );
+      await tester.longPress(find.text(content));
       await tester.pumpAndSettle();
     }
 
@@ -151,7 +144,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Message actions'));
+    await tester.longPress(find.text('hello'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('React with 👍'));
@@ -160,7 +153,7 @@ void main() {
     expect(find.text('👍'), findsOneWidget);
     expect(find.bySemanticsLabel('👍, 1 reaction, yours included'), findsOne);
 
-    await tester.tap(find.byTooltip('Message actions'));
+    await tester.longPress(find.text('hello'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Remove your 👍'), findsOneWidget);
     await tester.tapAt(const Offset(5, 5));
@@ -178,8 +171,11 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
-  testWidgets('a mouse shows the menu of the message it is over, and an '
-      'empty field leaves its place to the microphone', (tester) async {
+  testWidgets('the button of the menu of a message hides from a finger, and '
+      'shows to the mouse over the message, the keyboard and a screen '
+      'reader, and an empty field leaves its place to the microphone', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(340, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -239,9 +235,45 @@ void main() {
           ),
         )
         .opacity;
-    // a touch screen has no mouse to show them
+    Finder buttonOf(String content) => find.descendant(
+      of: find
+          .ancestor(of: find.text(content), matching: find.byType(Row))
+          .first,
+      matching: find.byTooltip('Message actions'),
+    );
+    // a finger has the long press, and opens nothing where they would be
+    expect(menuOpacityOf('first'), 0);
+    expect(menuOpacityOf('second'), 0);
+    await tester.tapAt(tester.getCenter(buttonOf('first')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reply'), findsNothing);
+
+    // a screen reader still has them
+    final semantics = tester.ensureSemantics();
+    await tester.pump();
+    tester.semantics.tap(
+      find.semantics
+          .byPredicate(
+            (node) => node.tooltip == 'Message actions',
+            describeMatch: (_) => 'the button of the menu of a message',
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Reply'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    semantics.dispose();
+
+    // and shows them
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(accessibleNavigation: true);
+    await tester.pump();
     expect(menuOpacityOf('first'), 1);
     expect(menuOpacityOf('second'), 1);
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pump();
+    expect(menuOpacityOf('first'), 0);
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(5, 5));
@@ -262,16 +294,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await clickAt(
-      tester.getCenter(
-        find.descendant(
-          of: find
-              .ancestor(of: find.text('first'), matching: find.byType(Row))
-              .first,
-          matching: find.byTooltip('Message actions'),
-        ),
-      ),
-    );
+    await clickAt(tester.getCenter(buttonOf('first')));
     await mouse.moveTo(tester.getCenter(find.text('Reply')));
     await tester.pump();
     expect(menuOpacityOf('first'), 1);
@@ -340,7 +363,7 @@ void main() {
     await tester.pump();
 
     Future<void> startReply() async {
-      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.longPress(find.text('hello').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reply'));
       await tester.pumpAndSettle();
@@ -535,7 +558,7 @@ void main() {
     expect(find.text('are you there?'), findsOneWidget);
 
     // a message that was not sent can still be deleted
-    await tester.tap(find.byTooltip('Message actions'));
+    await tester.longPress(find.text('hello'));
     await tester.pumpAndSettle();
     expect(find.text('Delete'), findsOneWidget);
     expect(find.text('Edit'), findsNothing);
@@ -917,7 +940,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byTooltip('Message actions'));
+    await tester.longPress(find.text('for the coffee:'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Copy the token of 1 sat'));
     await tester.pumpAndSettle();

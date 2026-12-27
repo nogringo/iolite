@@ -439,6 +439,7 @@
   "reactions": "リアクション",
   "seeReactions": "リアクションを見る",
   "copyText": "テキストをコピー",
+  "selectText": "テキストを選択",
   "satoshis": "{count} sat",
   "cashuToken": "Cashu トークン、{amount}",
   "copyCashuToken": "トークンをコピー",

@@ -439,6 +439,7 @@
   "reactions": "Reazioni",
   "seeReactions": "Vedi le reazioni",
   "copyText": "Copia il testo",
+  "selectText": "Seleziona testo",
   "satoshis": "{count, plural, =1{{count} sat} other{{count} sat}}",
   "cashuToken": "Token Cashu, {amount}",
   "copyCashuToken": "Copia il token",

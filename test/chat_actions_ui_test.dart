@@ -21,6 +21,7 @@ import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/link_text.dart';
 import 'package:iolite/src/ui/moderation.dart';
 import 'package:iolite/src/ui/voice_recorder.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,6 +35,11 @@ import 'moody_signer.dart';
 import 'silent_pictures.dart';
 
 const _server = 'https://one.blossom.test';
+
+final _png = base64.decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA'
+  '60e6kgAAAABJRU5ErkJggg==',
+);
 
 class _Named implements MetadataFetcher {
   final String profileName;
@@ -176,18 +182,30 @@ class _Scene {
     await tester.pump();
   }
 
-  /// [beside] a message, where there are several.
-  Future<void> openMenu(String tooltip, {String? beside}) async {
-    final button = find.byTooltip(tooltip);
-    await tester.tap(
-      beside == null
-          ? button.last
-          : find.descendant(
-              of: find
-                  .ancestor(of: find.text(beside), matching: find.byType(Row))
-                  .first,
-              matching: button,
-            ),
+  Future<void> openMenu(String tooltip) async {
+    await tester.tap(find.byTooltip(tooltip).last);
+    await tester.pumpAndSettle();
+  }
+
+  /// With a long press, as a finger opens it. [of] a message, where there are
+  /// several.
+  Future<void> openMessageMenu({String? of}) async {
+    final button = find.byTooltip('Message actions');
+    final its = of == null
+        ? button.last
+        : find.descendant(
+            of: find
+                .ancestor(of: find.text(of), matching: find.byType(Row))
+                .first,
+            matching: button,
+          );
+    final row = tester.getRect(
+      find.ancestor(of: its, matching: find.byType(Row)).first,
+    );
+    // on the edge of its bubble, clear of what it holds
+    final isMine = tester.getCenter(its).dx < row.center.dx;
+    await tester.longPressAt(
+      Offset(isMine ? row.right - 8 : row.left + 8, row.center.dy),
     );
     await tester.pumpAndSettle();
   }
@@ -247,7 +265,7 @@ void main() {
     expect(opened, ['https://example.com/gem']);
 
     isRefused = true;
-    await scene.openMenu('Message actions');
+    await scene.openMessageMenu();
     await scene.pick('Open example.com');
     expect(opened, hasLength(2));
     expect(find.text('This link could not be opened.'), findsOneWidget);
@@ -293,7 +311,7 @@ void main() {
     expect(opened, ['lightning:$invoice']);
 
     isRefused = true;
-    await scene.openMenu('Message actions');
+    await scene.openMessageMenu();
     expect(find.text('Copy the invoice of 2,174 sats'), findsOneWidget);
     await scene.pick('Pay the invoice of 2,174 sats');
     expect(opened, hasLength(2));
@@ -305,7 +323,7 @@ void main() {
     await scene.show(bob, bob.conversations.single);
     expect(find.text('2,174 sats'), findsOneWidget);
     expect(find.text('Pay'), findsNothing);
-    await scene.openMenu('Message actions');
+    await scene.openMessageMenu();
     expect(find.text('Copy the invoice of 2,174 sats'), findsOneWidget);
     expect(find.text('Pay the invoice of 2,174 sats'), findsNothing);
     await tester.tapAt(Offset.zero);
@@ -409,6 +427,20 @@ void main() {
 
     final color = colorOfBubble();
     expect(colorOfBand(), Colors.transparent);
+    // a computer shows the button of the menu until a mouse comes
+    expect(
+      tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byTooltip('Message actions'),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity,
+      1,
+    );
 
     await tester.tap(
       find.text('words to keep'),
@@ -417,6 +449,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Select all'), findsNothing);
+    // the mouse selects it in the message
+    expect(find.text('Select text'), findsNothing);
     expect(colorOfBubble(), color);
     expect(colorOfBand(), isNot(Colors.transparent));
     expect(tester.getSize(band).width, 900);
@@ -443,7 +477,7 @@ void main() {
     await scene.openMenu('Message actions');
     expect(menu().right, closeTo(tester.getRect(row).left - 8, 0.5));
     await scene.close();
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('the menu of a message from someone else opens on its right', (
     tester,
@@ -472,6 +506,165 @@ void main() {
       tester.getRect(menu).left,
       closeTo(tester.getRect(row).right + 8, 0.5),
     );
+    await scene.close();
+  });
+
+  testWidgets('on a phone, a long press on a message opens its menu, which '
+      'shows its text to select', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    await scene.run(() => me.send({me.me}, 'words to keep'));
+    await scene.show(me, me.conversations.single);
+
+    await tester.longPress(find.text('words to keep'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reply'), findsOneWidget);
+    // no word of it was selected
+    expect(find.text('Select all'), findsNothing);
+
+    await scene.pick('Select text');
+    expect(find.text('Reply'), findsNothing);
+    final shown = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(SelectableText),
+    );
+    expect(tester.widget<SelectableText>(shown).data, 'words to keep');
+    await tester.longPress(shown);
+    await tester.pumpAndSettle();
+    expect(find.text('Select all'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await scene.close();
+  });
+
+  testWidgets('a long press on the image of a message opens the menu of the '
+      'message, not the image', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    await scene.run(() => me.sendBytes({me.me}, _png, mimeType: 'image/png'));
+    await scene.show(me, me.conversations.single);
+    // decoded, or it has no size to press
+    await scene.until(
+      () =>
+          find.byType(Image).evaluate().isNotEmpty &&
+          !tester.getSize(find.byType(Image)).isEmpty,
+    );
+
+    await tester.longPress(find.byType(Image));
+    await tester.pumpAndSettle();
+    expect(find.text('Reply'), findsOneWidget);
+    expect(find.text('Save'), findsNothing);
+    expect(find.byTooltip('Close'), findsNothing);
+    await scene.close();
+  });
+
+  testWidgets('a swipe to the right answers a message, once it went far '
+      'enough', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final other = await scene.someone();
+    await scene.run(() => other.send({me.me}, 'from afar'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    await scene.run(() => me.send({other.me}, 'mine'));
+    await scene.show(me, me.conversations.single);
+    final message = find.text('from afar').first;
+    final place = tester.getTopLeft(message);
+
+    Future<void> swipe(Offset by) async {
+      await tester.timedDrag(message, by, const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+    }
+
+    // too short, the other way, down the list, and more down than aside
+    for (final other in const [
+      Offset(50, 0),
+      Offset(-200, 0),
+      Offset(0, 200),
+      Offset(100, 150),
+    ]) {
+      await swipe(other);
+      expect(find.textContaining('Replying to'), findsNothing);
+    }
+
+    // the message follows the finger, over the arrow of an answer
+    final finger = await tester.startGesture(tester.getCenter(message));
+    await finger.moveBy(const Offset(40, 0));
+    await finger.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(tester.getTopLeft(message), place + const Offset(30, 0));
+    expect(find.byIcon(Icons.reply), findsOneWidget);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Replying to'), findsNothing);
+    expect(find.byIcon(Icons.reply), findsNothing);
+
+    await swipe(const Offset(120, 0));
+    expect(find.textContaining('Replying to'), findsOneWidget);
+    expect(tester.getTopLeft(message).dx, place.dx);
+
+    // one of the user stays on its side, and keeps what it holds
+    await tester.tap(find.byTooltip('Cancel the reply'));
+    await tester.pumpAndSettle();
+    final mine = tester.getTopLeft(find.text('mine'));
+    final held = tester.state(find.byType(LinkText).last);
+    final thumb = await tester.startGesture(
+      tester.getCenter(find.text('mine')),
+    );
+    await thumb.moveBy(const Offset(40, 0));
+    await thumb.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(tester.getTopLeft(find.text('mine')), mine + const Offset(30, 0));
+    expect(tester.state(find.byType(LinkText).last), same(held));
+    // it goes no further than it needs to, and waits for the finger to come
+    // back as far before it gives up
+    await thumb.moveBy(const Offset(200, 0));
+    await thumb.moveBy(const Offset(-150, 0));
+    await tester.pump();
+    expect(tester.getTopLeft(find.text('mine')), mine + const Offset(64, 0));
+    await thumb.moveBy(const Offset(-60, 0));
+    await thumb.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Replying to'), findsNothing);
+    expect(tester.getTopLeft(find.text('mine')), mine);
+
+    // a mouse selects the text with the same move
+    await tester.drag(
+      message,
+      const Offset(120, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Replying to'), findsNothing);
+    await scene.close();
+  });
+
+  testWidgets('a thumb that starts a scroll sideways scrolls the '
+      'conversation, and moves no message', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    await scene.run(() async {
+      for (var i = 0; i < 30; i++) {
+        await me.send({me.me}, 'message $i');
+      }
+    });
+    await scene.show(me, me.conversations.single);
+
+    final message = find.text('message 27');
+    final place = tester.getTopLeft(message);
+    // further aside than a scroll needs, but not twice as far
+    final thumb = await tester.startGesture(tester.getCenter(message));
+    await thumb.moveBy(const Offset(30, 0));
+    await thumb.moveBy(const Offset(0, 30));
+    await thumb.moveBy(const Offset(80, 60));
+    await tester.pump();
+    expect(find.byIcon(Icons.reply), findsNothing);
+    await thumb.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Replying to'), findsNothing);
+    expect(tester.getTopLeft(message).dx, place.dx);
+    expect(tester.getTopLeft(message).dy, greaterThan(place.dy));
     await scene.close();
   });
 
@@ -508,7 +701,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(shown('the answer'), findsOneWidget);
 
-    await scene.openMenu('Message actions', beside: 'the answer');
+    await scene.openMessageMenu(of: 'the answer');
     await scene.pick('Go to the original message');
     expect(shown('the answer'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -554,7 +747,7 @@ void main() {
     await scene.show(me, conversation);
     await tester.pumpAndSettle();
 
-    await scene.openMenu('Message actions');
+    await scene.openMessageMenu();
     await tester.tap(find.byTooltip('Other reactions'));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.pets));
@@ -605,12 +798,16 @@ void main() {
       me.conversationWith({me.me}),
       onOpen: (to) => opened = to,
     );
-    final link = tester
-        .widgetList<SelectableText>(find.byType(SelectableText))
-        .expand((text) => text.textSpan?.children ?? const <InlineSpan>[])
-        .cast<TextSpan>()
-        .singleWhere((span) => span.recognizer != null);
-    (link.recognizer! as TapGestureRecognizer).onTap!();
+    final links = <TapGestureRecognizer>[];
+    for (final text in tester.widgetList<Text>(find.byType(Text))) {
+      text.textSpan?.visitChildren((span) {
+        if (span case TextSpan(:final TapGestureRecognizer recognizer)) {
+          links.add(recognizer);
+        }
+        return true;
+      });
+    }
+    links.single.onTap!();
     expect(opened!.id, me.conversationWith({carol}).id);
     await scene.close();
   });
@@ -629,7 +826,7 @@ void main() {
     await scene.show(me, withBob, onOpen: (to) => opened = to);
     expect(find.text('the news'), findsOneWidget);
 
-    await scene.openMenu('Message actions');
+    await scene.openMessageMenu();
     await scene.pick('Forward');
     expect(find.text('Forward to'), findsOneWidget);
     final offered = find.descendant(
@@ -663,7 +860,7 @@ void main() {
     final conversation = me.conversations.single;
     await scene.show(me, conversation);
 
-    await scene.openMenu('Message actions', beside: 'one');
+    await scene.openMessageMenu(of: 'one');
     await scene.pick('Delete');
     expect(tester.takeException(), isNull);
     await tester.tap(find.widgetWithText(TextButton, 'Delete for me'));
@@ -671,7 +868,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
 
-    await scene.openMenu('Message actions', beside: 'two');
+    await scene.openMessageMenu(of: 'two');
     await scene.pick('Delete');
     await tester.tap(find.widgetWithText(FilledButton, 'Delete for everyone'));
     await scene.until(() => bob.conversations.single.messages.length == 1);
@@ -687,7 +884,7 @@ void main() {
     await scene.run(() => me.send({bob.me}, 'a question'));
     final conversation = me.conversations.single;
     await scene.show(me, conversation);
-    await scene.openMenu('Message actions');
+    await scene.openMessageMenu();
     await scene.pick('Reply');
     await tester.enterText(find.byType(TextField), 'an answer');
     await tester.pump();
@@ -720,7 +917,7 @@ void main() {
     var removed = false;
     await scene.show(me, conversation, onRemoved: () => removed = true);
 
-    await scene.openMenu('Message actions');
+    await scene.openMessageMenu();
     await scene.pick('Delete');
     expect(
       find.text('It leaves all your devices. The others keep it.'),

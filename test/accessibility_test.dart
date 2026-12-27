@@ -199,7 +199,7 @@ void main() {
       await tester.pumpAndSettle();
       await expectName(find.byType(TextField).last, 'Message');
 
-      await tester.tap(find.byTooltip('Message actions').last);
+      await tester.longPress(find.text('message 5'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Forward'));
       await tester.pumpAndSettle();
@@ -256,7 +256,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Carol'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Message actions').last);
+      await tester.longPress(find.text('message 5'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Forward'));
       await tester.pumpAndSettle();
