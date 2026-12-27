@@ -709,13 +709,11 @@ void main() {
     );
     final none = find.text(
       'You have not chosen any. '
-      'iolite uses these: blossom.yakihonne.com, nostr.download.',
+      'iolite uses these: nostr.download, blossom.ditto.pub.',
     );
     await until(
-      () => find
-          .text('blossom.yakihonne.com, nostr.download')
-          .evaluate()
-          .isNotEmpty,
+      () =>
+          find.text('nostr.download, blossom.ditto.pub').evaluate().isNotEmpty,
     );
     await _tapList(tester, 'Sending files');
     expect(none, findsOneWidget);
