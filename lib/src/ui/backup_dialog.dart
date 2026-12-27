@@ -3,9 +3,11 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../browser_page.dart';
 import '../data_keys/data_key_list.dart';
 import '../services.dart';
 import '../signers/signer_codec.dart';
+import 'add_to_home_screen.dart';
 import 'l10n.dart';
 import 'secret_box.dart';
 
@@ -43,6 +45,10 @@ bool canBackUp(Session session) =>
 /// holds.
 String backUpLabel(Session session, AppLocalizations l10n) =>
     holdsIdentityKey(session) ? l10n.backUpAccount : l10n.backUpDataKey;
+
+/// Whether the browser may erase the only keys of the account.
+bool mayBeErased(Session session) =>
+    session.identityBackupDue && BrowserPage.current.isErasedUnvisited;
 
 /// Gives the user one text to keep, with every key of their account that
 /// iolite holds.
@@ -92,6 +98,8 @@ class _BackupDialogState extends State<_BackupDialog> {
                     when widget.session.backupDue &&
                         !widget.session.identityBackupDue =>
                   l10n.backupWhyOwnKey,
+                true when BrowserPage.current.isErasedUnvisited =>
+                  l10n.backupWhyErasable,
                 true when kIsWeb => l10n.backupWhyInBrowser,
                 true => l10n.backupWhy,
               }),
@@ -105,6 +113,8 @@ class _BackupDialogState extends State<_BackupDialog> {
                 onCopied: () => setState(() => _copied = true),
                 prominent: true,
               ),
+              if (_copied && whole && BrowserPage.current.belongsOnHomeScreen)
+                const AddToHomeScreenButton(bringsAccount: true),
             ],
           ),
         ),

@@ -133,6 +133,27 @@
   "@openInstalledApp": {
     "description": "On the web, button that opens the address of that user in iolite or another messaging app of the device"
   },
+  "homeScreenOffer": "On the home screen, iolite can tell you about new messages, and the browser does not erase your account.",
+  "@homeScreenOffer": {
+    "description": "On the first screen, in a browser of an iPhone or an iPad"
+  },
+  "addToHomeScreen": "Add to the home screen",
+  "homeScreenShare": "In Safari, open \"Share\", at the bottom of the screen or in the menu next to the address.",
+  "@homeScreenShare": {
+    "description": "First step to add iolite to the home screen. Quotes the button of Safari as Apple translates it"
+  },
+  "homeScreenAdd": "Choose \"Add to Home Screen\". You may have to show more actions first.",
+  "@homeScreenAdd": {
+    "description": "Second step. Quotes the entry of the share sheet as Apple translates it"
+  },
+  "homeScreenStart": "Open iolite from the home screen, and start there.",
+  "@homeScreenStart": {
+    "description": "Last step, for someone who has no account yet"
+  },
+  "homeScreenRestore": "Open iolite from the home screen, choose \"I already have an account\" and paste the backup.",
+  "@homeScreenRestore": {
+    "description": "Last step, for someone who takes their account there. Quotes haveKey"
+  },
   "notCreated": "Not created: {error}",
   "@notCreated": {
     "placeholders": {
@@ -705,6 +726,10 @@
   "notBackedUpYet": "Not backed up yet",
   "backedUp": "Backed up",
   "backupNotice": "This account is only on this device. Back it up so you don't lose it.",
+  "backupNoticeErasable": "This browser may erase the account if you go a week without opening iolite. Back it up so you don't lose it.",
+  "@backupNoticeErasable": {
+    "description": "Takes the place of backupNotice in Safari, which erases the data of a site after seven days of use without a visit"
+  },
   "ownKeyBackupNotice": "Your Nostr key alone does not bring back the messages you sent. Back up the whole account.",
   "@ownKeyBackupNotice": {
     "description": "Takes the place of backupNotice for someone who logged in with their own nsec"
@@ -714,6 +739,10 @@
   "backupWhyInBrowser": "iolite keeps the keys of this account in this browser only. If you clear its data without a backup, nobody can give you the account back.",
   "@backupWhyInBrowser": {
     "description": "Takes the place of backupWhy on the web"
+  },
+  "backupWhyErasable": "iolite keeps the keys of this account in this browser only, which may erase them if you go a week without opening iolite. Without a backup, nobody can give you the account back.",
+  "@backupWhyErasable": {
+    "description": "Takes the place of backupWhyInBrowser there"
   },
   "backupWhyOwnKey": "The copy of the messages you sent, your drafts and what you have read open with a second key, which iolite made. It is only on this device: the key you logged in with is not enough to get them back.",
   "@backupWhyOwnKey": {

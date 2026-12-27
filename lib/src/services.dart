@@ -21,6 +21,7 @@ import 'package:http/http.dart' as http;
 
 import '../l10n/app_localizations.dart';
 import 'allowlist.dart';
+import 'browser_page.dart';
 import 'calls/call_alerts.dart';
 import 'calls/call_relays.dart';
 import 'calls/call_sounds.dart';
@@ -115,7 +116,7 @@ class Services {
 
   final _bunkerAuthUrls = StreamController<String>.broadcast();
 
-  final links = NostrLinks();
+  final NostrLinks links;
 
   final shares = Shares();
 
@@ -212,6 +213,7 @@ class Services {
     required this.giftWrap,
     required this.language,
     required this.hiddenAddress,
+    required this.links,
     required this.allowlist,
     required this.lists,
     required this._verifier,
@@ -274,6 +276,7 @@ class Services {
     final settings = await openLocalStore('iolite_settings');
     final language = await Language.load(settings);
     final hiddenAddress = await HiddenAddress.load(settings);
+    final links = await NostrLinks.load(settings);
 
     late final Services services;
     final queueStore = await openLocalStore('iolite_queue');
@@ -347,6 +350,7 @@ class Services {
       ),
       language: language,
       hiddenAddress: hiddenAddress,
+      links: links,
       allowlist: allowlistSource == ''
           ? null
           : Allowlist(
@@ -801,6 +805,9 @@ class Services {
     final next = session.value = signer == null
         ? null
         : Session(this, signer, onChat: _followChat);
+    if (next != null) {
+      unawaited(BrowserPage.keepStorage(mayAskUser: isNew));
+    }
     final before = _sessionChange;
     return _sessionChange = () async {
       // a change that failed must not hold back the next ones

@@ -212,7 +212,11 @@ class _HomeScreenState extends State<HomeScreen> {
               onOpen: _openAbove,
               calls: widget.calls,
               given: given,
-              nameOffer: NameBar(widget.session),
+              // the home screen, which says it too, is out of sight
+              nameOffer: NameBar(
+                widget.session,
+                next: ErasureBar(widget.session),
+              ),
             ),
           ),
         ),
@@ -553,26 +557,29 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 children: [
                   ...problems,
-                  if (conversations.isNotEmpty) ...[
-                    if (_pushStopped) _pushNotice(isOffer: false),
-                    // first: whoever just wrote waits for an answer
-                    if (problems.isEmpty && _offersPush)
-                      _pushNotice(isOffer: true)
-                    else if (widget.session.backupDue)
-                      _Notice(
-                        axis: widget.session.identityBackupDue
-                            ? KeyAxis.identity
-                            : KeyAxis.data,
-                        text: widget.session.identityBackupDue
-                            ? l10n.backupNotice
-                            : holdsIdentityKey(widget.session)
-                            ? l10n.ownKeyBackupNotice
-                            : l10n.dataKeyBackupNotice,
-                        action: l10n.backUp,
-                        onAction: () =>
-                            showBackupDialog(context, widget.session),
-                      ),
-                  ],
+                  if (conversations.isNotEmpty && _pushStopped)
+                    _pushNotice(isOffer: false),
+                  // first: whoever just wrote waits for an answer
+                  if (conversations.isNotEmpty &&
+                      problems.isEmpty &&
+                      _offersPush)
+                    _pushNotice(isOffer: true)
+                  else if (mayBeErased(widget.session) ||
+                      conversations.isNotEmpty && widget.session.backupDue)
+                    _Notice(
+                      axis: widget.session.identityBackupDue
+                          ? KeyAxis.identity
+                          : KeyAxis.data,
+                      text: mayBeErased(widget.session)
+                          ? l10n.backupNoticeErasable
+                          : widget.session.identityBackupDue
+                          ? l10n.backupNotice
+                          : holdsIdentityKey(widget.session)
+                          ? l10n.ownKeyBackupNotice
+                          : l10n.dataKeyBackupNotice,
+                      action: l10n.backUp,
+                      onAction: () => showBackupDialog(context, widget.session),
+                    ),
                 ],
               ),
             ),

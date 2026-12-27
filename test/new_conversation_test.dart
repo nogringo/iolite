@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:dostr_bip340/dostr_bip340.dart';
@@ -10,17 +9,21 @@ import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip05/dostr_nip05.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_zxing/scanner.dart' show BarcodeScanner;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:iolite/src/browser_page.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/people_search.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
+import 'package:iolite/src/storage/local_store.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/l10n.dart';
@@ -501,6 +504,49 @@ void main() {
     ]) {
       expect(NostrLinks.isForPerson(link), isFalse, reason: link);
     }
+  });
+
+  group('the home screen opens iolite with the same address each time', () {
+    final npub = Npub(bob).encode();
+    late LocalStore store;
+
+    setUp(() {
+      store = SqliteLocalStore.inMemory();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    });
+    tearDown(() async {
+      debugDefaultTargetPlatformOverride = null;
+      BrowserPage.current = const BrowserPage();
+      await store.close();
+    });
+
+    Future<NostrLinks> launch() async =>
+        (await NostrLinks.load(store))..launchedWith(npub);
+
+    test('and the invitation counts until it was opened', () async {
+      BrowserPage.current = const BrowserPage(
+        isWebKit: true,
+        isInstalled: true,
+      );
+      expect((await launch()).value, npub);
+      final links = await launch();
+      expect(links.take(), npub);
+      await pumpEventQueue();
+
+      final next = await launch();
+      expect(next.value, isNull);
+      // another one, while it runs
+      final information = RouteInformation(uri: Uri.parse(npub));
+      await next.didPushRouteInformation(information);
+      expect(next.value, npub);
+    });
+
+    test('but in a tab, whoever opens it again wants it again', () async {
+      BrowserPage.current = const BrowserPage(isWebKit: true);
+      expect((await launch()).take(), npub);
+      await pumpEventQueue();
+      expect((await launch()).value, npub);
+    });
   });
 
   test('a new address of the page counts when it names someone', () async {

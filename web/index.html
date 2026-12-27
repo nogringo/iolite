@@ -55,7 +55,15 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
 
   <title>iolite</title>
-  <link rel="manifest" href="manifest.json">
+  <script>
+    // On an iPhone, a manifest without a start_url: the home screen then keeps
+    // the whole address, with who invites after the #. Safari reads the first
+    // one it finds, so the page never has the other.
+    const manifest = document.createElement('link');
+    manifest.rel = 'manifest';
+    manifest.href = navigator.standalone === undefined ? 'manifest.json' : 'manifest-ios.json';
+    document.head.append(manifest);
+  </script>
 
   <!-- For the loading screen: Flutter puts its own in its place. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

@@ -2,9 +2,11 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../browser_page.dart';
 import '../config.dart';
 import '../profiles.dart';
 import '../services.dart';
+import 'add_to_home_screen.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
@@ -112,6 +114,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 24),
+              if (BrowserPage.current.belongsOnHomeScreen &&
+                  _services.session.value == null) ...[
+                const HomeScreenOffer(),
+                const SizedBox(height: 24),
+              ],
               OutlinedButton(
                 onPressed: _busy ? null : _signIn,
                 child: Text(l10n.haveKey),

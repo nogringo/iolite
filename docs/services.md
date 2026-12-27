@@ -350,7 +350,7 @@ In a browser, the same steps go through a service worker, [web/push_sw.js](../we
 - The browser asks the user to allow notifications only right after a tap, so iolite asks before it looks at the relays.
 - The worker passes each push to the pages of iolite that are open. With none in front, it shows a notification that says only that a message came. A page in the background opens the message and replaces it with who wrote and what, as on Android.
 - Safari, and every browser of an iPhone, takes the subscription back after three pushes that show nothing. There the worker shows one for a moment even when iolite is in front, and when the callback comes.
-- An iPhone gives push only to iolite added to the home screen. Elsewhere on it, the notifications are not offered.
+- An iPhone gives push only to iolite added to the home screen. Elsewhere on it, the notifications are not offered. The first screen [offers the home screen](data-keys.md#new-account) instead.
 
 On iOS and macOS, Apple delivers the pushes, to the app iolite ([apple/](../apple/)):
 

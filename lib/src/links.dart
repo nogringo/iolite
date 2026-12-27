@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:app_links/app_links.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'browser_page.dart';
 import 'config.dart';
 import 'profiles.dart';
+import 'storage/local_store.dart';
 
 /// The web page where anyone can write to [pubkey], with or without an account.
 /// The server of the page is not told what follows the #.
@@ -20,16 +24,27 @@ bool _isOfApp(Uri uri) => uri.host == Uri.parse(appUrl).host;
 /// open it: a `nostr:` one (NIP-21), an [invitationOf] someone, or on the web
 /// what follows the # in the address of the page.
 class NostrLinks extends ValueNotifier<String?> with WidgetsBindingObserver {
-  NostrLinks() : super(null);
+  NostrLinks([this._store, this._opened]) : super(null);
 
+  static Future<NostrLinks> load(LocalStore store) async =>
+      NostrLinks(store, await store.read(Tables.state, _openedKey));
+
+  static const _openedKey = 'opened_launch_link';
   static final _person = RegExp('^/?(?:npub|nprofile)1');
+
+  final LocalStore? _store;
+
+  /// The invitation iolite was added to the home screen with, once it was
+  /// opened.
+  final String? _opened;
+  String? _launch;
 
   /// Listens where iolite is registered for these links. On the web, it has to
   /// come before the app, which would look for a screen of that name.
   void listen() {
     if (kIsWeb) {
       final binding = WidgetsBinding.instance..addObserver(this);
-      _takeRoute(binding.platformDispatcher.defaultRouteName);
+      launchedWith(binding.platformDispatcher.defaultRouteName);
       // the navigator writes its own route there in the first frame
       binding.addPostFrameCallback((_) {
         _showInAddressBar();
@@ -59,7 +74,17 @@ class NostrLinks extends ValueNotifier<String?> with WidgetsBindingObserver {
   String? take() {
     final link = value;
     value = null;
+    if (link != null && link == _launch && BrowserPage.current.isOnHomeScreen) {
+      unawaited(_store?.write(Tables.state, {_openedKey: link}));
+    }
     return link;
+  }
+
+  @visibleForTesting
+  void launchedWith(String route) {
+    if (route == _opened) return;
+    _launch = route;
+    _takeRoute(route);
   }
 
   /// The address of the page changed while iolite is open.

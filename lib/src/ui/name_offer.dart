@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../profile_editor.dart';
 import '../profiles.dart';
 import '../services.dart';
+import 'backup_dialog.dart';
 import 'chat_view.dart' show ComposerBar;
 import 'edit_profile_screen.dart';
 import 'l10n.dart';
@@ -44,48 +45,100 @@ class NameOffer extends StatelessWidget {
 class NameBar extends StatelessWidget {
   final Session session;
 
-  const NameBar(this.session, {super.key});
+  /// What takes its place once the name is settled.
+  final Widget next;
+
+  const NameBar(this.session, {super.key, this.next = const SizedBox.shrink()});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
     builder: (context, _) {
       final editor = session.profile;
-      if (editor == null || session.nameDeclined) {
-        return const SizedBox.shrink();
-      }
+      if (editor == null || session.nameDeclined) return next;
       final l10n = context.l10n;
       return _WhileNameless(
         editor: editor,
         profiles: session.services.profiles,
+        otherwise: next,
         builder: (context, isSure) => !isSure
             ? const SizedBox.shrink()
-            : ComposerBar(
-                // a long label goes under the text
-                text: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 16,
-                  children: [
-                    Text(l10n.namelessNotice),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: () => openProfile(context, editor),
-                      child: Text(l10n.addYourName),
-                    ),
-                  ],
-                ),
-                action: IconButton(
-                  tooltip: l10n.dismiss,
-                  icon: const Icon(Icons.close, size: 20),
-                  onPressed: session.declineName,
-                ),
+            : _OfferBar(
+                text: l10n.namelessNotice,
+                action: l10n.addYourName,
+                onAction: () => openProfile(context, editor),
+                onDismiss: session.declineName,
               ),
       );
     },
+  );
+}
+
+/// Says in a conversation that the browser may erase the account, to someone
+/// an invitation brought there. It comes back with the next conversation.
+class ErasureBar extends StatefulWidget {
+  final Session session;
+
+  const ErasureBar(this.session, {super.key});
+
+  @override
+  State<ErasureBar> createState() => _ErasureBarState();
+}
+
+class _ErasureBarState extends State<ErasureBar> {
+  var _isDismissed = false;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) => _isDismissed || !mayBeErased(widget.session)
+        ? const SizedBox.shrink()
+        : _OfferBar(
+            text: context.l10n.backupNoticeErasable,
+            action: context.l10n.backUp,
+            onAction: () => showBackupDialog(context, widget.session),
+            onDismiss: () => setState(() => _isDismissed = true),
+          ),
+  );
+}
+
+class _OfferBar extends StatelessWidget {
+  final String text;
+  final String action;
+  final VoidCallback onAction;
+  final VoidCallback onDismiss;
+
+  const _OfferBar({
+    required this.text,
+    required this.action,
+    required this.onAction,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) => ComposerBar(
+    // a long label goes under the text
+    text: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 16,
+      children: [
+        Text(text),
+        TextButton(
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+          ),
+          onPressed: onAction,
+          child: Text(action),
+        ),
+      ],
+    ),
+    action: IconButton(
+      tooltip: context.l10n.dismiss,
+      icon: const Icon(Icons.close, size: 20),
+      onPressed: onDismiss,
+    ),
   );
 }
 
@@ -96,10 +149,14 @@ class _WhileNameless extends StatefulWidget {
   final Profiles profiles;
   final Widget Function(BuildContext context, bool isSure) builder;
 
+  /// What shows instead once it has a name, or when nobody knows.
+  final Widget otherwise;
+
   const _WhileNameless({
     required this.editor,
     required this.profiles,
     required this.builder,
+    this.otherwise = const SizedBox.shrink(),
   });
 
   @override
@@ -129,7 +186,7 @@ class _WhileNamelessState extends State<_WhileNameless> {
     builder: (context, _) => FutureBuilder(
       future: _nameless,
       builder: (context, nameless) => nameless.data == false || _hasKnownName
-          ? const SizedBox.shrink()
+          ? widget.otherwise
           : widget.builder(context, nameless.hasData),
     ),
   );

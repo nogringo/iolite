@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/backup.dart';
+import 'package:iolite/src/browser_page.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/link_previews.dart';
@@ -171,6 +172,15 @@ Widget _app(Widget home) => MaterialApp(
   home: home,
 );
 
+void _openIn(BrowserPage page) {
+  final before = BrowserPage.current;
+  BrowserPage.current = page;
+  addTearDown(() => BrowserPage.current = before);
+}
+
+final _onIphone = TargetPlatformVariant.only(TargetPlatform.iOS);
+final _onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
+
 void main() {
   late _Services services;
   String? copied;
@@ -245,6 +255,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(services.created, 1);
       expect(services.links.value, isNotNull, reason: 'the messages open it');
+    });
+
+    group('offers the home screen', () {
+      final offer = find.text('Add to the home screen');
+
+      testWidgets('in a browser of an iPhone, and still makes an account in '
+          'one tap', (tester) async {
+        _openIn(const BrowserPage(isWebKit: true));
+        await tester.pumpWidget(_app(LoginScreen(services: services)));
+        await tester.tap(offer);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('"Add to Home Screen"'), findsOneWidget);
+        expect(find.textContaining('and start there'), findsOneWidget);
+        expect(find.textContaining('paste the backup'), findsNothing);
+
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Get started'));
+        await tester.pumpAndSettle();
+        expect(services.created, 1);
+      }, variant: _onIphone);
+
+      testWidgets('not where iolite is there already', (tester) async {
+        _openIn(const BrowserPage(isWebKit: true, isInstalled: true));
+        await tester.pumpWidget(_app(LoginScreen(services: services)));
+        expect(offer, findsNothing);
+      }, variant: _onIphone);
+
+      testWidgets('not in the app', (tester) async {
+        await tester.pumpWidget(_app(LoginScreen(services: services)));
+        expect(offer, findsNothing);
+      }, variant: _onIphone);
+
+      testWidgets('not on a Mac', (tester) async {
+        _openIn(const BrowserPage(isWebKit: true));
+        await tester.pumpWidget(_app(LoginScreen(services: services)));
+        expect(offer, findsNothing);
+      }, variant: _onMac);
+
+      testWidgets('in full on a small screen with large text', (tester) async {
+        _openIn(const BrowserPage(isWebKit: true));
+        // the font of the tests is twice as wide as the one of a phone
+        tester.view.physicalSize = const Size(440, 568);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher
+          ..localeTestValue = const Locale('de')
+          ..localesTestValue = const [Locale('de')]
+          ..textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await tester.pumpWidget(_app(LoginScreen(services: services)));
+        final button = find.text('Zum Home-Bildschirm hinzufügen');
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }, variant: _onIphone);
     });
 
     testWidgets('logs in a pasted backup with its data key', (tester) async {
@@ -529,6 +597,96 @@ void main() {
       expect(find.text('Language'), findsNothing);
       expect(tester.takeException(), isNull);
       await close(tester);
+    });
+
+    group('in a browser that may erase it', () {
+      final warning = find.textContaining('This browser may erase the account');
+
+      testWidgets('is told at once, and shown how to move', (tester) async {
+        _openIn(const BrowserPage(isWebKit: true));
+        await open(tester);
+        expect(warning, findsOneWidget);
+
+        await tester.tap(find.text('Back up'));
+        await settle(tester);
+        expect(find.textContaining('which may erase them'), findsOneWidget);
+        // the way there starts with the backup
+        expect(find.text('Add to the home screen'), findsNothing);
+        await tester.tap(find.text('Copy the backup'));
+        await settle(tester);
+        await tester.ensureVisible(find.text('Add to the home screen'));
+        await tester.tap(find.text('Add to the home screen'));
+        await settle(tester);
+        expect(find.textContaining('paste the backup'), findsOneWidget);
+        await tester.tap(find.text('Close'));
+        await settle(tester);
+
+        await tester.tap(find.text('I saved it'));
+        await settle(tester);
+        expect(warning, findsNothing);
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      }, variant: _onIphone);
+
+      testWidgets('is told on a Mac too, which has no home screen', (
+        tester,
+      ) async {
+        _openIn(const BrowserPage(isWebKit: true));
+        await open(tester);
+        await tester.tap(find.text('Back up'));
+        await settle(tester);
+        await tester.tap(find.text('Copy the backup'));
+        await settle(tester);
+        expect(find.text('I saved it'), findsOneWidget);
+        expect(find.text('Add to the home screen'), findsNothing);
+        await close(tester);
+      }, variant: _onMac);
+
+      testWidgets('is told nothing once iolite is on the home screen', (
+        tester,
+      ) async {
+        _openIn(const BrowserPage(isWebKit: true, isInstalled: true));
+        await open(tester);
+        expect(warning, findsNothing);
+        await close(tester);
+      }, variant: _onIphone);
+
+      testWidgets('is told nothing for an identity that is elsewhere', (
+        tester,
+      ) async {
+        _openIn(const BrowserPage(isWebKit: true));
+        await open(tester, brought: true);
+        expect(warning, findsNothing);
+        await close(tester);
+      }, variant: _onIphone);
+
+      testWidgets('is told in the conversation of an invitation, after the '
+          'name', (tester) async {
+        _openIn(const BrowserPage(isWebKit: true));
+        await open(tester, size: const Size(320, 568));
+        links.value = Npub(_factory.generateKeyPair().publicKey).encode();
+        await tester.runAsync(() => chat.opened);
+        await settle(tester);
+        await settle(tester);
+        expect(find.text('Others see you without a name.'), findsOneWidget);
+        expect(warning, findsNothing);
+
+        await tester.tap(find.byTooltip('Dismiss'));
+        await settle(tester);
+        expect(find.text('Others see you without a name.'), findsNothing);
+        expect(warning, findsOneWidget);
+        await tester.tap(find.text('Back up'));
+        await settle(tester);
+        expect(find.text('Copy the backup'), findsOneWidget);
+        await tester.tap(find.text('Later'));
+        await settle(tester);
+
+        await tester.tap(find.byTooltip('Dismiss'));
+        await settle(tester);
+        expect(warning, findsNothing);
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      }, variant: _onIphone);
     });
 
     testWidgets('is asked for a backup once it has a message', (tester) async {
