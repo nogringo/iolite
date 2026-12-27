@@ -17,6 +17,7 @@ import 'package:http/testing.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/link_previews.dart';
+import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
@@ -590,6 +591,28 @@ void main() {
       await scene.close();
     },
   );
+
+  testWidgets('the address of someone opens the conversation with them, and '
+      'no browser', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final carol = const Bip340SignerFactory().createWithNewKeyPair().publicKey;
+    await scene.run(() => me.send({me.me}, invitationOf(carol)));
+    Conversation? opened;
+    await scene.show(
+      me,
+      me.conversationWith({me.me}),
+      onOpen: (to) => opened = to,
+    );
+    final link = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .expand((text) => text.textSpan?.children ?? const <InlineSpan>[])
+        .cast<TextSpan>()
+        .singleWhere((span) => span.recognizer != null);
+    (link.recognizer! as TapGestureRecognizer).onTap!();
+    expect(opened!.id, me.conversationWith({carol}).id);
+    await scene.close();
+  });
 
   testWidgets('a message is forwarded to the conversation picked, which then '
       'opens', (tester) async {

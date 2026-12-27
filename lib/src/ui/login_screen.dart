@@ -1,11 +1,16 @@
+import 'package:dostr_nip19/dostr_nip19.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../profiles.dart';
 import '../services.dart';
 import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'language_dialog.dart';
+import 'link_text.dart';
+import 'profile_widgets.dart';
 import 'sign_in_screen.dart';
 import 'theme.dart';
 
@@ -46,7 +51,14 @@ class _LoginScreenState extends State<LoginScreen> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _services.links,
+    builder: (context, link, _) =>
+        _screen(context, inviter: link == null ? null : pubkeyIn(link)),
+  );
+
+  /// The link of [inviter] opens once there is an account to write from.
+  Widget _screen(BuildContext context, {required String? inviter}) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return Scaffold(
@@ -79,6 +91,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 ],
               ),
               const SizedBox(height: 16),
+              if (inviter != null) ...[
+                _Invitation(profiles: _services.profiles, inviter: inviter),
+                const SizedBox(height: 16),
+              ],
               Text(l10n.loginIntro, style: theme.textTheme.bodyLarge),
               const SizedBox(height: 28),
               FilledButton(
@@ -100,6 +116,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: _busy ? null : _signIn,
                 child: Text(l10n.haveKey),
               ),
+              if (kIsWeb && inviter != null) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () =>
+                      openInApp(Uri.parse('nostr:${Npub(inviter).encode()}')),
+                  child: Text(l10n.openInstalledApp),
+                ),
+              ],
               if (_error case final error?) ...[
                 const SizedBox(height: 12),
                 ErrorText(error),
@@ -114,4 +138,33 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+}
+
+class _Invitation extends StatelessWidget {
+  final Profiles profiles;
+  final String inviter;
+
+  const _Invitation({required this.profiles, required this.inviter});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Avatar(profiles: profiles, pubkey: inviter, radius: 24),
+      const SizedBox(width: 14),
+      Expanded(
+        child: ListenableBuilder(
+          listenable: profiles,
+          builder: (context, _) => Text(
+            switch (profiles.known(inviter)?.name) {
+              final name? => context.l10n.invitedBy(name),
+              null => context.l10n.invited,
+            },
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+      ),
+    ],
+  );
 }

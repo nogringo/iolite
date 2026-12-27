@@ -68,7 +68,8 @@ class SearchQuery {
     final folded = [for (final name in names) foldText(name)];
     return _words.every((word) {
       if (folded.any((name) => name.contains(word))) return true;
-      final key = word.startsWith('nostr:') ? word.substring(6) : word;
+      // alone, or at the end of a link
+      final key = word.substring(word.lastIndexOf(RegExp('[:/#]')) + 1);
       return key.startsWith('npub1') &&
           pubkeys.any((pubkey) => Npub(pubkey).encode().startsWith(key));
     });

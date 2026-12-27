@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/main.dart';
 import 'package:iolite/src/language.dart';
+import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/storage/local_store.dart';
@@ -23,6 +24,8 @@ class _Services implements Services {
   final profiles = Profiles(NoProfile());
   @override
   final identities = const [];
+  @override
+  final links = NostrLinks();
   @override
   final calls = fakeCallsOf(FakeCallChat(), FakeCallLinks());
 

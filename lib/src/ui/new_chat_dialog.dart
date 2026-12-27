@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dostr_nip05/dostr_nip05.dart';
-import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
@@ -166,14 +165,8 @@ class _NewChatDialogState extends State<_NewChatDialog> {
 
   static String? _pubkeyOf(String input) {
     if (_hex.hasMatch(input)) return input;
-    try {
-      return switch (Nip19Entity.decode(input)) {
-        Npub(:final pubkey) || Nprofile(:final pubkey) => pubkey,
-        _ => null,
-      };
-    } on FormatException {
-      return null;
-    }
+    // an npub may be the name in a name@domain address
+    return _isAddress(input) ? null : pubkeyIn(input);
   }
 
   static bool _isAddress(String input) =>

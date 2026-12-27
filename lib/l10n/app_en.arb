@@ -117,6 +117,21 @@
   },
   "getStartedHint": "Creates an account right away. Nothing to fill in.",
   "haveKey": "I already have a Nostr key",
+  "invited": "You are invited to talk on iolite.",
+  "@invited": {
+    "description": "On the first screen of someone who opened the address of a user whose name is not known"
+  },
+  "invitedBy": "{name} invites you to talk on iolite.",
+  "@invitedBy": {
+    "description": "The same, with the name of that user",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "openInstalledApp": "Open in an app I already have",
+  "@openInstalledApp": {
+    "description": "On the web, button that opens the address of that user in iolite or another messaging app of the device"
+  },
   "notCreated": "Not created: {error}",
   "@notCreated": {
     "placeholders": {
@@ -216,7 +231,7 @@
     }
   },
   "noConversations": "No conversations yet.",
-  "shareYourAddress": "Share your address: whoever has it can write to you, from iolite or another Nostr messaging app.",
+  "shareYourAddress": "Share your address: whoever opens it can write to you, with nothing to install.",
   "copyYourAddress": "Copy your address",
   "addYourName": "Add your name",
   "writeToSomeone": "Write to someone",
@@ -910,7 +925,7 @@
   "showQrCode": "Show QR code",
   "yourAddress": "Your address",
   "@yourAddress": {
-    "description": "Entry of the account menu that shows the npub and its QR code"
+    "description": "Entry of the account menu that shows the web address where others write to the user, and its QR code"
   },
   "yourNpub": "Your Nostr address (npub)",
   "npubDialogBody": "Whoever has it can write to you. Have them scan this, or send them the address.",

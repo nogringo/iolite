@@ -45,6 +45,8 @@ class _Services implements Services {
   @override
   final hiddenAddress = FakeHiddenAddress();
   @override
+  final links = NostrLinks();
+  @override
   List<String> identities = const [];
 
   var created = 0;
@@ -214,6 +216,34 @@ void main() {
       expect(find.textContaining('no room left'), findsNothing);
     });
 
+    testWidgets('says who invites, by their name once it is read', (
+      tester,
+    ) async {
+      final alice = _factory.generateKeyPair().publicKey;
+      await tester.pumpWidget(_app(LoginScreen(services: services)));
+      expect(find.textContaining('to talk on iolite'), findsNothing);
+
+      services.links.value = Npub(alice).encode();
+      await tester.pumpAndSettle();
+      expect(find.text('You are invited to talk on iolite.'), findsOneWidget);
+
+      services.profiles.show(
+        Nip01Event(
+          pubkey: alice,
+          kind: 0,
+          tags: const [],
+          content: '{"name":"Alice"}',
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Alice invites you to talk on iolite.'), findsOneWidget);
+
+      await tester.tap(find.text('Get started'));
+      await tester.pumpAndSettle();
+      expect(services.created, 1);
+      expect(services.links.value, isNotNull, reason: 'the messages open it');
+    });
+
     testWidgets('logs in a pasted backup with its data key', (tester) async {
       final [identity, data] = [
         _factory.generateKeyPair(),
@@ -309,7 +339,7 @@ void main() {
 
       await tester.tap(find.text('Copy your address'));
       await tester.pump();
-      expect(copied, Npub(chat.me).encode());
+      expect(copied, invitationOf(chat.me));
       expect(tester.takeException(), isNull);
       await close(tester);
     });
@@ -324,7 +354,7 @@ void main() {
 
       await tester.tap(find.text('Copy your address'));
       await tester.pump();
-      expect(copied, Npub(chat.me).encode());
+      expect(copied, invitationOf(chat.me));
       expect(tester.takeException(), isNull);
       await close(tester);
     });
@@ -378,7 +408,7 @@ void main() {
       await tester.tap(find.text('Your address'));
       await settle(tester);
       expect(find.byType(QrCodeView), findsOneWidget);
-      expect(find.text(Npub(chat.me).encode()), findsOneWidget);
+      expect(find.text(invitationOf(chat.me)), findsOneWidget);
       expect(tester.takeException(), isNull);
       await close(tester);
     });

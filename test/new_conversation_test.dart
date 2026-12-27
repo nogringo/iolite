@@ -456,6 +456,7 @@ void main() {
       'nostr://$npub',
       'NOSTR:${npub.toUpperCase()}',
       'https://njump.me/$npub?from=qr',
+      invitationOf(bob),
       'nostr:${Nprofile(pubkey: bob, relays: [RelayUrl.parse('wss://relay.test')]).encode()}',
     ]) {
       expect(pubkeyIn(text), bob, reason: text);
@@ -469,6 +470,35 @@ void main() {
     ]) {
       expect(pubkeyIn(text), isNull, reason: text);
     }
+  });
+
+  test('only a page of iolite invites to write to someone', () {
+    final npub = Npub(bob).encode();
+    expect(inviterIn(Uri.parse(invitationOf(bob))), bob);
+    for (final other in [
+      'https://iolite.uid.ovh/',
+      'https://iolite.uid.ovh/#/',
+      'https://njump.me/#$npub',
+      'nostr:$npub',
+    ]) {
+      expect(inviterIn(Uri.parse(other)), isNull, reason: other);
+    }
+  });
+
+  test('a new address of the page counts when it names someone', () async {
+    Future<String?> opened(String route) async {
+      final links = NostrLinks();
+      final information = RouteInformation(uri: Uri.parse(route));
+      // or the navigator would look for a screen of that name
+      expect(await links.didPushRouteInformation(information), isTrue);
+      return links.value;
+    }
+
+    final npub = Npub(bob).encode();
+    expect(await opened(npub), npub);
+    expect(await opened('/$npub'), '/$npub');
+    expect(await opened('/'), isNull);
+    expect(await opened('settings'), isNull);
   });
 
   testWidgets('a name@domain address opens the conversation with its key', (
@@ -500,6 +530,15 @@ void main() {
   ) async {
     await openDialog(tester);
     expect(canStart(tester), isFalse);
+
+    await type(tester, invitationOf(carol));
+    expect(chip('Carole Été'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove Carole Été'));
+    await tester.pumpAndSettle();
+
+    // the name in an address, which its domain ties to a key
+    await type(tester, '${Npub(carol).encode()}@example.com');
+    expect(find.byType(InputChip), findsNothing);
 
     await type(tester, 'nostr:${Npub(bob).encode()}');
     expect(chip('Bob'), findsOneWidget);

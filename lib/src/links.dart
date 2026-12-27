@@ -1,14 +1,41 @@
 import 'package:app_links/app_links.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-/// The `nostr:` link (NIP-21) the system last gave iolite, kept until a screen
-/// can open it.
-class NostrLinks extends ValueNotifier<String?> {
+import 'config.dart';
+import 'profiles.dart';
+
+/// The web page where anyone can write to [pubkey], with or without an account.
+/// The server of the page is not told what follows the #.
+String invitationOf(String pubkey) => '$appUrl/#${Npub(pubkey).encode()}';
+
+/// Who [uri] invites to write to, null when it is no [invitationOf] someone.
+String? inviterIn(Uri uri) =>
+    uri.host == Uri.parse(appUrl).host ? pubkeyIn(uri.fragment) : null;
+
+/// The link to a person the system last gave iolite, kept until a screen can
+/// open it: a `nostr:` one (NIP-21), or on the web what follows the # in the
+/// address of the page.
+class NostrLinks extends ValueNotifier<String?> with WidgetsBindingObserver {
   NostrLinks() : super(null);
 
-  /// Listens where iolite is registered for these links.
+  static final _person = RegExp('^/?(?:npub|nprofile)1');
+
+  /// Listens where iolite is registered for these links. On the web, it has to
+  /// come before the app, which would look for a screen of that name.
   void listen() {
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      final binding = WidgetsBinding.instance..addObserver(this);
+      _takeRoute(binding.platformDispatcher.defaultRouteName);
+      // the navigator writes its own route there in the first frame
+      binding.addPostFrameCallback((_) {
+        _showInAddressBar();
+        addListener(_showInAddressBar);
+      });
+      return;
+    }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android || TargetPlatform.iOS || TargetPlatform.macOS:
         AppLinks().stringLinkStream
@@ -24,4 +51,22 @@ class NostrLinks extends ValueNotifier<String?> {
     value = null;
     return link;
   }
+
+  /// The address of the page changed while iolite is open.
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation information) async {
+    _takeRoute('${information.uri}');
+    return true;
+  }
+
+  void _takeRoute(String route) {
+    if (_person.hasMatch(route)) value = route;
+  }
+
+  /// Keeps the link there until it is opened, for a page that is reloaded, or
+  /// opened again in another browser.
+  void _showInAddressBar() => SystemNavigator.routeInformationUpdated(
+    uri: Uri.parse(value ?? '/'),
+    replace: true,
+  );
 }

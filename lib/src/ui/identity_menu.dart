@@ -93,7 +93,7 @@ class IdentityMenu extends StatelessWidget {
           )
         else ...[
           MenuItem(
-            value: () => showNpubDialog(context, session.pubkey),
+            value: () => showAddressDialog(context, session.pubkey),
             child: Text(l10n.yourAddress),
           ),
           if (dot != null)

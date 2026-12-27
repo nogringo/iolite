@@ -21,6 +21,7 @@ import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
 import '../lightning_invoices.dart';
 import '../link_previews.dart';
+import '../links.dart';
 import '../profiles.dart';
 import '../storage/asked_files.dart';
 import '../storage/local_file.dart';
@@ -1103,6 +1104,9 @@ class _ChatViewState extends State<ChatView> {
   }
 
   Future<void> _openLink(Uri uri) async {
+    if ((inviterIn(uri), widget.onOpen) case (final pubkey?, final onOpen?)) {
+      return onOpen(_chat.conversationWith({pubkey}));
+    }
     final l10n = context.l10n;
     final opened = await openLink(uri);
     if (mounted) setState(() => _error = opened ? null : l10n.linkNotOpened);

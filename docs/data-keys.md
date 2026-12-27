@@ -504,6 +504,8 @@ On both, the screen is covered as soon as another app takes over, so the app swi
 
 ### Links and QR codes
 
+The address a user shares, copied or as a QR code, is a page of the web version: `https://iolite.uid.ovh/#npub1...`. Whoever opens it writes to them from there, with nothing to install: the first screen says who invites, and the conversation opens once the account exists. The browser does not send what follows the `#`, so the server of the page does not learn who is written to. The link stays in the address bar until it is opened, for a page that is reloaded or moved to another browser. A `nostr:` link on that screen leads to an app the device already has. In a message, iolite opens such an address by itself. The npub and its `nostr:` QR code, for other Nostr apps, are in Advanced.
+
 iolite takes the `nostr:` links (NIP-21) of people, `npub` and `nprofile`, on Android, iOS and macOS. Android only offers it those. The two others give it every `nostr:` link, and it says so for one it cannot open.
 
 A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp), which is open source and the same on every platform. iolite uses nothing of ML Kit nor of Google Play services, on purpose: ML Kit is proprietary and reports its use to Google. On the web, the reader is served with iolite and not by a CDN, whose script could read the keys the page holds.
@@ -528,4 +530,4 @@ A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxin
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
 - **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes, alone or with all the others.
 - **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself that a server did not delete in time, and the picture of the profile. A data key that another device holds alone asks nothing. When the private relays could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.
-- **Links, past the first version.** Windows, Linux and the web do not give iolite the `nostr:` links.
+- **Links, past the first version.** Windows, Linux and the web do not give iolite the `nostr:` links. The address of a user opens the browser even where iolite is installed: the system would have to know that the app and the domain go together (App Links on Android, universal links on iOS and macOS).

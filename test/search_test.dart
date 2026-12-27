@@ -1,6 +1,7 @@
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/search.dart';
+import 'package:iolite/src/links.dart';
 
 void main() {
   test('a search ignores case and accents', () {
@@ -33,6 +34,7 @@ void main() {
 
     expect(finds(npub), isTrue);
     expect(finds('nostr:$npub'), isTrue);
+    expect(finds(invitationOf(pubkeys.last)), isTrue);
     expect(finds(npub.substring(0, 12)), isTrue);
     expect(finds('bob $npub'), isTrue);
     expect(finds(Npub('da' * 32).encode()), isFalse);

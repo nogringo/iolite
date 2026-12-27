@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:dostr_core/dostr_core.dart' show SignerRequestException;
-import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1459,14 +1458,14 @@ class _WelcomeState extends State<_Welcome> {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final session = widget.session;
-    final npub = Npub(session.pubkey).encode();
+    final address = invitationOf(session.pubkey);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (session.profile case final editor?)
           _NameOffer(editor: editor, profiles: session.services.profiles),
         if (widget.wide) ...[
-          Center(child: QrCodeView(data: 'nostr:$npub')),
+          Center(child: QrCodeView(data: address)),
           const SizedBox(height: 20),
         ] else ...[
           Semantics(
@@ -1482,7 +1481,7 @@ class _WelcomeState extends State<_Welcome> {
         Text(l10n.shareYourAddress, textAlign: TextAlign.center),
         const SizedBox(height: 16),
         CopyButton(
-          text: npub,
+          text: address,
           label: l10n.copyYourAddress,
           copied: _copied,
           onCopied: () => setState(() => _copied = true),
@@ -1493,7 +1492,7 @@ class _WelcomeState extends State<_Welcome> {
           OutlinedButton.icon(
             icon: const Icon(Icons.qr_code, size: 18),
             label: Text(l10n.showQrCode),
-            onPressed: () => showNpubDialog(context, session.pubkey),
+            onPressed: () => showAddressDialog(context, session.pubkey),
           ),
           const SizedBox(height: 8),
         ],
