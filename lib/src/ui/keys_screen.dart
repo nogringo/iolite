@@ -19,6 +19,7 @@ import '../services.dart';
 import '../signers/signer_codec.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
+import 'data_key_dialog.dart';
 import 'file_servers_dialog.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
@@ -29,7 +30,6 @@ import 'profile_widgets.dart';
 import 'relay_note.dart';
 import 'relay_tile.dart';
 import 'relays_dialog.dart';
-import 'signer_form.dart';
 import 'theme.dart';
 
 /// Who signs what, and where the data lives.
@@ -42,56 +42,6 @@ class KeysScreen extends StatelessWidget {
   static const _gutter = 20.0;
 
   Profiles get _profiles => session.services.profiles;
-
-  Future<void> _addKey(
-    BuildContext context, {
-    required String title,
-    required String body,
-    required Future<void> Function(PickedSigner picked) onKey,
-    DataKey? expected,
-  }) => showDialog<void>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(title),
-      contentPadding: const EdgeInsets.fromLTRB(
-        24 - SignerForm.gutter,
-        16,
-        24 - SignerForm.gutter,
-        24,
-      ),
-      content: SizedBox(
-        width: 440 + 2 * SignerForm.gutter,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(padding: SignerForm.inset, child: Text(body)),
-              const SizedBox(height: 12),
-              SignerForm(
-                services: session.services,
-                axis: KeyAxis.data,
-                allowCreate: expected == null,
-                identityPubkey: session.pubkey,
-                expectedPubkey: expected?.pubkey,
-                bunkerUrl: session.list.bunkers[expected?.pubkey]?.url,
-                onSigner: (key) async {
-                  await onKey(key);
-                  if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: Text(dialogContext.l10n.cancel),
-        ),
-      ],
-    ),
-  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -179,15 +129,17 @@ class KeysScreen extends StatelessWidget {
                     npub: Npub(key.pubkey).encode(),
                     dataKey: key,
                     kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
-                    onReach: () => _addKey(
+                    onReach: () => showDataKeyDialog(
                       context,
+                      session,
                       title: l10n.addKeyToDeviceTitle,
                       body: l10n.addKeyToDeviceBody(shortNpub(key.pubkey)),
                       expected: key,
                       onKey: (found) => session.reachDataKey(found.signer),
                     ),
-                    onRotate: () => _addKey(
+                    onRotate: () => showDataKeyDialog(
                       context,
+                      session,
                       title: l10n.replaceKeyTitle,
                       body: l10n.replaceKeyBody,
                       onKey: (next) => session.rotate(
@@ -201,8 +153,9 @@ class KeysScreen extends StatelessWidget {
                   TextButton.icon(
                     icon: const Icon(Icons.add, size: 18),
                     label: Text(l10n.addDataKey),
-                    onPressed: () => _addKey(
+                    onPressed: () => showDataKeyDialog(
                       context,
+                      session,
                       title: l10n.addDataKey,
                       body: l10n.addDataKeyBody,
                       onKey: (key) =>

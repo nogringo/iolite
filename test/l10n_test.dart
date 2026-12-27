@@ -46,8 +46,8 @@ void main() {
     final en = lookupAppLocalizations(const Locale('en'));
     final fr = lookupAppLocalizations(const Locale('fr'));
     final ru = lookupAppLocalizations(const Locale('ru'));
-    expect(en.publishRelays(1), 'Publish 1 relay');
-    expect(en.publishRelays(2), 'Publish 2 relays');
+    expect(en.relaysWithProblem(1), '1 relay has a problem');
+    expect(en.relaysWithProblem(2), '2 relays have a problem');
     expect(fr.unreadCount(1), '1 non lu');
     expect(fr.unreadCount(3), '3 non lus');
     expect(fr.dataSignerWaiting(2), contains('2 demandes'));

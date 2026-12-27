@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
+import 'package:dostr_core/dostr_core.dart' show SignerRequestException;
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,7 @@ import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
 import 'conversation_dialog.dart';
+import 'data_key_dialog.dart';
 import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
@@ -352,6 +354,12 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  void _allowWriting() {
+    final key = _chat.unreachableKeys.firstWhereOrNull((key) => key.isActive);
+    if (key == null) return _openKeys();
+    showWriteFromHereDialog(context, widget.session, key);
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -466,23 +474,23 @@ class _HomeScreenState extends State<HomeScreen> {
         _Notice(
           axis: KeyAxis.identity,
           text: l10n.noDmRelaysNotice,
-          action: l10n.publishRelays(defaultMessageRelays.length),
+          action: l10n.receiveMessages,
           onAction: () => _chat.publishDmRelays(defaultMessageRelays),
         )
-      else if (_chat.messageRelayRefusals.length case final refusing
-          when refusing > 0)
-        _Notice(
+      else if (_chat.messageRelayRefusals.isNotEmpty)
+        _RepairNotice(
+          key: const ValueKey(KeyAxis.identity),
           axis: KeyAxis.identity,
-          text: l10n.messageRelaysRefuseNotice(refusing),
-          action: l10n.seeRelays,
-          onAction: _openKeys,
+          text: l10n.messagesMissingNotice,
+          onRepair: widget.session.relayRepair.repairMessages,
+          onDetails: _openKeys,
         ),
       if (!_chat.canWrite)
         _Notice(
           axis: KeyAxis.data,
           text: l10n.readOnlyNotice,
-          action: l10n.addKey,
-          onAction: _openKeys,
+          action: l10n.allowWriting,
+          onAction: _allowWriting,
         ),
       if (widget.session.relaysProblem != null)
         _Notice(
@@ -491,14 +499,21 @@ class _HomeScreenState extends State<HomeScreen> {
           action: l10n.tryAgain,
           onAction: widget.session.refreshDataRelays,
         )
-      else if (_chat.dataRelayRefusals.length case final refusing
-          when refusing > 0)
-        _Notice(
-          axis: KeyAxis.data,
-          text: l10n.dataRelaysRefuseNotice(refusing),
-          action: l10n.seeRelays,
-          onAction: _openKeys,
-        ),
+      else if (_chat.dataRelayRefusals.isNotEmpty)
+        widget.session.relayRepair.canRepairData
+            ? _RepairNotice(
+                key: const ValueKey(KeyAxis.data),
+                axis: KeyAxis.data,
+                text: l10n.copyIncompleteNotice,
+                onRepair: widget.session.relayRepair.repairData,
+                onDetails: _openKeys,
+              )
+            : _Notice(
+                axis: KeyAxis.data,
+                text: l10n.copyIncompleteNotice,
+                action: l10n.details,
+                onAction: _openKeys,
+              ),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -1262,7 +1277,12 @@ class _Notice extends StatelessWidget {
   final KeyAxis axis;
   final String text;
   final String action;
-  final VoidCallback onAction;
+
+  /// Null while it runs.
+  final VoidCallback? onAction;
+
+  /// Explains the notice to who knows about keys and relays.
+  final VoidCallback? onDetails;
   final VoidCallback? onDismiss;
 
   const _Notice({
@@ -1270,30 +1290,132 @@ class _Notice extends StatelessWidget {
     required this.text,
     required this.action,
     required this.onAction,
+    this.onDetails,
     this.onDismiss,
   });
 
+  /// What a text button keeps before its label.
+  static const _buttonPadding = 12.0;
+
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    child: _ClearOfNotch(
-      padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
-      child: Row(
-        children: [
-          KeyMark(axis),
-          const SizedBox(width: 14),
-          Expanded(child: Text(text)),
-          TextButton(onPressed: onAction, child: Text(action)),
-          if (onDismiss != null)
-            IconButton(
-              tooltip: context.l10n.dismiss,
-              icon: const Icon(Icons.close, size: 20),
-              onPressed: onDismiss,
+  Widget build(BuildContext context) {
+    final button = TextButton(onPressed: onAction, child: Text(action));
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: _ClearOfNotch(
+        padding: EdgeInsets.fromLTRB(18, 12, 8, onDetails == null ? 12 : 4),
+        child: Row(
+          crossAxisAlignment: onDetails == null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+          children: [
+            Padding(
+              // in the middle of the first line of the text
+              padding: EdgeInsets.only(top: onDetails == null ? 0 : 5),
+              child: KeyMark(axis),
             ),
-        ],
+            const SizedBox(width: 14),
+            if (onDetails == null) ...[
+              Expanded(child: Text(text)),
+              button,
+            ] else
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(text),
+                    Transform.translate(
+                      offset: Offset(
+                        Directionality.of(context) == TextDirection.ltr
+                            ? -_buttonPadding
+                            : _buttonPadding,
+                        0,
+                      ),
+                      child: Wrap(
+                        children: [
+                          button,
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                            onPressed: onDetails,
+                            child: Text(context.l10n.details),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (onDismiss != null)
+              IconButton(
+                tooltip: context.l10n.dismiss,
+                icon: const Icon(Icons.close, size: 20),
+                onPressed: onDismiss,
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+}
+
+/// A problem that iolite solves once the user asks. The notice goes away with
+/// the problem.
+class _RepairNotice extends StatefulWidget {
+  final KeyAxis axis;
+  final String text;
+  final Future<void> Function() onRepair;
+  final VoidCallback onDetails;
+
+  const _RepairNotice({
+    super.key,
+    required this.axis,
+    required this.text,
+    required this.onRepair,
+    required this.onDetails,
+  });
+
+  @override
+  State<_RepairNotice> createState() => _RepairNoticeState();
+}
+
+class _RepairNoticeState extends State<_RepairNotice> {
+  var _isBusy = false;
+  String? _failure;
+
+  Future<void> _repair() async {
+    final l10n = context.l10n;
+    setState(() {
+      _isBusy = true;
+      _failure = null;
+    });
+    try {
+      await widget.onRepair();
+    } on SignerRequestException catch (e) {
+      _failure = l10n.signerDidNotAnswer('$e');
+    } on Exception {
+      _failure = l10n.repairFailed;
+    }
+    if (mounted) setState(() => _isBusy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Semantics(
+      liveRegion: _isBusy || _failure != null,
+      child: _Notice(
+        axis: widget.axis,
+        text: _failure ?? widget.text,
+        action: _isBusy ? l10n.repairing : l10n.repair,
+        onAction: _isBusy ? null : _repair,
+        onDetails: widget.onDetails,
+      ),
+    );
+  }
 }
 
 /// How to be written to, and how to write first, for who has no conversation.

@@ -11,6 +11,7 @@ import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/relay_repair.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/data_relays_screen.dart';
 import 'package:iolite/src/ui/home_screen.dart';
@@ -51,9 +52,18 @@ class _Session extends Session {
   MessageRelayChecks get messageRelayChecks => NoDoubts(services.relayManager);
 
   @override
+  RelayRepair get relayRepair => _repair;
+
+  late final _repair = RelayRepair(
+    this,
+    forData: (recommended: const [], others: const []),
+  );
+
+  @override
   Future<void> setDataRelays(List<RelayUrl> relays) async {
     if (failure case final failure?) throw failure;
     saved.add(relays);
+    if (status == SessionStatus.ready) chat!.setDataRelays(relays);
   }
 }
 
@@ -195,7 +205,7 @@ void main() {
   testWidgets('a relay that refuses the data key shows on both screens, '
       'until it takes it', (tester) async {
     await show(tester, () => HomeScreen(session: session, links: NostrLinks()));
-    final notice = find.text('One of your data relays refuses your data key.');
+    final notice = find.text('The copy of your messages is incomplete.');
     expect(notice, findsNothing);
 
     other.rejectEventsWith = 'restricted: not a member';
@@ -206,7 +216,9 @@ void main() {
     chat.setDataRelays([relay.url, other.url]);
     await until(tester, () => notice.evaluate().isNotEmpty);
 
-    await tester.tap(find.text('See relays'));
+    // another relay takes the data key, so iolite can do without this one
+    expect(find.text('Repair'), findsOneWidget);
+    await tester.tap(find.text('Details'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(KeysScreen), findsOneWidget);
@@ -220,6 +232,43 @@ void main() {
       () => refusal.evaluate().isEmpty && other.events.isNotEmpty,
     );
     expect(chat.dataRelayRefusals, isEmpty);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('one press takes off a relay that refuses the data key, unless '
+      'they all do', (tester) async {
+    await show(tester, () => HomeScreen(session: session, links: NostrLinks()));
+    session.status = SessionStatus.ready;
+    final notice = find.text('The copy of your messages is incomplete.');
+    final repair = find.text('Repair');
+    other.rejectEventsWith = 'restricted: not a member';
+    await tester.runAsync(() async {
+      await chat.start();
+      chat.setDraft('any', 'a draft');
+    });
+    // the only copy may be there
+    chat.setDataRelays([other.url]);
+    await until(tester, () => notice.evaluate().isNotEmpty);
+    expect(repair, findsNothing);
+    expect(find.text('Details'), findsOneWidget);
+
+    chat.setDataRelays([relay.url, other.url]);
+    await until(tester, () => repair.evaluate().isNotEmpty);
+    session.failure = Exception('no network');
+    await tester.tap(repair);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('could not repair'), findsOneWidget);
+
+    session.failure = null;
+    await tester.tap(repair);
+    await until(tester, () => session.saved.isNotEmpty);
+    expect(session.saved, [
+      [relay.url],
+    ]);
+    await until(tester, () => repair.evaluate().isEmpty);
+    expect(notice, findsNothing);
     expect(tester.takeException(), isNull);
     await close(tester);
   });

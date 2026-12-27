@@ -118,7 +118,14 @@ A relay that leaves the list keeps what it has.
 
 ### A relay refuses the data key
 
-The list belongs to the identity, so a relay that filters by pubkey may know the identity and not the data key. iolite never falls back to the identity. It shows the relay and its answer, whether it refused an event or a subscription, on the main screen and next to the relay. The user copies the npub of the data key to authorize it there and tries again, or takes the relay off the list. The relay then gets everything it refused. The other relays work meanwhile.
+The list belongs to the identity, so a relay that filters by pubkey may know the identity and not the data key. iolite never falls back to the identity. The main screen says that the copy of the messages is incomplete, without a word about relays, and offers two ways out. The other relays work meanwhile.
+
+- "Repair" takes the relay off the list and puts a recommended one in its place, for one identity encryption and one signature. The relays that iolite offers behind the recommended ones are tried only when fewer than two would be left, so that they hear nothing from the device before. A relay taken off does not come back until iolite starts again.
+- "Details" shows the relay and its answer, whether it refused an event or a subscription. The user copies the npub of the data key to authorize it there and tries again, or takes the relay off the list. The relay then gets everything it refused.
+
+"Repair" only asks again when a new try may be enough: the relay failed this once, or it did not learn who asks and the data key is in a signer, which may not have answered. It is not offered when every data relay refuses: the only copy of some messages may be there, so the user decides.
+
+The message relays (kind 10050) that do not give the identity its messages are repaired the same way. The relay that takes the place first passes the [check of the message relays](../lib/src/message_relay_checks.dart): it gives a message to its recipient and shows it to nobody else.
 
 A relay that does not answer refuses nothing: the publish queue tries again.
 

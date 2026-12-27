@@ -64,6 +64,10 @@ class SignerForm extends StatefulWidget {
   final String? expectedPubkey;
 
   final String? bunkerUrl;
+
+  /// Opens on the field that takes a key, for who was told to paste one. For
+  /// data keys only.
+  final bool pastes;
   final Future<void> Function(PickedSigner picked) onSigner;
 
   const SignerForm({
@@ -75,6 +79,7 @@ class SignerForm extends StatefulWidget {
     this.identityPubkey,
     this.expectedPubkey,
     this.bunkerUrl,
+    this.pastes = false,
   });
 
   @override
@@ -82,7 +87,7 @@ class SignerForm extends StatefulWidget {
 }
 
 class _SignerFormState extends State<SignerForm> {
-  var _mode = _Mode.choose;
+  late var _mode = widget.pastes ? _Mode.import : _Mode.choose;
   var _busy = false;
   var _copied = false;
 
@@ -569,7 +574,7 @@ class _SignerFormState extends State<SignerForm> {
     return [
       ..._secretFields(
         l10n,
-        label: l10n.nsecOrNcryptsec,
+        label: widget.pastes ? l10n.backup : l10n.nsecOrNcryptsec,
         autofocus: true,
         onSubmit: use,
       ),

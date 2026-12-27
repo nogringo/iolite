@@ -12,6 +12,7 @@ import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/relay_repair.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/ui/home_screen.dart';
 import 'package:iolite/src/ui/keys_screen.dart';
@@ -46,6 +47,17 @@ class _Session extends Session {
 
   @override
   MessageRelayChecks get messageRelayChecks => _checks;
+
+  /// What the repair puts in the place of a relay.
+  final offered = <String>[];
+
+  @override
+  RelayRepair get relayRepair => _repair;
+
+  late final _repair = RelayRepair(
+    this,
+    forMessages: (recommended: offered, others: const []),
+  );
 
   late final _checks = MessageRelayChecks(
     relayManager: services.relayManager,
@@ -148,6 +160,7 @@ void main() {
     await tester.pump();
   }
 
+  final missing = find.text('You may not receive some messages.');
   final protects = find.text('Protects your messages');
   final allProtect = find.text('1 relay that protects your messages');
   final exposes = find.textContaining('Lets anyone see');
@@ -206,12 +219,9 @@ void main() {
       () => HomeScreen(session: session, links: NostrLinks()),
       on: [safe],
     );
-    final notice = find.text(
-      'One of your message relays does not give you your messages.',
-    );
-    await until(tester, () => notice.evaluate().isNotEmpty);
+    await until(tester, () => missing.evaluate().isNotEmpty);
 
-    await tester.tap(find.text('See relays'));
+    await tester.tap(find.text('Details'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     final refusal = find.text('Does not give you your messages: members only');
@@ -247,6 +257,39 @@ void main() {
     await until(tester, () => protects.evaluate().isNotEmpty);
     expect(refusal, findsNothing);
     expect(chat.messageRelayRefusals, isEmpty);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('one press replaces a relay that does not serve the identity by '
+      'one that protects the messages', (tester) async {
+    safe.onMessage = null;
+    safe.closeRequestsWith = 'restricted: members only';
+    await show(
+      tester,
+      () => HomeScreen(session: session, links: NostrLinks()),
+      on: [safe],
+    );
+    await until(tester, () => missing.evaluate().isNotEmpty);
+
+    // it shows the messages to anyone
+    session.offered.add(open.url);
+    await tester.tap(find.text('Repair'));
+    await tester.pump();
+    expect(find.text('Repairing'), findsOneWidget);
+    final failed = find.textContaining('could not repair');
+    await until(tester, () => failed.evaluate().isNotEmpty);
+    expect(chat.identityRelays, [safe.url]);
+
+    _guard(open);
+    session.messageRelayChecks.forget();
+    // this one has the data of the data keys
+    session.offered.insert(0, data.url);
+    await tester.tap(find.text('Repair'));
+    await until(tester, () => chat.identityRelays.single == open.url);
+    await until(tester, () => missing.evaluate().isEmpty);
+    expect(failed, findsNothing);
+    expect(find.text('Repair'), findsNothing);
     expect(tester.takeException(), isNull);
     await close(tester);
   });

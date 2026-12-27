@@ -800,7 +800,7 @@ void main() {
     }
 
     expectClear(find.byType(KeyMark));
-    expectClear(find.widgetWithText(TextButton, 'Publish 2 relays'));
+    expectClear(find.widgetWithText(TextButton, 'Receive messages'));
     expectClear(field);
 
     await tester.enterText(field, 'zoe');

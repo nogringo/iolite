@@ -62,6 +62,7 @@ import 'push/push_device.dart';
 import 'push/push_server.dart';
 import 'push/push_subscriptions.dart';
 import 'relay_list_editor.dart';
+import 'relay_repair.dart';
 import 'self_list.dart';
 import 'server_list_editor.dart';
 import 'shares.dart';
@@ -891,6 +892,7 @@ class Session extends ChangeNotifier {
     identity: pubkey,
     onSendToIdentity: (eventId) async => chat?.ignore(eventId),
   );
+  late final relayRepair = RelayRepair(this);
   DataKeyList _list = const DataKeyList();
 
   /// Hears of the versions of the lists of the identity that another app or

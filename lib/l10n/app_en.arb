@@ -155,30 +155,34 @@
   "advancedHint": "Keys, relays and servers. iolite takes care of them for you.",
   "blockedAccounts": "Blocked accounts",
   "members": "Members",
-  "noDmRelaysNotice": "Nobody can write to you yet: your identity hasn't said where it receives messages.",
-  "publishRelays": "{count, plural, =1{Publish 1 relay} other{Publish {count} relays}}",
-  "@publishRelays": {
-    "description": "Button that publishes the default relays as where the identity receives messages",
-    "placeholders": {
-      "count": { "type": "int" }
-    }
+  "noDmRelaysNotice": "Nobody can write to you yet.",
+  "receiveMessages": "Receive messages",
+  "@receiveMessages": {
+    "description": "Button that says where the user receives messages, so that people can write to them"
   },
-  "messageRelaysRefuseNotice": "{count, plural, =1{One of your message relays does} other{{count} of your message relays do}} not give you your messages.",
-  "@messageRelaysRefuseNotice": {
-    "placeholders": {
-      "count": { "type": "int" }
-    }
+  "messagesMissingNotice": "You may not receive some messages.",
+  "@messagesMissingNotice": {
+    "description": "A relay does not give the user their messages. For someone who does not know what a relay is"
   },
-  "dataRelaysUnreadNotice": "Your data relays could not be read. What you write for yourself stays on this device for now.",
-  "dataRelaysRefuseNotice": "{count, plural, =1{One of your data relays refuses} other{{count} of your data relays refuse}} your data key.",
-  "@dataRelaysRefuseNotice": {
-    "placeholders": {
-      "count": { "type": "int" }
-    }
+  "dataRelaysUnreadNotice": "iolite can't copy your messages for now. They still go out, but only this device keeps them.",
+  "copyIncompleteNotice": "The copy of your messages is incomplete.",
+  "@copyIncompleteNotice": {
+    "description": "A relay refuses the copies of the messages that the user keeps for themselves"
   },
-  "seeRelays": "See relays",
-  "readOnlyNotice": "Read only on this device: none of your data keys is reachable here.",
-  "addKey": "Add a key",
+  "repair": "Repair",
+  "repairing": "Repairing",
+  "@repairing": {
+    "description": "In place of the button that repairs, while iolite does it"
+  },
+  "repairFailed": "iolite could not repair this. Check your connection, then try again.",
+  "details": "Details",
+  "readOnlyNotice": "You can't write from this device yet.",
+  "allowWriting": "Allow",
+  "@allowWriting": {
+    "description": "Button next to the notice that the user cannot write from this device yet"
+  },
+  "writeFromHereTitle": "Write from this device",
+  "writeFromHereBody": "Paste the backup of your account, the one iolite gave you on your other device.",
   "showActions": "show actions",
   "@showActions": {
     "description": "Screen reader hint for the long press on a conversation or on an image, read after 'double tap and hold to'"
@@ -438,7 +442,6 @@
       "duration": {"type": "String"}
     }
   },
-  "addDataKeyToWrite": "Add a data key to this device to write",
   "send": "Send",
   "attachFile": "Attach files",
   "photosAndVideos": "Photos and videos",
@@ -631,6 +634,10 @@
   "nameHelper": "What others see. You can leave it empty.",
 
   "backUp": "Back up",
+  "backup": "Backup",
+  "@backup": {
+    "description": "Label of the field where the backup of the account is pasted"
+  },
   "backUpAccount": "Back up account",
   "backUpDataKey": "Back up data key",
   "notBackedUpYet": "Not backed up yet",

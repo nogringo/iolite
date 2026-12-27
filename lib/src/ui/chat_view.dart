@@ -1699,7 +1699,7 @@ class _ChatViewState extends State<ChatView> {
   );
 
   String _hint(AppLocalizations l10n) {
-    if (!_chat.canWrite) return l10n.addDataKeyToWrite;
+    if (!_chat.canWrite) return l10n.readOnlyNotice;
     final timer = _chat.disappearAfter(_conversation.id);
     return timer > 0
         ? l10n.messageHintDisappearing(formatTimer(l10n, timer))
