@@ -159,6 +159,9 @@ class FileServerTile extends StatelessWidget {
   final String server;
   final Iterable<String> relays;
 
+  /// Shown under the address.
+  final Widget? note;
+
   /// Shown at the end of the row.
   final List<Widget> actions;
 
@@ -167,6 +170,7 @@ class FileServerTile extends StatelessWidget {
     required this.services,
     required this.server,
     this.relays = const [],
+    this.note,
     this.actions = const [],
   });
 
@@ -182,6 +186,7 @@ class FileServerTile extends StatelessWidget {
         icon: _icon,
         detailed: false,
         actions: actions,
+        children: [?note],
       );
     }
     return Padding(
@@ -191,9 +196,15 @@ class FileServerTile extends StatelessWidget {
           const _TileIcon(_icon),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              shownServer(server),
-              style: Theme.of(context).textTheme.titleSmall,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  shownServer(server),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                ?note,
+              ],
             ),
           ),
           ...actions,

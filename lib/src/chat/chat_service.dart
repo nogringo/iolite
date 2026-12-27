@@ -35,6 +35,7 @@ import 'file_transfer.dart';
 import 'message_relays.dart';
 import 'models.dart';
 import 'pending_file.dart';
+import 'refusing_servers.dart';
 import 'relay_history.dart';
 import 'relay_silences.dart';
 import 'relay_watch.dart';
@@ -200,6 +201,17 @@ class ChatService extends ChangeNotifier {
     patience: delays.silentRelay,
   );
   Timer? _fileCopyTimer;
+
+  late final _refusingServers = RefusingServers(
+    store: store,
+    blossom: blossom,
+    signerFactory: signerFactory,
+    onChanged: _changed,
+    closed: _closeAsked.future,
+  );
+
+  /// Where the identity puts its files (kind 10063), as last read.
+  List<String> _ownFileServers = const [];
 
   /// Those that take files from any key.
   late final _openServers = {...defaultFileServers, ...spareFileServers};
@@ -515,6 +527,52 @@ class ChatService extends ChangeNotifier {
 
   /// The data relays that stopped answering for good.
   Set<RelayUrl> get goneDataRelays => _silences.goneAmong(dataRelays);
+
+  /// The servers the identity lists that refuse the files it sends, since these
+  /// are encrypted.
+  Set<String> get refusingFileServers => {
+    for (final server in _ownFileServers)
+      if (_refusingServers.has(server)) server,
+  };
+
+  /// Whether [server] takes a file from this device. It is sent one.
+  Future<bool> takesFiles(String server) {
+    final taken = _refusingServers.takesFiles(server);
+    unawaited(_writing(taken));
+    return taken;
+  }
+
+  /// Puts the files where [list] says, a kind 10063 that the identity just
+  /// published or read.
+  void useFileServers(Nip01Event? list) {
+    _setFileServers([if (list != null) ...blossomServersOf(list)]);
+    if (_started && !_closing) {
+      unawaited(_writing(_refusingServers.ask(_ownFileServers)));
+    }
+  }
+
+  void _setFileServers(List<String> servers) {
+    if (listEquals(servers, _ownFileServers)) return;
+    _ownFileServers = servers;
+    _changed();
+  }
+
+  Future<List<String>> _readFileServers() async {
+    final servers = await blossomServersFor(blossomServers, me, fallback: []);
+    _setFileServers(servers);
+    return servers;
+  }
+
+  Future<void> _checkFileServers() async {
+    final List<String> servers;
+    try {
+      servers = await _readFileServers();
+    } on StateError {
+      // the relays are closed before the answer came
+      return;
+    }
+    if (!_closing) await _writing(_refusingServers.ask(servers));
+  }
 
   /// The active `dm` keys this device can sign with.
   List<NostrSigner> get writableKeys => [
@@ -1012,6 +1070,7 @@ class ChatService extends ChangeNotifier {
     await outbox.open();
     await _dataRelayChecks.open();
     await _fileCopies.open();
+    await _refusingServers.open();
     await _silences.open();
     for (final MapEntry(key: eventId, value: rumorId)
         in (await store.knownEvents()).entries) {
@@ -1457,6 +1516,7 @@ class ChatService extends ChangeNotifier {
     _changed();
     unawaited(_followsFound?.cancel());
     _followsFound = followsFetcher?.watch(me).listen(_keepFollows);
+    unawaited(_checkFileServers());
   }
 
   /// Tries again now what waits for the network, which may be back.
@@ -3332,7 +3392,7 @@ class ChatService extends ChangeNotifier {
         return (results: results, byFileKey: true);
       }
     }
-    final listed = await blossomServersFor(blossomServers, me, fallback: []);
+    final listed = await _readFileServers();
     if (listed.isNotEmpty) {
       results.addAll(await uploadTo(listed, writableKeys.first));
       return (results: results, byFileKey: false);
@@ -3380,6 +3440,7 @@ class ChatService extends ChangeNotifier {
     try {
       final results = await upload.done;
       if (transfer.isStopped) throw stopped;
+      unawaited(_writing(_refusingServers.note(results)));
       return results;
     } on Exception catch (e) {
       if (transfer.isStopped) throw stopped;
@@ -3901,11 +3962,7 @@ class ChatService extends ChangeNotifier {
   /// The servers the identity lists, then the others. That of iolite is left
   /// out: it forgets.
   Future<List<String>> _copyServers() async {
-    final listed = await blossomServersFor(
-      blossomServers,
-      me,
-      fallback: const [],
-    );
+    final listed = await _readFileServers();
     return [
       for (final server in {...listed, ..._openServers})
         if (server != defaultInboxServer &&

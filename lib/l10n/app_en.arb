@@ -192,6 +192,10 @@
   "@messagesMissingNotice": {
     "description": "A relay does not give the user their messages. For someone who does not know what a relay is"
   },
+  "filesMissingNotice": "The files you send may not arrive.",
+  "@filesMissingNotice": {
+    "description": "A file server refuses the files the user sends. For someone who does not know what a file server is"
+  },
   "dataRelaysUnreadNotice": "iolite can't copy your messages for now. They still go out, but only this device keeps them.",
   "copyIncompleteNotice": "The copy of your messages is incomplete.",
   "@copyIncompleteNotice": {
@@ -821,6 +825,10 @@
     }
   },
   "blossomServersHelper": "Each file goes to all of them. Your data key signs the files there, and your identity signs your picture: a server for its members has to let both in.",
+  "fileServerRefuses": "Refuses the files you send, because they are encrypted",
+  "@fileServerRefuses": {
+    "description": "Under the address of a file server that takes pictures and videos alone"
+  },
   "otherBlossomServers": "Other servers that take your files",
   "@otherBlossomServers": {
     "description": "Title of a list of file servers that opens, under the recommended ones"
@@ -865,7 +873,7 @@
   },
   "problemWithRelays": "Problem with {relays}",
   "@problemWithRelays": {
-    "description": "Under the title of a folded list of relays: the addresses of one or two relays, separated by a comma",
+    "description": "Under the title of a folded list of relays or file servers: the addresses of one or two of them, separated by a comma",
     "placeholders": {
       "relays": { "type": "String" }
     }

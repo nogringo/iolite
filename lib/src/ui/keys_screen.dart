@@ -111,6 +111,7 @@ class KeysScreen extends StatelessWidget {
                       editor: editor,
                       services: session.services,
                       relays: presenting,
+                      refusing: chat?.refusingFileServers ?? const {},
                     ),
                   if (session.relayList case final editor?)
                     _ProfileRelays(
@@ -1244,6 +1245,10 @@ class _ServersSection extends StatelessWidget {
   final String body;
   final List<String> servers;
 
+  /// Those of [servers] that refuse the files of the user, also known while
+  /// [isLoading].
+  final Set<String> refusing;
+
   /// The relays that may present [servers].
   final List<String> relays;
 
@@ -1266,6 +1271,7 @@ class _ServersSection extends StatelessWidget {
     required this.title,
     required this.body,
     required this.servers,
+    this.refusing = const {},
     required this.relays,
     required this.none,
     required this.whenEmpty,
@@ -1280,13 +1286,16 @@ class _ServersSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final notRead = this.notRead;
+    final failing = isLoading ? refusing : refusing.where(servers.contains);
     return _ListSection(
       axis: KeyAxis.identity,
       icon: icon,
       title: title,
-      level: notRead == null ? null : RelayNoteLevel.problem,
+      level: notRead == null && failing.isEmpty ? null : RelayNoteLevel.problem,
       summary: notRead != null
           ? l10n.couldNotBeRead
+          : failing.isNotEmpty
+          ? l10n.problemWithRelays(failing.map(shownServer).join(', '))
           : isLoading
           ? l10n.loading
           : servers.isEmpty
@@ -1302,7 +1311,17 @@ class _ServersSection extends StatelessWidget {
         else if (servers.isEmpty)
           Text(whenEmpty),
         for (final server in servers)
-          FileServerTile(services: services, server: server, relays: relays),
+          FileServerTile(
+            services: services,
+            server: server,
+            relays: relays,
+            note: failing.contains(server)
+                ? RelayNoteText((
+                    level: RelayNoteLevel.problem,
+                    text: l10n.fileServerRefuses,
+                  ))
+                : null,
+          ),
         ...children,
       ],
     );
@@ -1316,10 +1335,14 @@ class _BlossomServers extends StatefulWidget {
   final Services services;
   final List<String> relays;
 
+  /// Those of the list that refuse the files of the user.
+  final Set<String> refusing;
+
   const _BlossomServers({
     required this.editor,
     required this.services,
     required this.relays,
+    required this.refusing,
   });
 
   @override
@@ -1356,6 +1379,7 @@ class _BlossomServersState extends State<_BlossomServers>
       title: l10n.blossomServers,
       body: l10n.blossomServersBody,
       servers: servers,
+      refusing: widget.refusing,
       relays: widget.relays,
       none: _defaultHosts,
       whenEmpty: whenEmpty,

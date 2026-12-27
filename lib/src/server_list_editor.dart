@@ -37,11 +37,15 @@ class ServerListEditor {
   /// Where clients look for it, besides the write relays of the identity.
   final List<RelayUrl> indexers;
 
+  /// Told of each list [save] publishes.
+  final void Function(Nip01Event list)? onSaved;
+
   ServerListEditor({
     required this.identity,
     required this.fetcher,
     required this.queue,
     List<RelayUrl>? indexers,
+    this.onSaved,
   }) : indexers = indexers ?? defaultIndexerRelays;
 
   String get me => identity.publicKey;
@@ -78,6 +82,7 @@ class ServerListEditor {
       ),
     );
     await fetcher.cache?.save(list);
+    onSaved?.call(list);
     await queue.publish(
       list,
       relaySet: UrlSet.union([UrlSet.outbox(me), UrlSet.explicit(indexers)]),

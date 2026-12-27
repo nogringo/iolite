@@ -41,6 +41,7 @@ import 'data_keys/data_signers.dart';
 import 'delays.dart';
 import 'deletions.dart';
 import 'event_cache.dart';
+import 'file_server_repair.dart';
 import 'identity_creation.dart';
 import 'language.dart';
 import 'link_previews.dart';
@@ -900,6 +901,7 @@ class Session extends ChangeNotifier {
     onSendToIdentity: (eventId) async => chat?.ignore(eventId),
   );
   late final relayRepair = RelayRepair(this);
+  late final fileServerRepair = FileServerRepair(this);
   DataKeyList _list = const DataKeyList();
 
   /// Hears of the versions of the lists of the identity that another app or
@@ -1131,6 +1133,7 @@ class Session extends ChangeNotifier {
       ),
       queue: services.queue,
       indexers: indexers,
+      onSaved: (list) => chat?.useFileServers(list),
     );
 
     if (isNew) {

@@ -276,6 +276,20 @@ class ChatStore {
 
   static const _fileChecksKey = 'file checks';
 
+  /// The file servers that refuse encrypted files, see `RefusingServers`.
+  Future<Set<String>> refusingServers() async =>
+      switch (await store.read(Tables.readRelays, _refusingServersKey)) {
+        final servers? => (jsonDecode(servers) as List).cast<String>().toSet(),
+        null => {},
+      };
+
+  Future<void> putRefusingServers(Set<String> servers) => store.write(
+    Tables.readRelays,
+    {_refusingServersKey: jsonEncode(servers.toList())},
+  );
+
+  static const _refusingServersKey = 'refusing servers';
+
   /// What the identity signed to read the files sent to it on [origin].
   Future<String?> readToken(String origin) =>
       store.read(Tables.readRelays, 'read token $origin');

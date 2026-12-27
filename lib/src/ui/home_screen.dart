@@ -491,6 +491,14 @@ class _HomeScreenState extends State<HomeScreen> {
           onRepair: widget.session.relayRepair.repairMessages,
           onDetails: _openKeys,
         ),
+      if (_chat.refusingFileServers.isNotEmpty)
+        _RepairNotice(
+          key: const ValueKey('files'),
+          axis: KeyAxis.identity,
+          text: l10n.filesMissingNotice,
+          onRepair: widget.session.fileServerRepair.repair,
+          onDetails: _openKeys,
+        ),
       if (!_chat.canWrite)
         _Notice(
           axis: KeyAxis.data,

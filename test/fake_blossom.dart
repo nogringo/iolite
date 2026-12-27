@@ -25,6 +25,12 @@ class FakeBlossom {
   /// The servers that take no upload.
   final refusing = <String>{};
 
+  /// The servers that refuse an encrypted file for what it is.
+  final picturesOnly = <String>{};
+
+  /// Those that say before an upload whether they would take it.
+  final telling = <String>{};
+
   /// The most each server takes, for those that say it before an upload.
   final maxSizes = <String, int>{};
 
@@ -101,23 +107,34 @@ class FakeBlossom {
     };
     final forReaders = readers[server] ??= {};
     final maxSize = maxSizes[server];
+    final tells = maxSize != null || telling.contains(server);
+    bool isRefused(String? type) =>
+        picturesOnly.contains(server) && !(type ?? '').startsWith('image/');
     if (const {'PUT', 'GET'}.contains(request.method)) await holding?.future;
     switch ((request.method, path)) {
       case ('OPTIONS', _):
         const methods = 'OPTIONS, HEAD, PUT';
         return _response(
-          maxSize == null ? 404 : 204,
+          tells ? 204 : 404,
           headers: {'allow': methods, 'access-control-allow-methods': methods},
         );
+      case ('HEAD', 'upload') when !tells:
+        return _response(404);
+      case ('HEAD', 'upload') when isRefused(request.headers['X-Content-Type']):
+        return _response(415);
+      case ('HEAD', 'upload') when signer == null:
+        return _response(401);
       case ('HEAD', 'upload'):
         final size = int.parse(request.headers['X-Content-Length']!);
-        return size > maxSize!
+        return maxSize != null && size > maxSize
             ? _response(413, reason: 'It is over 25 MB')
             : _response(200);
       case ('PUT', 'upload' || 'mirror') when signer == null:
         return _response(401);
       case ('PUT', 'upload' || 'mirror') when refusing.contains(server):
         return _response(403, reason: 'not on the list');
+      case ('PUT', 'upload') when isRefused(request.headers['Content-Type']):
+        return _response(415);
       case ('PUT', 'upload') when bytes.length > (maxUpload ?? bytes.length):
         return _response(413);
       case ('PUT', 'upload'):
