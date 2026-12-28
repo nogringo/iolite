@@ -13,7 +13,7 @@ import 'models.dart';
 /// What the user set for themselves, by name: the read markers, the drafts,
 /// what they chose for each conversation, the accounts they blocked. The data
 /// keys keep one version of each (NIP-78), and the latest one wins on every
-/// device.
+/// device, but for the read markers: the one that covers more does.
 class DataState {
   final ChatStore store;
   final DataOutbox outbox;
@@ -63,15 +63,29 @@ class DataState {
   void set(String name, String content) {
     final current = _entries[name];
     if ((current?.content ?? '') == content) return;
-    _entries[name] = StateEntry(
-      createdAt: max(_now(), (current?.createdAt ?? 0) + 1),
-      content: content,
+    _write(
+      name,
+      content,
+      after: current?.createdAt ?? 0,
       dTags: current?.dTags ?? {},
+    );
+    onSet(name);
+  }
+
+  void _write(
+    String name,
+    String content, {
+    required int after,
+    required Map<String, String> dTags,
+  }) {
+    _entries[name] = StateEntry(
+      createdAt: max(_now(), after + 1),
+      content: content,
+      dTags: dTags,
     );
     _dirty.add(name);
     _timer?.cancel();
     _timer = Timer(wait, flush);
-    onSet(name);
   }
 
   /// Sets the [changes] in the settings that [name] holds at once. Null takes
@@ -86,8 +100,10 @@ class DataState {
   }
 
   /// Takes in what a data key kept of [name] on its relays. The latest
-  /// `created_at` wins. Two devices that wrote the same state before they saw
-  /// each other gave it two `d` tags: one is deleted.
+  /// `created_at` wins, or the read marker that covers more: it is written
+  /// again when the relays would keep the other one. Two devices that wrote the
+  /// same state before they saw each other gave it two `d` tags: one is
+  /// deleted.
   ///
   /// Whether it took the place of what this device held.
   Future<bool> merge(
@@ -99,34 +115,51 @@ class DataState {
   }) async {
     final current = _entries[name];
     final known = current?.dTags[dataPubkey];
+    final advance = current == null || !isReadMarker(name)
+        ? 0
+        : readUpToIn(content) - readUpToIn(current.content);
     final wins =
         current == null ||
-        createdAt > current.createdAt ||
-        // the same choice on every device, or each would delete the other's
-        createdAt == current.createdAt &&
-            known != null &&
-            d.compareTo(known) < 0;
+        advance > 0 ||
+        advance == 0 &&
+            (createdAt > current.createdAt ||
+                // the same choice on every device, or each would delete the
+                // other's
+                createdAt == current.createdAt &&
+                    known != null &&
+                    d.compareTo(known) < 0);
+    final mustRewrite =
+        current != null &&
+        (advance > 0 && createdAt <= current.createdAt ||
+            advance < 0 && createdAt >= current.createdAt);
     if (!wins && known != null) {
       if (known != d) deletions.deleteState(dataPubkey, d);
-      return false;
+      if (!mustRewrite) return false;
+    } else {
+      if (known != null && known != d) deletions.deleteState(dataPubkey, known);
+      deletions.keepState(dataPubkey, d);
     }
-    if (known != null && known != d) deletions.deleteState(dataPubkey, known);
-    deletions.keepState(dataPubkey, d);
-    final dTags = (current?.dTags ?? {})..[dataPubkey] = d;
-    if (!wins) {
-      await store.putState(name, current);
-      return false;
+    final dTags = current?.dTags ?? {};
+    if (wins || known == null) dTags[dataPubkey] = d;
+    if (wins) {
+      onReplaced(name, current?.content, content);
+      _entries[name] = StateEntry(
+        createdAt: createdAt,
+        content: content,
+        dTags: dTags,
+      );
+      _dirty.remove(name);
     }
-    final entry = StateEntry(
-      createdAt: createdAt,
-      content: content,
-      dTags: dTags,
-    );
-    onReplaced(name, current?.content, content);
-    _entries[name] = entry;
-    _dirty.remove(name);
-    await store.putState(name, entry);
-    return true;
+    if (mustRewrite) {
+      _write(
+        name,
+        wins ? content : current.content,
+        after: max(createdAt, current.createdAt),
+        dTags: dTags,
+      );
+    }
+    await store.putState(name, _entries[name]!);
+    return wins;
   }
 
   /// Takes [name] away, for each device. Gives what this one has left to

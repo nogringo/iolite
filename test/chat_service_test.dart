@@ -355,6 +355,113 @@ void main() {
     );
   });
 
+  group('a read marker only goes forward', () {
+    Future<Nip01Event> marker(
+      Conversation conversation,
+      String at, {
+      required String d,
+      required int createdAt,
+    }) => sealData(
+      aliceData,
+      kind: kDataStateKind,
+      tags: [
+        ['d', d],
+      ],
+      content: {'name': readMarkerOf(conversation.id), 'content': at},
+      createdAt: createdAt,
+    );
+
+    List<Nip01Event> markers() => [
+      for (final event in dataOf(relay, aliceData.publicKey))
+        if (event.kind == kDataStateKind) event,
+    ];
+
+    Future<void> expectReadOnNewDevice() async {
+      final other = await open(identity: alice, dataKeys: [aliceData]);
+      await until(() => contentsOf(other).length == 3);
+      await until(
+        () => other.chat.unreadOf(other.chat.conversations.single) == 0,
+      );
+    }
+
+    for (final sameAddress in [true, false]) {
+      test('when one that covers less is written later, at '
+          '${sameAddress ? 'the same address' : 'another one'}', () async {
+        final b = await open(identity: bob, dataKeys: [bobData]);
+        final a = await open(identity: alice, dataKeys: [aliceData]);
+        for (final text in ['one', 'two', 'three']) {
+          await b.chat.send({alice.publicKey}, text);
+        }
+        await until(() => contentsOf(a).length == 3);
+        final conversation = a.chat.conversations.single;
+        final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final all = await marker(
+          conversation,
+          '${conversation.headers.last.order}',
+          d: 'first',
+          createdAt: now - 60,
+        );
+        relay.publish(all);
+        await a.chat.receive(all);
+        expect(a.chat.unreadOf(conversation), 0);
+
+        final later = now - 30;
+        final less = await marker(
+          conversation,
+          '${conversation.headers.first.order}',
+          d: sameAddress ? 'first' : 'other',
+          createdAt: later,
+        );
+        relay.publish(less);
+        await a.chat.receive(less);
+        expect(a.chat.unreadOf(conversation), 0);
+
+        await until(
+          () => markers().length == 1 && markers().single.createdAt > later,
+        );
+        expect(markers().single.dTag, 'first');
+        await expectReadOnNewDevice();
+      });
+    }
+
+    for (final inSeconds in [false, true]) {
+      test('when one that covers more was written before, in '
+          '${inSeconds ? 'seconds' : 'milliseconds'}', () async {
+        final b = await open(identity: bob, dataKeys: [bobData]);
+        final a = await open(identity: alice, dataKeys: [aliceData]);
+        await b.chat.send({alice.publicKey}, 'one');
+        await until(() => contentsOf(a).length == 1);
+        final conversation = a.chat.conversations.single;
+        a.chat.markRead(conversation);
+        await until(() => markers().isNotEmpty);
+        final written = markers().single;
+        await b.chat.send({alice.publicKey}, 'two');
+        await b.chat.send({alice.publicKey}, 'three');
+        await until(() => contentsOf(a).length == 3);
+        expect(a.chat.unreadOf(conversation), 2);
+
+        final last = conversation.headers.last.order;
+        final more = await marker(
+          conversation,
+          '${inSeconds ? last ~/ 1000 : last}',
+          d: 'other',
+          createdAt: written.createdAt - 60,
+        );
+        relay.publish(more);
+        await a.chat.receive(more);
+        expect(a.chat.unreadOf(conversation), 0);
+
+        await until(
+          () =>
+              markers().length == 1 &&
+              markers().single.createdAt > written.createdAt,
+        );
+        expect(markers().single.dTag, 'other');
+        await expectReadOnNewDevice();
+      });
+    }
+  });
+
   test('a blocked account is hidden, on the other device too', () async {
     final b = await open(identity: bob, dataKeys: [bobData]);
     final a = await open(identity: alice, dataKeys: [aliceData]);

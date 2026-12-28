@@ -627,17 +627,9 @@ class ChatService extends ChangeNotifier {
         header.order;
   }
 
-  /// The marker of [conversation], which any device of the user moves. One
-  /// written in seconds covers its whole second.
-  int markerOf(Conversation conversation) {
-    final at =
-        int.tryParse(_state[readMarkerOf(conversation.id)]?.content ?? '') ?? 0;
-    return at < _inSecondsBelow ? at * 1000 + 999 : at;
-  }
-
-  /// A time in seconds stays below it until the year 5138, one in
-  /// milliseconds is above it since 1973.
-  static const _inSecondsBelow = 100000000000;
+  /// The marker of [conversation], which any device of the user moves forward.
+  int markerOf(Conversation conversation) =>
+      readUpToIn(_state[readMarkerOf(conversation.id)]?.content);
 
   /// Where [message] goes in its conversation, see [MessageHeader.order].
   int orderOf(ChatMessage message) => _index[message.id]?.order ?? message.time;

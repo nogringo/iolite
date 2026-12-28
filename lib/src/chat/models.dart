@@ -709,7 +709,23 @@ class Conversation {
   }
 }
 
-String readMarkerOf(String conversationId) => 'iolite:read:$conversationId';
+const _readMarkerPrefix = 'iolite:read:';
+String readMarkerOf(String conversationId) =>
+    '$_readMarkerPrefix$conversationId';
+bool isReadMarker(String state) => state.startsWith(_readMarkerPrefix);
+
+/// Up to where the [content] of a read marker says the user read, as
+/// [MessageHeader.order] gives it. One written in seconds covers its whole
+/// second.
+int readUpToIn(String? content) {
+  final at = int.tryParse(content ?? '') ?? 0;
+  return at < _inSecondsBelow ? at * 1000 + 999 : at;
+}
+
+/// A time in seconds stays below it until the year 5138, one in milliseconds
+/// is above it since 1973.
+const _inSecondsBelow = 100000000000;
+
 String draftOf(String conversationId) => 'iolite:draft:$conversationId';
 
 /// The id of the message the draft answers.

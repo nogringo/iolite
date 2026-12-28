@@ -203,6 +203,8 @@ State is a kind 30078 signed by the data key, under one of these names:
 
 For one name, the event with the latest `created_at` wins. The first device that writes a state draws its `d` tag, 16 random bytes in hex, and the others write to the one they read, so each version replaces the one before on the relays. Two devices that write the same state before they see each other give it two `d` tags. The client keeps the latest version, or the one with the lowest `d` tag when both have the same `created_at`, and deletes the other with a kind 5 signed by the data key that names its address in an `a` tag.
 
+A read marker only goes forward: the one that covers more wins, whatever its `created_at`, since a device that is still catching up may write an older position later. Relays keep the latest one all the same, so a client that sees the marker that covers less written later, or at the same time, writes the other again with a later `created_at`.
+
 ### Deleting and editing a message
 
 The user takes back a message they sent, as NIP-17 describes: a kind 5 rumor with the identity as `pubkey`, an `e` tag with the id of the rumor to delete, a `k` tag with its kind and the `p` tags of the conversation. It is sent like a message, wrapped once per recipient by the identity and copied once per active `dm` key, so the other devices of the user follow it with a data key alone. When the message had an expiration, the wraps and the copies of the deletion have the same one.
