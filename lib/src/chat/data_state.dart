@@ -100,10 +100,10 @@ class DataState {
   }
 
   /// Takes in what a data key kept of [name] on its relays. The latest
-  /// `created_at` wins, or the read marker that covers more: it is written
-  /// again when the relays would keep the other one. Two devices that wrote the
-  /// same state before they saw each other gave it two `d` tags: one is
-  /// deleted.
+  /// `created_at` wins, then the greatest content, or the read marker that
+  /// covers more: it is written again when the relays would keep the other one.
+  /// Two devices that wrote the same state before they saw each other gave it
+  /// two `d` tags: one is deleted.
   ///
   /// Whether it took the place of what this device held.
   Future<bool> merge(
@@ -118,19 +118,27 @@ class DataState {
     final advance = current == null || !isReadMarker(name)
         ? 0
         : readUpToIn(content) - readUpToIn(current.content);
+    // the same choice on every device, or each would keep its own
     final wins =
         current == null ||
-        advance > 0 ||
-        advance == 0 &&
-            (createdAt > current.createdAt ||
-                // the same choice on every device, or each would delete the
-                // other's
-                createdAt == current.createdAt &&
-                    known != null &&
-                    d.compareTo(known) < 0);
+        [
+              advance,
+              createdAt - current.createdAt,
+              content.compareTo(current.content),
+              known?.compareTo(d) ?? 0,
+            ].firstWhere((difference) => difference != 0, orElse: () => 0) >
+            0;
+    // at one address, a relay keeps either of two versions of the same second
+    final isDisputed =
+        current != null &&
+        !wins &&
+        createdAt == current.createdAt &&
+        content != current.content &&
+        (known ?? d) == d;
     final mustRewrite =
         current != null &&
-        (advance > 0 && createdAt <= current.createdAt ||
+        (isDisputed ||
+            advance > 0 && createdAt <= current.createdAt ||
             advance < 0 && createdAt >= current.createdAt);
     if (!wins && known != null) {
       if (known != d) {
