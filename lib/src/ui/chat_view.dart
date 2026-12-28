@@ -147,9 +147,9 @@ class _ChatViewState extends State<ChatView> {
   /// [ChatService.readAt]. Null without a line.
   int? _lineAt;
 
-  /// Not null while what the relays kept until the app was back may still come.
-  _Return? _return;
-  Timer? _returned;
+  /// Not null while what was sent before the conversation showed may still come.
+  _CatchUp? _catchUp;
+  Timer? _caughtUp;
   late bool _isRequest;
   String? _error;
 
@@ -190,11 +190,17 @@ class _ChatViewState extends State<ChatView> {
     _lastSentAtOpen = _lastSentIn(messages)?.id;
     _isRequest = _chat.isRequest(_conversation);
     _chat.addListener(_onChat);
-    if (_chat.unreadOf(_conversation) > 0) {
-      _lineAt = _chat.readAt(_conversation);
+    if (widget.target == null) {
+      _startCatchUp();
+    } else {
+      if (_chat.unreadOf(_conversation) > 0) {
+        _lineAt = _chat.readAt(_conversation);
+      }
+      _goToTarget(widget.target);
     }
     _markRead();
     _lifecycle = AppLifecycleListener(
+      onHide: _endCatchUp,
       onShow: _onShow,
       onResume: () async => _attach(await _request.lost()),
     );
@@ -204,10 +210,6 @@ class _ChatViewState extends State<ChatView> {
       onFiles: _attach,
     );
     if (widget.given case final given?) _attachLater(given);
-    final unread = _firstUnread;
-    _goToTarget(
-      widget.target ?? (unread == null ? null : MessageTarget._unread(unread)),
-    );
     if (_conversation.messages.length < _screenful) {
       unawaited(_chat.readOlder(_conversation));
     }
@@ -238,6 +240,7 @@ class _ChatViewState extends State<ChatView> {
         return;
       case AppLifecycleState.resumed || AppLifecycleState.inactive || null:
         _chat.markRead(_conversation);
+        _catchUp?.marker = _chat.markerOf(_conversation);
     }
   }
 
@@ -254,46 +257,63 @@ class _ChatViewState extends State<ChatView> {
       _scroll.offset == 0;
 
   void _onShow() {
-    _returned?.cancel();
-    _return = null;
     // a line taken away above who reads further up would move what they read
-    if (_isAtLatest || _lineAt == null) {
-      _return = _Return(
-        readAt: _chat.readAt(_conversation),
-        at: max(
-          DateTime.now().millisecondsSinceEpoch,
-          _conversation.headers.lastOrNull?.order ?? 0,
-        ),
-      );
-      _returned = Timer(_catchUpTime, () => _return = null);
-      setState(_drawLine);
-    }
+    if (_isAtLatest || _lineAt == null) setState(_startCatchUp);
     _markRead();
   }
 
-  /// Draws the line above what was sent before the app was back, and goes there
-  /// unless the user reads something else. Called where a build follows.
+  void _endCatchUp() {
+    _caughtUp?.cancel();
+    _catchUp = null;
+  }
+
+  /// Called where a build follows.
+  void _startCatchUp() {
+    _endCatchUp();
+    _catchUp = _CatchUp(
+      readAt: _chat.readAt(_conversation),
+      marker: _chat.markerOf(_conversation),
+      at: max(
+        DateTime.now().millisecondsSinceEpoch,
+        _conversation.headers.lastOrNull?.order ?? 0,
+      ),
+    );
+    _caughtUp = Timer(_catchUpTime, _endCatchUp);
+    _drawLine();
+  }
+
+  /// Draws the line above what was sent before the conversation showed, and
+  /// goes there unless the user reads something else. Called where a build
+  /// follows.
   void _drawLine() {
-    final back = _return;
-    if (back == null) return;
+    final catchUp = _catchUp;
+    if (catchUp == null) return;
+    final marker = _chat.markerOf(_conversation);
+    // read up to there on another device
+    if (marker > catchUp.marker) catchUp.readAt = max(catchUp.readAt, marker);
+    catchUp.marker = marker;
     final readAt = _chat.readAt(
       _conversation,
-      marker: back.readAt,
-      until: back.at,
+      marker: catchUp.readAt,
+      until: catchUp.at,
     );
     final missed = [
       for (final header in _chat.receivedAfter(readAt, _conversation))
-        if (header.time <= back.at) header.id,
+        if (header.time <= catchUp.at) header.id,
     ];
-    if (listEquals(missed, back.missed)) return;
-    final isMore = missed.length > back.missed.length;
-    back.missed = missed;
+    if (listEquals(missed, catchUp.missed)) return;
+    final isMore = missed.length > catchUp.missed.length;
+    final leftLine =
+        catchUp.missed.isNotEmpty &&
+        _target?._kind == _TargetKind.unread &&
+        !_isAtLine;
+    catchUp.missed = missed;
     _lineAt = missed.isEmpty ? null : readAt;
     final first = _firstUnread;
     final target = first == null ? null : MessageTarget._unread(first);
     if (_isAtLine && isMore) {
       if (first != _target!.id) _moveTo(target);
-    } else if (_isAtLine || _isAtLatest) {
+    } else if (_isAtLine || _isAtLatest && !leftLine) {
       _goToTarget(target);
     }
   }
@@ -366,7 +386,7 @@ class _ChatViewState extends State<ChatView> {
   void dispose() {
     _chat.removeListener(_onChat);
     _lifecycle.dispose();
-    _returned?.cancel();
+    _endCatchUp();
     _stopPastedFiles();
     _recorder?.dispose();
     // what is being sent is discarded once it is
@@ -408,7 +428,7 @@ class _ChatViewState extends State<ChatView> {
 
   /// Back to the latest message, where what the user sends shows.
   void _showLatest() {
-    _return = null;
+    _endCatchUp();
     if (_target != null || !_isAtLatest) setState(() => _goToTarget(null));
   }
 
@@ -1640,18 +1660,23 @@ class _ChatViewState extends State<ChatView> {
   );
 }
 
-/// The app is in front of the user again.
-class _Return {
-  /// Where the user had read when they left, see [ChatService.readAt].
-  final int readAt;
+/// What the relays still give of what was sent before the conversation showed:
+/// when it opened, or when the app was back on it.
+class _CatchUp {
+  /// Where the user had read until then, see [ChatService.readAt].
+  int readAt;
 
-  /// In milliseconds. What was sent before came meanwhile.
+  /// See [ChatService.markerOf]. When it is no longer the one this device
+  /// wrote, another one moved it.
+  int marker;
+
+  /// In milliseconds. What was sent later is new to nobody.
   final int at;
 
-  /// The messages that did, the latest first.
+  /// The messages that were missed, the latest first.
   List<String> missed = const [];
 
-  _Return({required this.readAt, required this.at});
+  _CatchUp({required this.readAt, required this.marker, required this.at});
 }
 
 /// Leads to the messages after the one the user went to, which wait under the

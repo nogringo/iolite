@@ -605,7 +605,7 @@ class ChatService extends ChangeNotifier {
   /// from another client. With [marker] and [until], up to where they had at
   /// [until], when their marker was at [marker].
   int readAt(Conversation conversation, {int? marker, int? until}) {
-    var at = marker ?? _markerOf(conversation.id);
+    var at = marker ?? markerOf(conversation);
     for (final header in conversation.headers.reversed) {
       if (header.order <= at) break;
       if (header.sender != me) continue;
@@ -627,10 +627,11 @@ class ChatService extends ChangeNotifier {
         header.order;
   }
 
-  /// A marker written in seconds covers its whole second.
-  int _markerOf(String conversationId) {
+  /// The marker of [conversation], which any device of the user moves. One
+  /// written in seconds covers its whole second.
+  int markerOf(Conversation conversation) {
     final at =
-        int.tryParse(_state[readMarkerOf(conversationId)]?.content ?? '') ?? 0;
+        int.tryParse(_state[readMarkerOf(conversation.id)]?.content ?? '') ?? 0;
     return at < _inSecondsBelow ? at * 1000 + 999 : at;
   }
 
@@ -3191,7 +3192,7 @@ class ChatService extends ChangeNotifier {
 
   void markRead(Conversation conversation) {
     final last = _lastHeaderOf(conversation);
-    if (last == null || last.order <= _markerOf(conversation.id)) return;
+    if (last == null || last.order <= markerOf(conversation)) return;
     _state.set(readMarkerOf(conversation.id), '${last.order}');
   }
 

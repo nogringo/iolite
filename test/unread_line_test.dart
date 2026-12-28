@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/models.dart';
+import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
@@ -27,6 +28,7 @@ void main() {
 
   final me = _factory.createWithNewKeyPair();
   final bob = _factory.createWithNewKeyPair();
+  final myData = _factory.createWithNewKeyPair();
   final start = DateTime.utc(2026).millisecondsSinceEpoch ~/ 1000;
 
   Nip01Event fromBob(String text, int at) => Nip01Event(
@@ -86,7 +88,12 @@ void main() {
       await store.write(Tables.messages, {
         for (final rumor in rumors) rumor.id: rumor.toJsonString(),
       });
-      final opened = await openChat(relay, identity: me, store: store);
+      final opened = await openChat(
+        relay,
+        identity: me,
+        dataKey: myData,
+        store: store,
+      );
       await opened.$1.openQuietly();
       return opened;
     }))!;
@@ -186,6 +193,33 @@ void main() {
 
   Future<void> receive(WidgetTester tester, ChatService chat, String text) =>
       receiveAll(tester, chat, [text]);
+
+  /// When a message sent once the conversation is open is.
+  int soon() => DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5 - start;
+
+  /// Has another device of the user say they read what was sent up to [at].
+  Future<void> readElsewhere(
+    WidgetTester tester,
+    ChatService chat,
+    Conversation conversation, {
+    required int at,
+  }) => tester.runAsync(() async {
+    await chat.receive(
+      await sealData(
+        myData,
+        kind: kDataStateKind,
+        tags: [
+          ['d', 'marker'],
+        ],
+        content: {
+          'name': readMarkerOf(conversation.id),
+          'content': '${(start + at) * 1000}',
+        },
+        createdAt: start + soon(),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  });
 
   void leave(WidgetTester tester) => tester.binding
     ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
@@ -316,7 +350,7 @@ void main() {
     await withChat(tester, read: 30, unread: 0, (chat, conversation) async {
       await open(tester, chat, conversation);
       expect(shown('answer'), findsOneWidget);
-      await receive(tester, chat, 'just came');
+      await receiveAll(tester, chat, ['just came'], at: soon());
       await tester.pumpAndSettle();
       expect(shown('just came'), findsOneWidget);
       expect(line, findsNothing);
@@ -351,6 +385,78 @@ void main() {
     await withChat(tester, read: 2, unread: 40, (chat, conversation) async {
       await open(tester, chat, conversation, textScale: 2);
       expect(line.hitTestable(), findsOneWidget);
+    });
+  });
+
+  group('opened before the relays gave its new messages', () {
+    testWidgets('a conversation goes to the first of them', (tester) async {
+      await withChat(tester, read: 30, unread: 0, (chat, conversation) async {
+        await open(tester, chat, conversation);
+        expect(line, findsNothing);
+
+        await receiveAll(tester, chat, missed(10, 40), at: 400010);
+        await tester.pumpAndSettle();
+        expect(chat.unreadOf(conversation), 0);
+        expect(line.hitTestable(), findsOneWidget);
+        expect(shown('missed 10'), findsOneWidget);
+        expect(shown('missed 39'), findsNothing);
+
+        await receiveAll(tester, chat, missed(0, 10), at: 400000);
+        await tester.pumpAndSettle();
+        expect(line.hitTestable(), findsOneWidget);
+        expect(shown('missed 0'), findsOneWidget);
+        expect(shown('answer'), findsNothing);
+      });
+    });
+
+    testWidgets('a conversation goes to the line it already shows when they no '
+        'longer fit', (tester) async {
+      await withChat(tester, read: 30, unread: 3, (chat, conversation) async {
+        await open(tester, chat, conversation);
+        expect(shown('answer'), findsOneWidget);
+        await receiveAll(tester, chat, missed(0, 40));
+        await tester.pumpAndSettle();
+        expect(line.hitTestable(), findsOneWidget);
+        expect(shown('unread 0'), findsOneWidget);
+        expect(shown('answer'), findsNothing);
+        expect(shown('missed 39'), findsNothing);
+      });
+    });
+
+    testWidgets('a conversation stays at a search result', (tester) async {
+      await withChat(tester, read: 30, unread: 0, (chat, conversation) async {
+        final found = conversation.messages.firstWhere(
+          (message) => message.content == 'read 15',
+        );
+        await open(tester, chat, conversation, target: MessageTarget(found.id));
+        final at = tester.getTopLeft(shown('read 15'));
+        await receiveAll(tester, chat, missed(0, 40));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(shown('read 15')), at);
+      });
+    });
+
+    testWidgets('what was read on another device is above the line', (
+      tester,
+    ) async {
+      await withChat(tester, read: 30, unread: 0, (chat, conversation) async {
+        await open(tester, chat, conversation);
+        await readElsewhere(tester, chat, conversation, at: 500036);
+        await receiveAll(tester, chat, missed(0, 37), at: 500000);
+        await tester.pumpAndSettle();
+        expect(line, findsNothing);
+        expect(shown('missed 36'), findsOneWidget);
+
+        await receiveAll(tester, chat, missed(37, 40), at: 500037);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(line).dy,
+          inInclusiveRange(
+            tester.getTopLeft(shown('missed 36')).dy,
+            tester.getTopLeft(shown('missed 37')).dy,
+          ),
+        );
+      });
     });
   });
 
@@ -509,8 +615,7 @@ void main() {
         await open(tester, chat, conversation);
         leave(tester);
         await comeBack(tester);
-        final soon = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5 - start;
-        await receiveAll(tester, chat, ['just sent'], at: soon);
+        await receiveAll(tester, chat, ['just sent'], at: soon());
         await tester.pumpAndSettle();
         expect(shown('just sent'), findsOneWidget);
         expect(line, findsNothing);
@@ -528,6 +633,7 @@ void main() {
       'and what they send brings them back to the latest', (tester) async {
     await withChat(tester, read: 60, unread: 0, (chat, conversation) async {
       await open(tester, chat, conversation);
+      await tester.pump(const Duration(minutes: 1));
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 900));
       await tester.pumpAndSettle();
       expect(wayBack, findsNothing);
