@@ -143,6 +143,10 @@ class _ChatViewState extends State<ChatView> {
   String? _newestAtOpen;
   String? _lastSentAtOpen;
 
+  /// The [MessageHeader.order] of the latest message when the user last had it
+  /// on the screen, or when the conversation opened.
+  late int _seenTo;
+
   /// Where the user had read when the unread line was drawn, see
   /// [ChatService.readAt]. Null without a line.
   int? _lineAt;
@@ -188,6 +192,7 @@ class _ChatViewState extends State<ChatView> {
     final messages = _chat.messagesOf(_conversation);
     _newestAtOpen = messages.lastOrNull?.id;
     _lastSentAtOpen = _lastSentIn(messages)?.id;
+    _seenTo = _lastOrder;
     _isRequest = _chat.isRequest(_conversation);
     _chat.addListener(_onChat);
     if (widget.target == null) {
@@ -231,6 +236,8 @@ class _ChatViewState extends State<ChatView> {
     null => null,
   };
 
+  int get _lastOrder => _conversation.headers.lastOrNull?.order ?? 0;
+
   /// What comes while the app is out of sight stays unread.
   void _markRead() {
     switch (WidgetsBinding.instance.lifecycleState) {
@@ -248,6 +255,11 @@ class _ChatViewState extends State<ChatView> {
   bool get _isAtLatest => _scroll.hasClients
       ? _scroll.position.extentBefore < _nearLatest
       : _sought == null;
+
+  /// Whether a message that comes shows, see [_holdPlace] and [_WayBack].
+  bool get _isFollowing =>
+      _scroll.hasClients &&
+      _scroll.position.extentBefore < (_target == null ? _nearLatest : 1);
 
   /// Whether the user did not move since the unread line was put at the top of
   /// the screen.
@@ -273,10 +285,7 @@ class _ChatViewState extends State<ChatView> {
     _catchUp = _CatchUp(
       readAt: _chat.readAt(_conversation),
       marker: _chat.markerOf(_conversation),
-      at: max(
-        DateTime.now().millisecondsSinceEpoch,
-        _conversation.headers.lastOrNull?.order ?? 0,
-      ),
+      at: max(DateTime.now().millisecondsSinceEpoch, _lastOrder),
     );
     _caughtUp = Timer(_catchUpTime, _endCatchUp);
     _drawLine();
@@ -297,10 +306,11 @@ class _ChatViewState extends State<ChatView> {
       marker: catchUp.readAt,
       until: catchUp.at,
     );
-    final missed = [
+    final headers = [
       for (final header in _chat.receivedAfter(readAt, _conversation))
-        if (header.time <= catchUp.at) header.id,
+        if (header.time <= catchUp.at) header,
     ];
+    final missed = [for (final header in headers) header.id];
     if (listEquals(missed, catchUp.missed)) return;
     final isMore = missed.length > catchUp.missed.length;
     final leftLine =
@@ -312,6 +322,8 @@ class _ChatViewState extends State<ChatView> {
     final first = _firstUnread;
     final target = first == null ? null : MessageTarget._unread(first);
     if (_isAtLine && isMore) {
+      // the line tells of them already
+      _seenTo = max(_seenTo, headers.first.order);
       if (first != _target!.id) _moveTo(target);
     } else if (_isAtLine || _isAtLatest && !leftLine) {
       _goToTarget(target);
@@ -354,6 +366,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _moveTo(MessageTarget? target) {
+    if (target == null) _seenTo = _lastOrder;
     if (target == null && _target == null && _isAtLatest) return;
     _target = target;
     _fromTarget = GlobalKey();
@@ -430,6 +443,28 @@ class _ChatViewState extends State<ChatView> {
   void _showLatest() {
     _endCatchUp();
     if (_target != null || !_isAtLatest) setState(() => _goToTarget(null));
+  }
+
+  void _backToLatest() {
+    final position = _scroll.position;
+    // scrolling lays out every message on the way
+    final isFar = position.extentBefore > 5 * position.viewportDimension;
+    if (_target != null || isFar || MediaQuery.disableAnimationsOf(context)) {
+      _showLatest();
+      return;
+    }
+    _endCatchUp();
+    unawaited(
+      _scroll.animateTo(
+        position.minScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      ),
+    );
+  }
+
+  void _onLatestReached() {
+    if (_seenTo != _lastOrder) setState(() => _seenTo = _lastOrder);
   }
 
   void _onChat() {
@@ -983,6 +1018,7 @@ class _ChatViewState extends State<ChatView> {
     final others = _conversation.othersThan(_chat.me).toList();
     final messages = _chat.messagesOf(_conversation);
     _holdPlace(messages);
+    if (_isFollowing) _seenTo = _lastOrder;
     final lastSent = _lastSentIn(messages)?.id;
     final isGroup = others.length > 1;
     final renames = isGroup
@@ -1256,7 +1292,9 @@ class _ChatViewState extends State<ChatView> {
                   key: ObjectKey(_fromTarget),
                   scroll: _scroll,
                   isAway: after > 0,
-                  onBack: _showLatest,
+                  missed: _chat.receivedAfter(_seenTo, _conversation).length,
+                  onBack: _backToLatest,
+                  onLatestReached: _onLatestReached,
                   child: CustomScrollView(
                     controller: _scroll,
                     reverse: true,
@@ -1679,19 +1717,28 @@ class _CatchUp {
   _CatchUp({required this.readAt, required this.marker, required this.at});
 }
 
-/// Leads to the messages after the one the user went to, which wait under the
-/// screen. Once the user reached the last one, [child] follows those that come.
+/// Leads back to the latest message once it is a screen away, or as soon as it
+/// is out of sight when the user went to another one. Once the user reached it,
+/// [child] follows those that come.
 class _WayBack extends StatefulWidget {
   final ScrollController scroll;
+
+  /// Whether messages wait after the one the user went to.
   final bool isAway;
+
+  /// How many came from the others since the user left the latest one.
+  final int missed;
   final VoidCallback onBack;
+  final VoidCallback onLatestReached;
   final Widget child;
 
   const _WayBack({
     super.key,
     required this.scroll,
     required this.isAway,
+    required this.missed,
     required this.onBack,
+    required this.onLatestReached,
     required this.child,
   });
 
@@ -1701,14 +1748,22 @@ class _WayBack extends StatefulWidget {
 
 class _WayBackState extends State<_WayBack> {
   bool _isAtEnd = false;
+  bool _isFar = false;
 
   /// Where the end is gets known once the messages are laid out.
   bool _onMoved(ScrollUpdateNotification moved) {
     if (moved.depth > 0) return false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final isAtEnd = widget.scroll.position.extentBefore < 1;
-      if (isAtEnd != _isAtEnd) setState(() => _isAtEnd = isAtEnd);
+      final position = widget.scroll.position;
+      final isAtEnd = position.extentBefore < 1;
+      final isFar = position.extentBefore > position.viewportDimension;
+      if (isAtEnd) widget.onLatestReached();
+      if (isAtEnd == _isAtEnd && isFar == _isFar) return;
+      setState(() {
+        _isAtEnd = isAtEnd;
+        _isFar = isFar;
+      });
     });
     return false;
   }
@@ -1733,13 +1788,25 @@ class _WayBackState extends State<_WayBack> {
           ),
         ),
       ),
-      if (widget.isAway && !_isAtEnd)
+      if (widget.isAway ? !_isAtEnd : _isFar)
         Positioned(
           right: 12,
           bottom: 8,
           child: IconButton.filledTonal(
             tooltip: context.l10n.latestMessages,
-            icon: const Icon(Icons.keyboard_double_arrow_down),
+            icon: Badge(
+              isLabelVisible: widget.missed > 0,
+              // the message itself is not laid out where it is far
+              label: Semantics(
+                liveRegion: true,
+                child: Text(
+                  '${widget.missed}',
+                  semanticsLabel: context.l10n.unreadCount(widget.missed),
+                ),
+              ),
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: const Icon(Icons.keyboard_double_arrow_down),
+            ),
             onPressed: widget.onBack,
           ),
         ),

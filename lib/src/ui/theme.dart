@@ -71,6 +71,7 @@ abstract final class IoliteTheme {
         centerTitle: false,
         actionsPadding: const EdgeInsets.only(right: 8),
       ),
+      badgeTheme: BadgeThemeData(textColor: scheme.onPrimary),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant.withValues(alpha: 0.5),
         space: 1,

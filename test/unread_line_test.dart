@@ -242,6 +242,19 @@ void main() {
   final wayBack = find.byTooltip('Latest messages');
   Finder shown(String text) => find.text(text).hitTestable();
 
+  /// The button that leads to the latest message, which says that [count] came.
+  Finder wayBackWith(int count) =>
+      find.descendant(of: wayBack, matching: find.text('$count'));
+  final anyCount = find.descendant(
+    of: wayBack,
+    matching: find.textContaining(RegExp(r'\d')),
+  );
+
+  Future<void> scrollUp(WidgetTester tester, double by) async {
+    await tester.drag(find.byType(CustomScrollView), Offset(0, by));
+    await tester.pumpAndSettle();
+  }
+
   for (final (name, size) in [('a phone', _phone), ('a wide window', _wide)]) {
     testWidgets('on $name, a conversation opens at the first unread message '
         'when they do not fit', (tester) async {
@@ -636,7 +649,7 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 900));
       await tester.pumpAndSettle();
-      expect(wayBack, findsNothing);
+      expect(wayBack, findsOneWidget);
       final read = tester
           .widgetList<Text>(find.textContaining('read ').hitTestable())
           .map((text) => text.data)
@@ -668,6 +681,121 @@ void main() {
       await tester.pumpAndSettle();
       expect(shown('mine'), findsOneWidget);
       expect(wayBack, findsNothing);
+    });
+  });
+
+  group('the way back to the latest message', () {
+    for (final (name, up) in [('near', 900.0), ('far', 4000.0)]) {
+      testWidgets('shows for who scrolled up by hand, $name', (tester) async {
+        await withChat(tester, read: 120, unread: 0, (
+          chat,
+          conversation,
+        ) async {
+          await open(tester, chat, conversation);
+          await scrollUp(tester, 100);
+          expect(wayBack, findsNothing);
+          await scrollUp(tester, up);
+          expect(shown('answer'), findsNothing);
+          expect(wayBack, findsOneWidget);
+          expect(anyCount, findsNothing);
+
+          await tester.tap(wayBack);
+          await tester.pumpAndSettle();
+          expect(shown('answer'), findsOneWidget);
+          expect(wayBack, findsNothing);
+        });
+      });
+    }
+
+    testWidgets('counts what came from the others meanwhile', (tester) async {
+      await withChat(tester, read: 60, unread: 0, (chat, conversation) async {
+        final semantics = tester.ensureSemantics();
+        await open(tester, chat, conversation);
+        await tester.pump(const Duration(minutes: 1));
+        await receive(tester, chat, 'seen');
+        await tester.pumpAndSettle();
+        await scrollUp(tester, 1500);
+        expect(anyCount, findsNothing);
+
+        await receive(tester, chat, 'first');
+        await tester.pumpAndSettle();
+        expect(wayBackWith(1), findsOneWidget);
+        await receiveAll(tester, chat, ['from elsewhere'], from: me);
+        await receiveAll(tester, chat, ['second', 'third']);
+        await tester.pumpAndSettle();
+        expect(wayBackWith(3), findsOneWidget);
+        expect(
+          tester.getSemantics(wayBack),
+          isSemantics(label: '3 unread', isLiveRegion: true, isButton: true),
+        );
+        semantics.dispose();
+
+        await tester.tap(wayBack);
+        await tester.pumpAndSettle();
+        expect(shown('third'), findsOneWidget);
+        expect(wayBack, findsNothing);
+        await scrollUp(tester, 900);
+        expect(wayBack, findsOneWidget);
+        expect(anyCount, findsNothing);
+      });
+    });
+
+    testWidgets('counts again from zero once the user scrolled down to it', (
+      tester,
+    ) async {
+      await withChat(tester, read: 60, unread: 0, (chat, conversation) async {
+        await open(tester, chat, conversation);
+        await tester.pump(const Duration(minutes: 1));
+        await scrollUp(tester, 900);
+        await receiveAll(tester, chat, ['first', 'second']);
+        await tester.pumpAndSettle();
+        expect(wayBackWith(2), findsOneWidget);
+
+        await scrollUp(tester, -3000);
+        expect(shown('second'), findsOneWidget);
+        expect(wayBack, findsNothing);
+        await scrollUp(tester, 900);
+        expect(wayBack, findsOneWidget);
+        expect(anyCount, findsNothing);
+        await receive(tester, chat, 'third');
+        await tester.pumpAndSettle();
+        expect(wayBackWith(1), findsOneWidget);
+      });
+    });
+
+    testWidgets('does not count what the line tells of', (tester) async {
+      await withChat(tester, read: 30, unread: 0, (chat, conversation) async {
+        await open(tester, chat, conversation);
+        await receiveAll(tester, chat, missed(10, 30), at: 600010);
+        await tester.pumpAndSettle();
+        await receiveAll(tester, chat, missed(30, 40), at: 600030);
+        await receiveAll(tester, chat, missed(0, 10), at: 600000);
+        await tester.pumpAndSettle();
+        expect(shown('missed 0'), findsOneWidget);
+        expect(wayBack, findsOneWidget);
+        expect(anyCount, findsNothing);
+
+        await receiveAll(tester, chat, ['just sent'], at: soon());
+        await tester.pumpAndSettle();
+        expect(wayBackWith(1), findsOneWidget);
+      });
+    });
+
+    testWidgets('counts nothing at a search result until a message comes', (
+      tester,
+    ) async {
+      await withChat(tester, read: 60, unread: 0, (chat, conversation) async {
+        final found = conversation.messages.firstWhere(
+          (message) => message.content == 'read 15',
+        );
+        await open(tester, chat, conversation, target: MessageTarget(found.id));
+        expect(wayBack, findsOneWidget);
+        expect(anyCount, findsNothing);
+        await receive(tester, chat, 'new');
+        await tester.pumpAndSettle();
+        expect(shown('read 15'), findsOneWidget);
+        expect(wayBackWith(1), findsOneWidget);
+      });
     });
   });
 }
