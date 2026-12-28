@@ -4,7 +4,7 @@ import '../profile_editor.dart';
 import '../profiles.dart';
 import '../services.dart';
 import 'backup_dialog.dart';
-import 'chat_view.dart' show ComposerBar;
+import 'chat_bars.dart' show ComposerBar;
 import 'edit_profile_screen.dart';
 import 'l10n.dart';
 

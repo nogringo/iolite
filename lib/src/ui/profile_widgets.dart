@@ -221,3 +221,25 @@ class ConversationTitle extends StatelessWidget {
     ],
   );
 }
+
+/// The names of [pubkeys] in a sentence, once they are read.
+class Names extends StatelessWidget {
+  final Profiles profiles;
+  final Iterable<String> pubkeys;
+  final Widget Function(String names) builder;
+
+  const Names({
+    super.key,
+    required this.profiles,
+    required this.pubkeys,
+    required this.builder,
+  });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: Future.wait(pubkeys.map(profiles.of)),
+    builder: (context, _) => builder(
+      [for (final pubkey in pubkeys) profiles.nameOf(pubkey)].join(', '),
+    ),
+  );
+}

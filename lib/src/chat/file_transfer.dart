@@ -22,3 +22,25 @@ class FileTransfer extends ValueNotifier<double?> {
   void moved(int done, int? total) =>
       value = total == null || total <= 0 ? null : (done / total).clamp(0, 1);
 }
+
+/// Those under way in a session, which stops them all when it ends.
+class FileTransfers {
+  final _underWay = <FileTransfer>{};
+  var _isStopped = false;
+
+  FileTransfer follow(FileTransfer transfer) {
+    _underWay.add(transfer);
+    if (_isStopped) transfer.stop();
+    return transfer;
+  }
+
+  void done(FileTransfer transfer) => _underWay.remove(transfer);
+
+  /// Stops those under way, and each one that starts from now on.
+  void stopAll() {
+    _isStopped = true;
+    for (final transfer in _underWay.toList()) {
+      transfer.stop();
+    }
+  }
+}

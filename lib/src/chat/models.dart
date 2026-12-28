@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show lowerBound;
@@ -86,6 +87,11 @@ final _sha256Hex = RegExp(r'^[0-9a-f]{64}$');
 
 String hexOf(List<int> bytes) =>
     bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+
+final _random = Random.secure();
+
+Uint8List randomBytes(int length) =>
+    Uint8List.fromList([for (var i = 0; i < length; i++) _random.nextInt(256)]);
 
 /// NIP-17 does not say how a key and a nonce are written: hex as most clients
 /// do, or base64.

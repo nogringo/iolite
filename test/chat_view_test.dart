@@ -13,6 +13,7 @@ import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
 import 'package:iolite/src/ui/l10n.dart';
+import 'package:iolite/src/ui/message_times.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_call_link.dart';

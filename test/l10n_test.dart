@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:iolite/src/ui/chat_view.dart';
+import 'package:iolite/src/ui/message_times.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/secret_box.dart';
