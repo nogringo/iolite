@@ -637,13 +637,21 @@ class ChatService extends ChangeNotifier {
   /// Where [message] goes in its conversation, see [MessageHeader.order].
   int orderOf(ChatMessage message) => _index[message.id]?.order ?? message.time;
 
-  int unreadOf(Conversation conversation) {
-    final since = readAt(conversation);
-    return conversation.headers.reversed
-        .takeWhile((header) => header.order > since)
-        .where((header) => header.sender != me && !isBlocked(header.sender))
-        .length;
-  }
+  int unreadOf(Conversation conversation) =>
+      _receivedAfter(readAt(conversation), conversation).length;
+
+  /// The first message of [conversation] that who had read it up to [readAt]
+  /// had not, null when they had read all of it.
+  MessageHeader? firstUnreadOf(
+    Conversation conversation, {
+    required int readAt,
+  }) => _receivedAfter(readAt, conversation).lastOrNull;
+
+  /// The latest first.
+  Iterable<MessageHeader> _receivedAfter(int at, Conversation conversation) =>
+      conversation.headers.reversed
+          .takeWhile((header) => header.order > at)
+          .where((header) => header.sender != me && !isBlocked(header.sender));
 
   /// The accounts whose messages are hidden.
   Set<String> get blocked {

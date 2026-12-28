@@ -436,6 +436,7 @@
   "linkNotOpened": "Ce lien n'a pas pu être ouvert.",
   "goToAnswered": "Aller au message d'origine",
   "latestMessages": "Derniers messages",
+  "newMessages": "Nouveaux messages",
   "reactions": "Réactions",
   "seeReactions": "Voir les réactions",
   "copyText": "Copier le texte",

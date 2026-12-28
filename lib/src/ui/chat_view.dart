@@ -52,7 +52,12 @@ import 'voice_recorder.dart';
 class MessageTarget {
   final String id;
 
-  MessageTarget(this.id);
+  /// Whether it is the first message the user has not read, not one they
+  /// looked for.
+  final bool isUnread;
+
+  MessageTarget(this.id) : isUnread = false;
+  MessageTarget._unread(this.id) : isUnread = true;
 }
 
 class ChatView extends StatefulWidget {
@@ -64,7 +69,8 @@ class ChatView extends StatefulWidget {
   final bool isListed;
   final bool showBack;
 
-  /// Null to open at the latest message.
+  /// Null to open at the latest message, or at the first unread one when they
+  /// do not fit on the screen.
   final MessageTarget? target;
 
   /// The user deleted the conversation.
@@ -114,12 +120,16 @@ class _ChatViewState extends State<ChatView> {
   final _focus = FocusNode();
   final _scroll = ScrollController();
   final _fromTarget = GlobalKey();
+  final _unreadLine = GlobalKey();
   MessageTarget? _target;
 
   /// The one the conversation goes to once it is read back that far.
   MessageTarget? _sought;
   String? _newestAtOpen;
   String? _lastSentAtOpen;
+
+  /// See [ChatService.readAt]. Null when nothing was unread.
+  int? _readAtOpen;
   late bool _isRequest;
   String? _error;
 
@@ -160,6 +170,9 @@ class _ChatViewState extends State<ChatView> {
     _lastSentAtOpen = _lastSentIn(messages)?.id;
     _isRequest = _chat.isRequest(_conversation);
     _chat.addListener(_onChat);
+    if (_chat.unreadOf(_conversation) > 0) {
+      _readAtOpen = _chat.readAt(_conversation);
+    }
     _markRead();
     _lifecycle = AppLifecycleListener(
       onShow: _markRead,
@@ -171,13 +184,22 @@ class _ChatViewState extends State<ChatView> {
       onFiles: _attach,
     );
     if (widget.given case final given?) _attachLater(given);
-    _goToTarget(widget.target);
+    final unread = _firstUnread;
+    _goToTarget(
+      widget.target ?? (unread == null ? null : MessageTarget._unread(unread)),
+    );
     if (_conversation.messages.length < _screenful) {
       unawaited(_chat.readOlder(_conversation));
     }
   }
 
   static const _screenful = 20;
+
+  /// The first message the user had not read when the conversation opened.
+  String? get _firstUnread => switch (_readAtOpen) {
+    final at? => _chat.firstUnreadOf(_conversation, readAt: at)?.id,
+    null => null,
+  };
 
   /// What comes while the app is out of sight stays unread.
   void _markRead() {
@@ -213,6 +235,15 @@ class _ChatViewState extends State<ChatView> {
       return;
     }
     _sought = null;
+    _show(target);
+  }
+
+  void _show(MessageTarget? target) {
+    if (target != null && target.isUnread) {
+      _target = null;
+      _showUnread(target);
+      return;
+    }
     _target = target;
     if (target != null) _fillAboveTarget();
   }
@@ -222,9 +253,8 @@ class _ChatViewState extends State<ChatView> {
     if (!mounted || !identical(_sought, target)) return;
     setState(() {
       _sought = null;
-      _target = target;
+      _show(target);
     });
-    _fillAboveTarget();
   }
 
   @override
@@ -252,6 +282,20 @@ class _ChatViewState extends State<ChatView> {
     final empty = position.viewportDimension - extent;
     if (empty > 0) _scroll.jumpTo(max(position.minScrollExtent, -empty));
   });
+
+  /// Goes to [target] unless the line above it already shows, with the latest
+  /// message on the bottom line.
+  void _showUnread(MessageTarget target) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients || _target != null) return;
+        final line = _unreadLine.currentContext?.findRenderObject();
+        if (line != null) {
+          final viewport = RenderAbstractViewport.of(line);
+          final atTop = viewport.getOffsetToReveal(line, 1).offset;
+          if (atTop <= _scroll.offset) return;
+        }
+        setState(() => _target = target);
+      });
 
   void _goTo(ChatMessage message) =>
       setState(() => _goToTarget(MessageTarget(message.id)));
@@ -847,14 +891,24 @@ class _ChatViewState extends State<ChatView> {
     final target = _target == null
         ? -1
         : messages.indexWhere((message) => message.id == _target!.id);
-    final upTo = target < 0 ? messages.length : target + 1;
+    // the unread line goes to the top of the screen, a message that was looked
+    // for to the bottom
+    final isAtUnread = target >= 0 && _target!.isUnread;
+    final upTo = target < 0
+        ? messages.length
+        : isAtUnread
+        ? target
+        : target + 1;
     final after = messages.length - upTo;
+    final firstUnread = _firstUnread;
     Widget item(int at) {
       if (at < _screenful) unawaited(_chat.readOlder(_conversation));
       final message = messages[at];
       final isDayStart = startsDay.contains(at);
-      // a bubble under the line of a new day or of a new name starts over
-      final previous = !isDayStart && hasBubble(messages[at - 1])
+      final isFirstUnread = message.id == firstUnread;
+      // a bubble under a line or a new name starts over
+      final previous =
+          !isDayStart && !isFirstUnread && hasBubble(messages[at - 1])
           ? messages[at - 1]
           : null;
       final mine = message.sender == _chat.me;
@@ -865,6 +919,12 @@ class _ChatViewState extends State<ChatView> {
         key: ValueKey(message.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (isFirstUnread)
+            Padding(
+              key: _unreadLine,
+              padding: messageMargin,
+              child: const _UnreadLine(),
+            ),
           if (isDayStart)
             Padding(padding: messageMargin, child: _DayLine(message.createdAt)),
           if (renames.contains(message.id))
@@ -885,7 +945,7 @@ class _ChatViewState extends State<ChatView> {
                   isGroup && !mine && previous?.sender != message.sender,
               startsGroup: previous?.sender != message.sender,
               announce: announce,
-              found: at == target,
+              found: at == target && !isAtUnread,
               loadsImage: mine || accepted,
               previews: mine || accepted ? widget.linkPreviews : null,
               reactions: _chat.reactionsOf(message),
@@ -1062,14 +1122,17 @@ class _ChatViewState extends State<ChatView> {
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 )
-              : _withWayBack(
+              : _WayBack(
+                  // a new position, at the target or at the latest message
+                  key: ObjectKey(_target),
+                  scroll: _scroll,
                   isAway: after > 0,
+                  onBack: _showLatest,
                   child: CustomScrollView(
-                    // a new position, at the target or at the latest message
-                    key: ObjectKey(_target),
                     controller: _scroll,
                     reverse: true,
                     center: _fromTarget,
+                    anchor: isAtUnread ? 1 : 0,
                     slivers: [
                       SliverPadding(
                         padding: EdgeInsets.only(bottom: after > 0 ? 12 : 0),
@@ -1251,23 +1314,6 @@ class _ChatViewState extends State<ChatView> {
       ),
     );
   }
-
-  /// The messages after the one the user went to wait under the screen.
-  Widget _withWayBack({required bool isAway, required Widget child}) => Stack(
-    children: [
-      Positioned.fill(child: child),
-      if (isAway)
-        Positioned(
-          right: 12,
-          bottom: 8,
-          child: IconButton.filledTonal(
-            tooltip: context.l10n.latestMessages,
-            icon: const Icon(Icons.keyboard_double_arrow_down),
-            onPressed: _showLatest,
-          ),
-        ),
-    ],
-  );
 
   /// Two of them, and enough of the third to tell that there are more.
   Widget _waitingFiles() => ConstrainedBox(
@@ -1483,6 +1529,74 @@ class _ChatViewState extends State<ChatView> {
   );
 }
 
+/// Leads to the messages after the one the user went to, which wait under the
+/// screen. Once the user reached the last one, [child] follows those that come.
+class _WayBack extends StatefulWidget {
+  final ScrollController scroll;
+  final bool isAway;
+  final VoidCallback onBack;
+  final Widget child;
+
+  const _WayBack({
+    super.key,
+    required this.scroll,
+    required this.isAway,
+    required this.onBack,
+    required this.child,
+  });
+
+  @override
+  State<_WayBack> createState() => _WayBackState();
+}
+
+class _WayBackState extends State<_WayBack> {
+  bool _isAtEnd = false;
+
+  /// Where the end is gets known once the messages are laid out.
+  bool _onMoved(ScrollUpdateNotification moved) {
+    if (moved.depth > 0) return false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final isAtEnd = widget.scroll.position.extentBefore < 1;
+      if (isAtEnd != _isAtEnd) setState(() => _isAtEnd = isAtEnd);
+    });
+    return false;
+  }
+
+  bool _onResized(ScrollMetricsNotification resized) {
+    final ScrollMetricsNotification(:depth, :metrics) = resized;
+    if (depth == 0 && _isAtEnd && metrics.extentBefore > 0) {
+      widget.scroll.jumpTo(metrics.minScrollExtent);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: _onResized,
+          child: NotificationListener<ScrollUpdateNotification>(
+            onNotification: _onMoved,
+            child: widget.child,
+          ),
+        ),
+      ),
+      if (widget.isAway && !_isAtEnd)
+        Positioned(
+          right: 12,
+          bottom: 8,
+          child: IconButton.filledTonal(
+            tooltip: context.l10n.latestMessages,
+            icon: const Icon(Icons.keyboard_double_arrow_down),
+            onPressed: widget.onBack,
+          ),
+        ),
+    ],
+  );
+}
+
 /// The messages that give the group another name than it had [after] those
 /// that came before.
 Set<String> _renamesIn(List<ChatMessage> messages, {String? after}) {
@@ -1497,7 +1611,41 @@ Set<String> _renamesIn(List<ChatMessage> messages, {String? after}) {
   return renames;
 }
 
-/// Who gave the group which name, between the messages.
+/// Between what the user had read when the conversation opened and the rest.
+class _UnreadLine extends StatelessWidget {
+  const _UnreadLine();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    final line = Expanded(child: Divider(color: color));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            line,
+            Container(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth - 32),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  context.l10n.newMessages,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelMedium?.copyWith(color: color),
+                ),
+              ),
+            ),
+            line,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DayLine extends StatelessWidget {
   final int createdAt;
 
@@ -1522,6 +1670,7 @@ class _DayLine extends StatelessWidget {
   }
 }
 
+/// Who gave the group which name, between the messages.
 class _Renamed extends StatelessWidget {
   final ChatMessage message;
   final bool mine;

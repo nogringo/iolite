@@ -436,6 +436,7 @@
   "linkNotOpened": "Не удалось открыть эту ссылку.",
   "goToAnswered": "К исходному сообщению",
   "latestMessages": "Последние сообщения",
+  "newMessages": "Новые сообщения",
   "reactions": "Реакции",
   "seeReactions": "Показать реакции",
   "copyText": "Копировать текст",

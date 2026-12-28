@@ -436,6 +436,7 @@
   "linkNotOpened": "このリンクを開けませんでした。",
   "goToAnswered": "元のメッセージへ移動",
   "latestMessages": "最新のメッセージ",
+  "newMessages": "新しいメッセージ",
   "reactions": "リアクション",
   "seeReactions": "リアクションを見る",
   "copyText": "テキストをコピー",

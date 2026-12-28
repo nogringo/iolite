@@ -436,6 +436,7 @@
   "linkNotOpened": "无法打开此链接。",
   "goToAnswered": "转到原消息",
   "latestMessages": "最新消息",
+  "newMessages": "新消息",
   "reactions": "回应",
   "seeReactions": "查看回应",
   "copyText": "复制文本",

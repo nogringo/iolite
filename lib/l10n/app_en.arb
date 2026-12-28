@@ -1174,6 +1174,10 @@
   "linkNotOpened": "This link could not be opened.",
   "goToAnswered": "Go to the original message",
   "latestMessages": "Latest messages",
+  "newMessages": "New messages",
+  "@newMessages": {
+    "description": "On a line in a conversation, above the first message the user has not read"
+  },
   "reactions": "Reactions",
   "seeReactions": "See the reactions",
   "copyText": "Copy the text",
