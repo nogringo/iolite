@@ -51,13 +51,22 @@ import 'voice_recorder.dart';
 /// one, so the same message can be shown again.
 class MessageTarget {
   final String id;
+  final _TargetKind _kind;
 
-  /// Whether it is the first message the user has not read, not one they
-  /// looked for.
-  final bool isUnread;
+  MessageTarget(this.id) : _kind = _TargetKind.found;
+  MessageTarget._unread(this.id) : _kind = _TargetKind.unread;
+  MessageTarget._held(this.id) : _kind = _TargetKind.held;
+}
 
-  MessageTarget(this.id) : isUnread = false;
-  MessageTarget._unread(this.id) : isUnread = true;
+enum _TargetKind {
+  /// One the user looked for.
+  found,
+
+  /// The first one the user has not read.
+  unread,
+
+  /// The latest one when others came under what the user reads.
+  held,
 }
 
 class ChatView extends StatefulWidget {
@@ -119,17 +128,28 @@ class _ChatViewState extends State<ChatView> {
   );
   final _focus = FocusNode();
   final _scroll = ScrollController();
-  final _fromTarget = GlobalKey();
+
+  /// Another one each time the messages show from another place: the ones laid
+  /// out for the place before would move the new one.
+  var _fromTarget = GlobalKey();
   final _unreadLine = GlobalKey();
   MessageTarget? _target;
 
   /// The one the conversation goes to once it is read back that far.
   MessageTarget? _sought;
+
+  /// The latest message of the last build.
+  String? _newestBuilt;
   String? _newestAtOpen;
   String? _lastSentAtOpen;
 
-  /// See [ChatService.readAt]. Null when nothing was unread.
-  int? _readAtOpen;
+  /// Where the user had read when the unread line was drawn, see
+  /// [ChatService.readAt]. Null without a line.
+  int? _lineAt;
+
+  /// Not null while what the relays kept until the app was back may still come.
+  _Return? _return;
+  Timer? _returned;
   late bool _isRequest;
   String? _error;
 
@@ -171,11 +191,11 @@ class _ChatViewState extends State<ChatView> {
     _isRequest = _chat.isRequest(_conversation);
     _chat.addListener(_onChat);
     if (_chat.unreadOf(_conversation) > 0) {
-      _readAtOpen = _chat.readAt(_conversation);
+      _lineAt = _chat.readAt(_conversation);
     }
     _markRead();
     _lifecycle = AppLifecycleListener(
-      onShow: _markRead,
+      onShow: _onShow,
       onResume: () async => _attach(await _request.lost()),
     );
     _findMessageRelays();
@@ -195,8 +215,16 @@ class _ChatViewState extends State<ChatView> {
 
   static const _screenful = 20;
 
-  /// The first message the user had not read when the conversation opened.
-  String? get _firstUnread => switch (_readAtOpen) {
+  /// Around the messages.
+  static const _margin = 12.0;
+
+  /// Less than the height of a message.
+  static const _nearLatest = 32.0;
+
+  static const _catchUpTime = Duration(minutes: 1);
+
+  /// The message under the unread line.
+  String? get _firstUnread => switch (_lineAt) {
     final at? => _chat.firstUnreadOf(_conversation, readAt: at)?.id,
     null => null,
   };
@@ -210,6 +238,63 @@ class _ChatViewState extends State<ChatView> {
         return;
       case AppLifecycleState.resumed || AppLifecycleState.inactive || null:
         _chat.markRead(_conversation);
+    }
+  }
+
+  /// Whether the latest message was on the screen when it was last drawn.
+  bool get _isAtLatest => _scroll.hasClients
+      ? _scroll.position.extentBefore < _nearLatest
+      : _sought == null;
+
+  /// Whether the user did not move since the unread line was put at the top of
+  /// the screen.
+  bool get _isAtLine =>
+      _target?._kind == _TargetKind.unread &&
+      _scroll.hasClients &&
+      _scroll.offset == 0;
+
+  void _onShow() {
+    _returned?.cancel();
+    _return = null;
+    // a line taken away above who reads further up would move what they read
+    if (_isAtLatest || _lineAt == null) {
+      _return = _Return(
+        readAt: _chat.readAt(_conversation),
+        at: max(
+          DateTime.now().millisecondsSinceEpoch,
+          _conversation.headers.lastOrNull?.order ?? 0,
+        ),
+      );
+      _returned = Timer(_catchUpTime, () => _return = null);
+      setState(_drawLine);
+    }
+    _markRead();
+  }
+
+  /// Draws the line above what was sent before the app was back, and goes there
+  /// unless the user reads something else. Called where a build follows.
+  void _drawLine() {
+    final back = _return;
+    if (back == null) return;
+    final readAt = _chat.readAt(
+      _conversation,
+      marker: back.readAt,
+      until: back.at,
+    );
+    final missed = [
+      for (final header in _chat.receivedAfter(readAt, _conversation))
+        if (header.time <= back.at) header.id,
+    ];
+    if (listEquals(missed, back.missed)) return;
+    final isMore = missed.length > back.missed.length;
+    back.missed = missed;
+    _lineAt = missed.isEmpty ? null : readAt;
+    final first = _firstUnread;
+    final target = first == null ? null : MessageTarget._unread(first);
+    if (_isAtLine && isMore) {
+      if (first != _target!.id) _moveTo(target);
+    } else if (_isAtLine || _isAtLatest) {
+      _goToTarget(target);
     }
   }
 
@@ -239,13 +324,33 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _show(MessageTarget? target) {
-    if (target != null && target.isUnread) {
-      _target = null;
+    if (target != null && target._kind == _TargetKind.unread) {
+      _moveTo(null);
       _showUnread(target);
       return;
     }
-    _target = target;
+    _moveTo(target);
     if (target != null) _fillAboveTarget();
+  }
+
+  void _moveTo(MessageTarget? target) {
+    if (target == null && _target == null && _isAtLatest) return;
+    _target = target;
+    _fromTarget = GlobalKey();
+    _newestBuilt = null;
+  }
+
+  /// Keeps what the user reads further up where it is when some of [messages]
+  /// came under it. Called before they are laid out.
+  void _holdPlace(List<ChatMessage> messages) {
+    final newest = _newestBuilt;
+    _newestBuilt = messages.lastOrNull?.id;
+    if (newest == null || newest == _newestBuilt) return;
+    if (_target != null || !_scroll.hasClients || _isAtLatest) return;
+    if (!messages.any((message) => message.id == newest)) return;
+    _target = MessageTarget._held(newest);
+    // the margin goes under those that came
+    _scroll.position.correctBy(-_margin);
   }
 
   Future<void> _seek(MessageTarget target) async {
@@ -261,6 +366,7 @@ class _ChatViewState extends State<ChatView> {
   void dispose() {
     _chat.removeListener(_onChat);
     _lifecycle.dispose();
+    _returned?.cancel();
     _stopPastedFiles();
     _recorder?.dispose();
     // what is being sent is discarded once it is
@@ -294,7 +400,7 @@ class _ChatViewState extends State<ChatView> {
           final atTop = viewport.getOffsetToReveal(line, 1).offset;
           if (atTop <= _scroll.offset) return;
         }
-        setState(() => _target = target);
+        setState(() => _moveTo(target));
       });
 
   void _goTo(ChatMessage message) =>
@@ -302,11 +408,13 @@ class _ChatViewState extends State<ChatView> {
 
   /// Back to the latest message, where what the user sends shows.
   void _showLatest() {
-    if ((_target ?? _sought) != null) setState(() => _goToTarget(null));
+    _return = null;
+    if (_target != null || !_isAtLatest) setState(() => _goToTarget(null));
   }
 
   void _onChat() {
     if (!mounted) return;
+    _drawLine();
     _markRead();
     final wasRequest = _isRequest;
     _isRequest = _chat.isRequest(_conversation);
@@ -854,6 +962,7 @@ class _ChatViewState extends State<ChatView> {
     final l10n = context.l10n;
     final others = _conversation.othersThan(_chat.me).toList();
     final messages = _chat.messagesOf(_conversation);
+    _holdPlace(messages);
     final lastSent = _lastSentIn(messages)?.id;
     final isGroup = others.length > 1;
     final renames = isGroup
@@ -893,7 +1002,7 @@ class _ChatViewState extends State<ChatView> {
         : messages.indexWhere((message) => message.id == _target!.id);
     // the unread line goes to the top of the screen, a message that was looked
     // for to the bottom
-    final isAtUnread = target >= 0 && _target!.isUnread;
+    final isAtUnread = target >= 0 && _target!._kind == _TargetKind.unread;
     final upTo = target < 0
         ? messages.length
         : isAtUnread
@@ -945,7 +1054,7 @@ class _ChatViewState extends State<ChatView> {
                   isGroup && !mine && previous?.sender != message.sender,
               startsGroup: previous?.sender != message.sender,
               announce: announce,
-              found: at == target && !isAtUnread,
+              found: at == target && _target!._kind == _TargetKind.found,
               loadsImage: mine || accepted,
               previews: mine || accepted ? widget.linkPreviews : null,
               reactions: _chat.reactionsOf(message),
@@ -1124,7 +1233,7 @@ class _ChatViewState extends State<ChatView> {
                 )
               : _WayBack(
                   // a new position, at the target or at the latest message
-                  key: ObjectKey(_target),
+                  key: ObjectKey(_fromTarget),
                   scroll: _scroll,
                   isAway: after > 0,
                   onBack: _showLatest,
@@ -1135,7 +1244,9 @@ class _ChatViewState extends State<ChatView> {
                     anchor: isAtUnread ? 1 : 0,
                     slivers: [
                       SliverPadding(
-                        padding: EdgeInsets.only(bottom: after > 0 ? 12 : 0),
+                        padding: EdgeInsets.only(
+                          bottom: after > 0 ? _margin : 0,
+                        ),
                         sliver: SliverList.builder(
                           itemCount: after,
                           findChildIndexCallback: (key) {
@@ -1148,8 +1259,8 @@ class _ChatViewState extends State<ChatView> {
                       SliverPadding(
                         key: _fromTarget,
                         padding: EdgeInsets.only(
-                          top: 12,
-                          bottom: after > 0 ? 0 : 12,
+                          top: _margin,
+                          bottom: after > 0 ? 0 : _margin,
                         ),
                         sliver: SliverList.builder(
                           itemCount: upTo,
@@ -1527,6 +1638,20 @@ class _ChatViewState extends State<ChatView> {
       ],
     ),
   );
+}
+
+/// The app is in front of the user again.
+class _Return {
+  /// Where the user had read when they left, see [ChatService.readAt].
+  final int readAt;
+
+  /// In milliseconds. What was sent before came meanwhile.
+  final int at;
+
+  /// The messages that did, the latest first.
+  List<String> missed = const [];
+
+  _Return({required this.readAt, required this.at});
 }
 
 /// Leads to the messages after the one the user went to, which wait under the

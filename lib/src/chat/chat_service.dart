@@ -602,12 +602,16 @@ class ChatService extends ChangeNotifier {
 
   /// Up to where the user read [conversation], as [MessageHeader.order] gives
   /// it: up to its marker, or to what they saw before they last wrote, maybe
-  /// from another client.
-  int readAt(Conversation conversation) {
-    var at = _markerOf(conversation.id);
+  /// from another client. With [marker] and [until], up to where they had at
+  /// [until], when their marker was at [marker].
+  int readAt(Conversation conversation, {int? marker, int? until}) {
+    var at = marker ?? _markerOf(conversation.id);
     for (final header in conversation.headers.reversed) {
       if (header.order <= at) break;
-      if (header.sender == me) at = max(at, _seenBefore(header));
+      if (header.sender != me) continue;
+      if (until == null || header.time <= until) {
+        at = max(at, _seenBefore(header));
+      }
     }
     return at;
   }
@@ -638,17 +642,18 @@ class ChatService extends ChangeNotifier {
   int orderOf(ChatMessage message) => _index[message.id]?.order ?? message.time;
 
   int unreadOf(Conversation conversation) =>
-      _receivedAfter(readAt(conversation), conversation).length;
+      receivedAfter(readAt(conversation), conversation).length;
 
   /// The first message of [conversation] that who had read it up to [readAt]
   /// had not, null when they had read all of it.
   MessageHeader? firstUnreadOf(
     Conversation conversation, {
     required int readAt,
-  }) => _receivedAfter(readAt, conversation).lastOrNull;
+  }) => receivedAfter(readAt, conversation).lastOrNull;
 
-  /// The latest first.
-  Iterable<MessageHeader> _receivedAfter(int at, Conversation conversation) =>
+  /// The messages of the others whose [MessageHeader.order] is after [at], the
+  /// latest first.
+  Iterable<MessageHeader> receivedAfter(int at, Conversation conversation) =>
       conversation.headers.reversed
           .takeWhile((header) => header.order > at)
           .where((header) => header.sender != me && !isBlocked(header.sender));
