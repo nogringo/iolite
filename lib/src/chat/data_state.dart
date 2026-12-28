@@ -133,10 +133,14 @@ class DataState {
         (advance > 0 && createdAt <= current.createdAt ||
             advance < 0 && createdAt >= current.createdAt);
     if (!wins && known != null) {
-      if (known != d) deletions.deleteState(dataPubkey, d);
+      if (known != d) {
+        deletions.deleteState(dataPubkey, d, createdAt: createdAt);
+      }
       if (!mustRewrite) return false;
     } else {
-      if (known != null && known != d) deletions.deleteState(dataPubkey, known);
+      if (known != null && known != d) {
+        deletions.deleteState(dataPubkey, known, createdAt: current!.createdAt);
+      }
       deletions.keepState(dataPubkey, d);
     }
     final dTags = current?.dTags ?? {};
@@ -168,7 +172,10 @@ class DataState {
     final entry = _entries.remove(name);
     if (entry == null) return null;
     _dirty.remove(name);
-    entry.dTags.forEach(deletions.deleteState);
+    entry.dTags.forEach(
+      (dataPubkey, d) =>
+          deletions.deleteState(dataPubkey, d, createdAt: entry.createdAt),
+    );
     return store.deleteState(name);
   }
 

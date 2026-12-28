@@ -26,11 +26,13 @@ List<DeletionTarget> targetsOf(Nip01Event event) => [
 ];
 
 /// Has [signer] ask to delete [targets]: one signature for every
-/// [kMaxDeleted] of them.
+/// [kMaxDeleted] of them. An address loses its versions up to [createdAt], now
+/// by default.
 Future<List<Nip01Event>> signDeletions(
   NostrSigner signer,
-  Iterable<DeletionTarget> targets,
-) async => [
+  Iterable<DeletionTarget> targets, {
+  int? createdAt,
+}) async => [
   for (final some in targets.slices(kMaxDeleted))
     await signer.sign(
       Nip01Event(
@@ -42,6 +44,7 @@ Future<List<Nip01Event>> signDeletions(
             ['k', '$kind'],
         ],
         content: '',
+        createdAt: createdAt,
       ),
     ),
 ];

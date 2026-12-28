@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
@@ -9,7 +10,8 @@ import 'data_events.dart';
 import 'data_outbox.dart';
 
 /// What the data keys have yet to delete from the data relays (NIP-09). It
-/// waits a while for more, so that a key signs once for all of it.
+/// waits a while for more, so that a key signs once for all of it, but for the
+/// states ahead of the clock: each needs a deletion as late as itself.
 class DataDeletions {
   final DataOutbox outbox;
   final PublishQueue queue;
@@ -22,8 +24,9 @@ class DataDeletions {
   final Duration wait;
   final bool Function() isClosed;
 
-  /// What each data key has yet to delete, as the NIP-09 tags that name it.
-  final _stale = <String, Set<(String, String)>>{};
+  /// What each data key has yet to delete, as the NIP-09 tags that name it,
+  /// with the earliest `created_at` a deletion of it may have.
+  final _stale = <String, Map<(String, String), int>>{};
   Timer? _timer;
 
   DataDeletions({
@@ -39,9 +42,10 @@ class DataDeletions {
   void deleteEvent(String dataPubkey, String eventId) =>
       _deleteLater(dataPubkey, ('e', eventId));
 
-  /// Has [dataPubkey] delete the state it keeps under [d].
-  void deleteState(String dataPubkey, String d) =>
-      _deleteLater(dataPubkey, _addressTag(dataPubkey, d));
+  /// Has [dataPubkey] delete the state it keeps under [d], up to the version of
+  /// [createdAt].
+  void deleteState(String dataPubkey, String d, {required int createdAt}) =>
+      _deleteLater(dataPubkey, _addressTag(dataPubkey, d), from: createdAt);
 
   /// The state [dataPubkey] keeps under [d] stays after all.
   void keepState(String dataPubkey, String d) =>
@@ -50,8 +54,10 @@ class DataDeletions {
   static (String, String) _addressTag(String dataPubkey, String d) =>
       ('a', addressOfState(dataPubkey, d));
 
-  void _deleteLater(String dataPubkey, (String, String) tag) {
-    _stale.putIfAbsent(dataPubkey, () => {}).add(tag);
+  void _deleteLater(String dataPubkey, (String, String) tag, {int from = 0}) {
+    _stale
+        .putIfAbsent(dataPubkey, () => {})
+        .update(tag, (known) => max(known, from), ifAbsent: () => from);
     unawaited(outbox.forget([tag.$2]));
     _timer?.cancel();
     _timer = Timer(wait, flush);
@@ -65,20 +71,28 @@ class DataDeletions {
     for (final MapEntry(key: dataPubkey, value: tags) in stale.entries) {
       final signer = signerOf(dataPubkey);
       if (signer == null || tags.isEmpty) continue;
-      final deletions = await signDeletions(signer, [
-        for (final (name, value) in tags)
-          (
-            tag: name,
-            value: value,
-            kind: name == 'a' ? kDataStateKind : kDataRecordKind,
-          ),
-      ]);
-      for (final deletion in deletions) {
-        await queue.publish(
-          deletion,
-          relaySet: UrlSet.explicit(outbox.relays),
-          account: account,
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final byDate = <int, List<DeletionTarget>>{};
+      for (final MapEntry(key: (name, value), value: from) in tags.entries) {
+        byDate.putIfAbsent(max(now, from), () => []).add((
+          tag: name,
+          value: value,
+          kind: name == 'a' ? kDataStateKind : kDataRecordKind,
+        ));
+      }
+      for (final MapEntry(key: createdAt, value: targets) in byDate.entries) {
+        final deletions = await signDeletions(
+          signer,
+          targets,
+          createdAt: createdAt,
         );
+        for (final deletion in deletions) {
+          await queue.publish(
+            deletion,
+            relaySet: UrlSet.explicit(outbox.relays),
+            account: account,
+          );
+        }
       }
     }
   }

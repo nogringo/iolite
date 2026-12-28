@@ -333,6 +333,39 @@ void main() {
     expect(blossom.blobs[_inboxOfBob], isNotEmpty);
   });
 
+  test('the copy of a file written ahead of the clock leaves with its message '
+      'too', () async {
+    withInboxServers();
+    await receiveFilesOn(bob, _inboxOfBob);
+    final a = await openAlice(copies: false);
+    final b = await openBob();
+    await a.chat.sendBytes({bob.publicKey}, photo, mimeType: 'image/png');
+    final received = await firstOf(b);
+    b.chat.accept(b.chat.conversations.single);
+    await b.chat.openBytes(received);
+    await until(() => statesOf(bobData).length == 2);
+
+    final name = fileCopyOf(received.id);
+    for (final state in statesOf(bobData)) {
+      final content = (await openData(bobData, state))!;
+      if (content['name'] != name) continue;
+      final ahead = await sealData(
+        bobData,
+        kind: kDataStateKind,
+        tags: state.tags,
+        content: content,
+        createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60,
+      );
+      relay.publish(ahead);
+      await b.chat.receive(ahead);
+    }
+
+    await b.chat.removeMessages([received.id]);
+    await until(() => statesOf(bobData).length == 1);
+    final left = await openData(bobData, statesOf(bobData).single);
+    expect(left!['name'], isNot(name));
+  });
+
   test('what a stranger sent and what disappears have no copy', () async {
     withInboxServers();
     await receiveFilesOn(alice, _inboxOfAlice);

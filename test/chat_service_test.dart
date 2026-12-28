@@ -290,30 +290,71 @@ void main() {
     },
   );
 
-  test('a state written at two addresses keeps one', () async {
-    final name = draftOf(conversationIdOf({alice.publicKey, bob.publicKey}));
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 60;
-    Future<Nip01Event> draft(String d, String text, int createdAt) => sealData(
-      aliceData,
-      kind: kDataStateKind,
-      tags: [
-        ['d', d],
-      ],
-      content: {'name': name, 'content': text},
-      createdAt: createdAt,
-    );
-    relay.publish(await draft('a', 'older', now));
-    relay.publish(await draft('c', 'same time', now + 1));
-    relay.publish(await draft('b', 'same time too', now + 1));
+  for (final ahead in [false, true]) {
+    test('a state written at two addresses keeps one'
+        '${ahead ? ', by devices whose clock is ahead' : ''}', () async {
+      final name = draftOf(conversationIdOf({alice.publicKey, bob.publicKey}));
+      final now =
+          DateTime.now().millisecondsSinceEpoch ~/ 1000 + (ahead ? 60 : -60);
+      Future<Nip01Event> draft(String d, String text, int createdAt) =>
+          sealData(
+            aliceData,
+            kind: kDataStateKind,
+            tags: [
+              ['d', d],
+            ],
+            content: {'name': name, 'content': text},
+            createdAt: createdAt,
+          );
+      relay.publish(await draft('a', 'older', now));
+      relay.publish(await draft('c', 'same time', now + 1));
+      relay.publish(await draft('b', 'same time too', now + 1));
 
-    final a = await open(identity: alice, dataKeys: [aliceData]);
-    final other = await open(identity: alice, dataKeys: [aliceData]);
-    await until(() => dataOf(relay, aliceData.publicKey).length == 1);
-    expect(dataOf(relay, aliceData.publicKey).single.dTag, 'b');
-    final id = conversationIdOf({alice.publicKey, bob.publicKey});
-    for (final device in [a, other]) {
-      await until(() => device.chat.draft(id) == 'same time too');
-    }
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final other = await open(identity: alice, dataKeys: [aliceData]);
+      await until(() => dataOf(relay, aliceData.publicKey).length == 1);
+      expect(dataOf(relay, aliceData.publicKey).single.dTag, 'b');
+      final id = conversationIdOf({alice.publicKey, bob.publicKey});
+      for (final device in [a, other]) {
+        await until(() => device.chat.draft(id) == 'same time too');
+      }
+    });
+  }
+
+  test('a state ahead of the clock does not have another one deleted ahead of '
+      'it too', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    Future<void> write(String name, String d, int createdAt) async =>
+        relay.publish(
+          await sealData(
+            aliceData,
+            kind: kDataStateKind,
+            tags: [
+              ['d', d],
+            ],
+            content: {'name': draftOf(name), 'content': d},
+            createdAt: createdAt,
+          ),
+        );
+    await write('one', 'one, older', now + 60);
+    await write('one', 'one', now + 61);
+    await write('two', 'two, older', now - 60);
+    await write('two', 'two', now - 59);
+
+    await open(identity: alice, dataKeys: [aliceData]);
+    await until(() => dataOf(relay, aliceData.publicKey).length == 2);
+    int deletedAt(String d) => relay
+        .matchingEvents(
+          Filter(kinds: [kDeletionKind], authors: [aliceData.publicKey]),
+        )
+        .singleWhere(
+          (deletion) => deletion
+              .getTags('a')
+              .contains(addressOfState(aliceData.publicKey, d)),
+        )
+        .createdAt;
+    expect(deletedAt('one, older'), now + 60);
+    expect(deletedAt('two, older'), lessThan(now + 60));
   });
 
   test('a rotation copies everything under the new key', () async {
