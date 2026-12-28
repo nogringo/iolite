@@ -61,32 +61,26 @@ class DataState {
   Iterable<MapEntry<String, StateEntry>> get entries => _entries.entries;
 
   void set(String name, String content) {
-    final current = _entries[name];
-    if ((current?.content ?? '') == content) return;
-    _write(
-      name,
-      content,
-      after: current?.createdAt ?? 0,
-      dTags: current?.dTags ?? {},
-    );
+    if ((_entries[name]?.content ?? '') == content) return;
+    _write(name, content);
     onSet(name);
   }
 
-  void _write(
-    String name,
-    String content, {
-    required int after,
-    required Map<String, String> dTags,
-  }) {
-    _entries[name] = StateEntry(
-      createdAt: max(_now(), after + 1),
+  /// Writes [content] later than what this device holds, and than [after].
+  void _write(String name, String content, {int after = 0}) {
+    final current = _entries[name];
+    final last = max(after, current?.createdAt ?? 0);
+    _entries[name] = _changed(current, (
+      createdAt: max(_now(), last + 1),
       content: content,
-      dTags: dTags,
-    );
+    ));
     _dirty.add(name);
     _timer?.cancel();
     _timer = Timer(wait, flush);
   }
+
+  static StateEntry _changed(StateEntry? current, StateVersion version) =>
+      current?.changedTo(version) ?? StateEntry(version, dTags: {}, behind: {});
 
   /// Sets the [changes] in the settings that [name] holds at once. Null takes
   /// a setting away.
@@ -99,11 +93,30 @@ class DataState {
     set(name, settings.isEmpty ? '' : jsonEncode(settings));
   }
 
+  /// How much further than [other] the user read, as [version] says, when
+  /// [name] is a read marker.
+  static int _advance(String name, StateVersion version, StateVersion other) =>
+      isReadMarker(name)
+      ? readUpToIn(version.content) - readUpToIn(other.content)
+      : 0;
+
+  /// Positive when [version] wins over [other]: the same choice on every
+  /// device, or each would keep its own.
+  static int _compare(String name, StateVersion version, StateVersion other) =>
+      [
+        _advance(name, version, other),
+        version.createdAt - other.createdAt,
+        version.content.compareTo(other.content),
+      ].firstWhere((difference) => difference != 0, orElse: () => 0);
+
   /// Takes in what a data key kept of [name] on its relays. The latest
   /// `created_at` wins, then the greatest content, or the read marker that
   /// covers more: it is written again when the relays would keep the other one.
+  ///
   /// Two devices that wrote the same state before they saw each other gave it
-  /// two `d` tags: one is deleted.
+  /// two `d` tags under each key: the one that holds the version that wins
+  /// stays, and the other is deleted. What the known one holds may be older than
+  /// what this device learned from another key.
   ///
   /// Whether it took the place of what this device held.
   Future<bool> merge(
@@ -113,63 +126,53 @@ class DataState {
     required String d,
     required String dataPubkey,
   }) async {
+    final version = (createdAt: createdAt, content: content);
     final current = _entries[name];
     final known = current?.dTags[dataPubkey];
-    final advance = current == null || !isReadMarker(name)
-        ? 0
-        : readUpToIn(content) - readUpToIn(current.content);
-    // the same choice on every device, or each would keep its own
     final wins =
-        current == null ||
-        [
-              advance,
-              createdAt - current.createdAt,
-              content.compareTo(current.content),
-              known?.compareTo(d) ?? 0,
-            ].firstWhere((difference) => difference != 0, orElse: () => 0) >
-            0;
-    // at one address, a relay keeps either of two versions of the same second
-    final isDisputed =
-        current != null &&
-        !wins &&
-        createdAt == current.createdAt &&
-        content != current.content &&
-        (known ?? d) == d;
-    final mustRewrite =
-        current != null &&
-        (isDisputed ||
-            advance > 0 && createdAt <= current.createdAt ||
-            advance < 0 && createdAt >= current.createdAt);
-    if (!wins && known != null) {
-      if (known != d) {
-        deletions.deleteState(dataPubkey, d, createdAt: createdAt);
-      }
-      if (!mustRewrite) return false;
+        current == null || _compare(name, version, current.version) > 0;
+    final entry = wins ? _changed(current, version) : current;
+
+    final bool stays;
+    if (known == null) {
+      stays = true;
     } else {
+      final order = _compare(name, version, entry.heldBy(dataPubkey));
+      stays = order > 0 || order == 0 && d.compareTo(known) < 0;
+    }
+    if (stays) {
       if (known != null && known != d) {
         deletions.deleteState(dataPubkey, known, createdAt: current!.createdAt);
       }
       deletions.keepState(dataPubkey, d);
+      entry.holds(version, dataPubkey, d);
+    } else if (known != d) {
+      deletions.deleteState(dataPubkey, d, createdAt: createdAt);
     }
-    final dTags = current?.dTags ?? {};
-    if (wins || known == null) dTags[dataPubkey] = d;
+
     if (wins) {
       onReplaced(name, current?.content, content);
-      _entries[name] = StateEntry(
-        createdAt: createdAt,
-        content: content,
-        dTags: dTags,
-      );
+      _entries[name] = entry;
       _dirty.remove(name);
     }
+    // at one address, a relay keeps either of two versions of the same second
+    final isDisputed =
+        !wins &&
+        createdAt == current.createdAt &&
+        content != current.content &&
+        entry.dTags[dataPubkey] == d &&
+        (_dirty.contains(name) || !entry.behind.containsKey(dataPubkey));
+    final advance = current == null
+        ? 0
+        : _advance(name, version, current.version);
+    final mustRewrite =
+        isDisputed ||
+        advance > 0 && createdAt <= current!.createdAt ||
+        advance < 0 && createdAt >= current!.createdAt;
     if (mustRewrite) {
-      _write(
-        name,
-        wins ? content : current.content,
-        after: max(createdAt, current.createdAt),
-        dTags: dTags,
-      );
+      _write(name, entry.content, after: max(createdAt, current.createdAt));
     }
+    if (!wins && !stays && !mustRewrite) return false;
     await store.putState(name, _entries[name]!);
     return wins;
   }
@@ -195,6 +198,9 @@ class DataState {
       final entry = _entries[name];
       if (entry == null || !_dirty.remove(name)) continue;
       for (final key in keys) {
+        _addressOf(entry, key);
+      }
+      for (final key in keys) {
         await _publish(name, entry, key);
       }
       if (identical(_entries[name], entry)) await store.putState(name, entry);
@@ -215,10 +221,17 @@ class DataState {
     }
   }
 
-  /// The `d` tag is random and the name is encrypted: anyone can compute the
-  /// id of a conversation from its pubkeys, and would recognize the data key.
+  /// The `d` tag under which [key] writes [entry], and which holds it from now
+  /// on. It is random and the name is encrypted: anyone can compute the id of a
+  /// conversation from its pubkeys, and would recognize the data key.
+  static String _addressOf(StateEntry entry, NostrSigner key) {
+    final d = entry.dTags[key.publicKey] ?? hexOf(randomBytes(16));
+    entry.holds(entry.version, key.publicKey, d);
+    return d;
+  }
+
   Future<void> _publish(String name, StateEntry entry, NostrSigner key) async {
-    final d = entry.dTags[key.publicKey] ??= hexOf(randomBytes(16));
+    final d = _addressOf(entry, key);
     final event = await sealData(
       key,
       kind: kDataStateKind,

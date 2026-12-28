@@ -810,37 +810,82 @@ Set<String> blockedOf(String? content) {
   return decoded is List ? decoded.whereType<String>().toSet() : const {};
 }
 
+/// What one event says of a state.
+typedef StateVersion = ({int createdAt, String content});
+
 class StateEntry {
-  final int createdAt;
-  final String content;
+  final StateVersion version;
 
   /// The `d` tag that holds this state under each data key. The versions of
   /// one state share this map, so that each replaces the one before.
   final Map<String, String> dTags;
 
-  StateEntry({
-    required this.createdAt,
-    required this.content,
-    required this.dTags,
-  });
+  /// The version under the `d` tag of a data key, for each one where it is not
+  /// this one yet. Shared as [dTags] is.
+  final Map<String, StateVersion> behind;
+
+  StateEntry(this.version, {required this.dTags, required this.behind});
+
+  int get createdAt => version.createdAt;
+  String get content => version.content;
+
+  /// What the `d` tag of [dataPubkey] holds.
+  StateVersion heldBy(String dataPubkey) => behind[dataPubkey] ?? version;
+
+  /// Takes in that [dataPubkey] holds [version] under [d].
+  void holds(StateVersion version, String dataPubkey, String d) {
+    dTags[dataPubkey] = d;
+    if (version == this.version) {
+      behind.remove(dataPubkey);
+    } else {
+      behind[dataPubkey] = version;
+    }
+  }
+
+  /// This state once it is [version], which no `d` tag holds yet.
+  StateEntry changedTo(StateVersion version) {
+    for (final dataPubkey in dTags.keys) {
+      behind.putIfAbsent(dataPubkey, () => this.version);
+    }
+    return StateEntry(version, dTags: dTags, behind: behind);
+  }
 
   Map<String, Object?> toMap() => {
-    'createdAt': createdAt,
-    'content': content,
+    ..._mapOf(version),
     'dTags': dTags,
+    if (behind.isNotEmpty)
+      'behind': {
+        for (final MapEntry(:key, :value) in behind.entries) key: _mapOf(value),
+      },
   };
 
-  static StateEntry? fromMap(Map<String, Object?> map) => switch (map) {
-    {'createdAt': final int createdAt, 'content': final String content} =>
-      StateEntry(
-        createdAt: createdAt,
-        content: content,
-        dTags: {
-          // absent from what iolite kept while state was in gift wraps
-          if (map['dTags'] case final Map dTags)
-            ...dTags.cast<String, String>(),
-        },
-      ),
+  static StateEntry? fromMap(Map<String, Object?> map) {
+    final version = _versionIn(map);
+    if (version == null) return null;
+    return StateEntry(
+      version,
+      dTags: {
+        // absent from what iolite kept while state was in gift wraps
+        if (map['dTags'] case final Map dTags) ...dTags.cast<String, String>(),
+      },
+      behind: {
+        if (map['behind'] case final Map behind)
+          for (final MapEntry(:key, :value) in behind.entries)
+            key as String: ?_versionIn(value),
+      },
+    );
+  }
+
+  static Map<String, Object?> _mapOf(StateVersion version) => {
+    'createdAt': version.createdAt,
+    'content': version.content,
+  };
+
+  static StateVersion? _versionIn(Object? map) => switch (map) {
+    {'createdAt': final int createdAt, 'content': final String content} => (
+      createdAt: createdAt,
+      content: content,
+    ),
     _ => null,
   };
 }
