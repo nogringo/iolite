@@ -14,8 +14,12 @@ env:
   FLUTTER_VERSION: "3.50.4"
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   deploy:
     name: Deploy to GitHub Pages
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
