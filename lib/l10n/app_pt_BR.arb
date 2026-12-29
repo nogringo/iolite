@@ -353,6 +353,8 @@
   "addRelay": "Adicionar um relay",
   "addThisRelay": "Adicionar {relay}",
   "removeRelay": "Remover {relay}",
+  "keepRelay": "Manter {relay}",
+  "relayLeaves": "Será removido ao salvar",
   "relayRunBy": "Diz ser mantido por {name}",
   "relayNotAnswering": "Não responde",
   "dataRelaysHelper": "Seus dados são copiados para os relays que você adicionar. Os que você remover ficam com o que têm.",

@@ -229,7 +229,7 @@ void main() {
     expect(refusal, findsOneWidget);
     await until(tester, () => tryAgain.evaluate().isNotEmpty);
 
-    // the relay is replaced from its row: the dialog opens without it
+    // the relay is replaced from its row: the dialog opens with it removed
     await tester.tap(find.widgetWithText(TextButton, 'Replace'));
     await tester.pump();
     expect(find.byTooltip('Remove ${safe.url}'), findsNothing);

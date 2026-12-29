@@ -155,67 +155,18 @@ class _FileServersDialogState extends State<_FileServersDialog> {
       for (final MapEntry(key: title, value: servers) in widget.folded.entries)
         title: _leftOf(servers),
     };
-    return AlertDialog(
-      title: Text(widget.title),
-      scrollable: true,
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(widget.helper),
-            const SizedBox(height: 8),
-            if (_servers.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  widget.whenEmpty,
-                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                ),
+    return ListDialog(
+      title: widget.title,
+      folded: [
+        for (final MapEntry(key: title, value: servers) in folded.entries)
+          if (servers.isNotEmpty)
+            FoldedChoices(
+              title: title,
+              child: Column(
+                children: [for (final server in servers) _offer(server)],
               ),
-            for (final server in _servers)
-              _row(
-                server,
-                tooltip: l10n.removeRelay(shownServer(server)),
-                icon: Icons.close,
-                onPressed: () => setState(() => _servers.remove(server)),
-              ),
-            const SizedBox(height: 12),
-            AddressField(
-              controller: _typed,
-              enabled: !_busy,
-              label: l10n.addServer,
-              hint: 'https://',
-              refusedOne: l10n.notAServerAddress,
-              refusedMany: l10n.notServerAddresses,
-              onAdd: _addTyped,
-              onChanged: () => setState(() {}),
             ),
-            if (_failure case final failure?) ...[
-              const SizedBox(height: 12),
-              ErrorText(failure),
-            ],
-            if (_busy) ...[
-              const SizedBox(height: 12),
-              LinearProgressIndicator(semanticsLabel: l10n.working),
-            ],
-            if (offered.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(l10n.recommendedRelays, style: theme.textTheme.labelLarge),
-              for (final server in offered) _offer(server),
-            ],
-            for (final MapEntry(key: title, value: servers) in folded.entries)
-              if (servers.isNotEmpty)
-                FoldedChoices(
-                  title: title,
-                  child: Column(
-                    children: [for (final server in servers) _offer(server)],
-                  ),
-                ),
-          ],
-        ),
-      ),
+      ],
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
@@ -225,6 +176,49 @@ class _FileServersDialogState extends State<_FileServersDialog> {
           onPressed: _busy || !_changed && _typed.isBlank ? null : _save,
           child: Text(l10n.saveServers),
         ),
+      ],
+      children: [
+        Text(widget.helper),
+        const SizedBox(height: 8),
+        if (_servers.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              widget.whenEmpty,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+        for (final server in _servers)
+          _row(
+            server,
+            tooltip: l10n.removeRelay(shownServer(server)),
+            icon: Icons.close,
+            onPressed: () => setState(() => _servers.remove(server)),
+          ),
+        const SizedBox(height: 12),
+        AddressField(
+          controller: _typed,
+          enabled: !_busy,
+          label: l10n.addServer,
+          hint: 'https://',
+          refusedOne: l10n.notAServerAddress,
+          refusedMany: l10n.notServerAddresses,
+          onAdd: _addTyped,
+          onChanged: () => setState(() {}),
+        ),
+        if (_failure case final failure?) ...[
+          const SizedBox(height: 12),
+          ErrorText(failure),
+        ],
+        if (_busy) ...[
+          const SizedBox(height: 12),
+          LinearProgressIndicator(semanticsLabel: l10n.working),
+        ],
+        if (offered.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(l10n.recommendedRelays, style: theme.textTheme.labelLarge),
+          for (final server in offered) _offer(server),
+        ],
       ],
     );
   }

@@ -1030,6 +1030,17 @@
       "relay": {"type": "String"}
     }
   },
+  "keepRelay": "Keep {relay}",
+  "@keepRelay": {
+    "description": "Tooltip of the button next to a relay just removed from a list being edited: it undoes that",
+    "placeholders": {
+      "relay": {"type": "String"}
+    }
+  },
+  "relayLeaves": "Will be removed when you save",
+  "@relayLeaves": {
+    "description": "Under a relay just removed from a list being edited"
+  },
   "relayRunBy": "Says it is run by {name}",
   "@relayRunBy": {
     "description": "Under a relay: it names someone, and nothing proves it",

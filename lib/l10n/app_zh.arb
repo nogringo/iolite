@@ -353,6 +353,8 @@
   "addRelay": "添加中继",
   "addThisRelay": "添加 {relay}",
   "removeRelay": "移除 {relay}",
+  "keepRelay": "保留 {relay}",
+  "relayLeaves": "保存后将移除",
   "relayRunBy": "自称由 {name} 运营",
   "relayNotAnswering": "没有响应",
   "dataRelaysHelper": "你的数据会复制到你添加的中继。你移除的中继会保留已有的内容。",

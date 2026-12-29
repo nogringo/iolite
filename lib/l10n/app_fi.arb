@@ -353,6 +353,8 @@
   "addRelay": "Lisää rele",
   "addThisRelay": "Lisää {relay}",
   "removeRelay": "Poista {relay}",
+  "keepRelay": "Säilytä {relay}",
+  "relayLeaves": "Poistetaan tallennettaessa",
   "relayRunBy": "Ylläpitäjä oman ilmoituksen mukaan: {name}",
   "relayNotAnswering": "Ei vastaa",
   "dataRelaysHelper": "Tietosi kopioidaan lisäämillesi releille. Poistamasi releet säilyttävät sen, mitä niillä on.",

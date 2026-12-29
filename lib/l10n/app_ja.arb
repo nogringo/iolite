@@ -353,6 +353,8 @@
   "addRelay": "リレーを追加",
   "addThisRelay": "{relay} を追加",
   "removeRelay": "{relay} を外す",
+  "keepRelay": "{relay} を残す",
+  "relayLeaves": "保存すると外れます",
   "relayRunBy": "自称の運営者：{name}",
   "relayNotAnswering": "応答がありません",
   "dataRelaysHelper": "追加したリレーにはデータがコピーされます。外したリレーには、すでにあるものが残ります。",

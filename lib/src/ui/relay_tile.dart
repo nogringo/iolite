@@ -39,6 +39,9 @@ class RelayTile extends StatelessWidget {
   /// Whether to show what the relay says it is for, and who runs it.
   final bool detailed;
 
+  /// Whether its list is about to lose the relay.
+  final bool isLeaving;
+
   /// Shown under what the relay says.
   final List<Widget> children;
 
@@ -52,6 +55,7 @@ class RelayTile extends StatelessWidget {
     this.address,
     this.icon = Icons.dns_outlined,
     this.detailed = true,
+    this.isLeaving = false,
     this.children = const [],
     this.actions = const [],
   });
@@ -74,6 +78,12 @@ class RelayTile extends StatelessWidget {
       final secondary = theme.textTheme.bodySmall?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       );
+      final title = isLeaving
+          ? theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              decoration: TextDecoration.lineThrough,
+            )
+          : theme.textTheme.titleSmall;
       final info = snapshot.data;
       final said = _line(info?.name);
       final name = said == Uri.tryParse(relay)?.host ? null : said;
@@ -84,7 +94,10 @@ class RelayTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _TileIcon(icon, url: info?.icon),
+            Opacity(
+              opacity: isLeaving ? 0.5 : 1,
+              child: _TileIcon(icon, url: info?.icon),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: ConstrainedBox(
@@ -98,20 +111,18 @@ class RelayTile extends StatelessWidget {
                     if (name != null)
                       Text(
                         name,
-                        style: theme.textTheme.titleSmall,
+                        style: title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     Text(
                       address ?? shownRelay(relay),
-                      style: name == null
-                          ? theme.textTheme.titleSmall
-                          : secondary,
+                      style: name == null ? title : secondary,
                     ),
                     if (detailed && description != null && description != said)
                       Text(
                         description,
-                        style: theme.textTheme.bodySmall,
+                        style: secondary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),

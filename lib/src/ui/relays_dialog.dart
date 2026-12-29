@@ -20,8 +20,9 @@ import 'relay_tile.dart';
 /// A relay the list gains is put to [check] at once, and shows its note on its
 /// row. One whose note is not good is saved only once the user saw that.
 ///
-/// With [replacing], the dialog opens without that relay, for the user to add
-/// another.
+/// A relay the list loses stays on its row, struck through, until the save. With
+/// [replacing], the dialog opens with that relay already removed, for the user
+/// to add another.
 Future<void> showRelaysDialog(
   BuildContext context, {
   required Services services,
@@ -89,7 +90,10 @@ class _RelaysDialogState extends State<_RelaysDialog> {
       .nonNulls
       .toSet()
       .toList();
-  late final _relays = [..._initial]..remove(widget.replacing);
+
+  /// Those of [_initial] the list loses.
+  late final _removed = {?widget.replacing};
+  final _added = <RelayUrl>[];
   late final _offered = _parsed(widget.offered);
   late final _folded = _parsed(widget.folded);
   final _typed = AddressController(RelayUrl.fromUserInput);
@@ -107,6 +111,13 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     super.dispose();
   }
 
+  /// The list to save.
+  List<RelayUrl> get _relays => [
+    for (final relay in _initial)
+      if (!_removed.contains(relay)) relay,
+    ..._added,
+  ];
+
   static Map<String, List<RelayUrl>> _parsed(
     Map<String, List<String>> groups,
   ) => groups.map(
@@ -114,13 +125,16 @@ class _RelaysDialogState extends State<_RelaysDialog> {
         MapEntry(title, relays.map(RelayUrl.tryParse).nonNulls.toList()),
   );
 
-  /// What the list still lacks of [groups].
+  /// Those of [groups] that have no row yet.
   Map<String, List<RelayUrl>> _leftOf(Map<String, List<RelayUrl>> groups) => {
     for (final MapEntry(key: title, value: relays) in groups.entries)
-      if (relays.where((relay) => !_relays.contains(relay)).toList()
-          case final left when left.isNotEmpty)
+      if (relays.where((relay) => !_hasRow(relay)).toList() case final left
+          when left.isNotEmpty)
         title: left,
   };
+
+  bool _hasRow(RelayUrl relay) =>
+      _initial.contains(relay) || _added.contains(relay);
 
   /// Scrolls up to [relay], whose note the user should see.
   void _reveal(RelayUrl relay) =>
@@ -145,14 +159,15 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     _checking.remove(relay);
     if (!mounted) return;
     setState(() {
-      if (note != null && _relays.contains(relay)) _notes[relay] = note;
+      if (note != null && _added.contains(relay)) _notes[relay] = note;
     });
   }
 
   void _add(RelayUrl relay) {
-    if (_relays.contains(relay)) return;
-    _relays.add(relay);
-    if (!_initial.contains(relay)) _checking[relay] ??= _check(relay);
+    _removed.remove(relay);
+    if (_hasRow(relay)) return;
+    _added.add(relay);
+    _checking[relay] ??= _check(relay);
   }
 
   /// Moves the addresses in the field to the list, and says whether the field
@@ -163,7 +178,7 @@ class _RelaysDialogState extends State<_RelaysDialog> {
   }
 
   void _remove(RelayUrl relay) => setState(() {
-    _relays.remove(relay);
+    if (!_added.remove(relay)) _removed.add(relay);
     _notes.remove(relay);
   });
 
@@ -196,6 +211,52 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     }
   }
 
+  Widget _row(RelayUrl relay) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final isLeaving = _removed.contains(relay);
+    return RelayTile(
+      key: _rows[relay] ??= GlobalKey(),
+      services: widget.services,
+      relay: relay,
+      detailed: !isLeaving,
+      isLeaving: isLeaving,
+      actions: [
+        if (_checking.containsKey(relay))
+          SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              semanticsLabel: l10n.working,
+            ),
+          ),
+        if (isLeaving)
+          IconButton(
+            tooltip: l10n.keepRelay(shownRelay(relay)),
+            icon: const Icon(Icons.undo),
+            onPressed: _busy
+                ? null
+                : () => setState(() => _removed.remove(relay)),
+          )
+        else
+          IconButton(
+            tooltip: l10n.removeRelay(shownRelay(relay)),
+            icon: const Icon(Icons.close),
+            onPressed: _busy ? null : () => _remove(relay),
+          ),
+      ],
+      children: [
+        if (isLeaving)
+          Semantics(
+            liveRegion: true,
+            child: Text(l10n.relayLeaves, style: theme.textTheme.bodySmall),
+          )
+        else if (_notes[relay] case final note?)
+          RelayNoteText(note),
+      ],
+    );
+  }
+
   Widget _offer(RelayUrl relay) => RelayTile(
     services: widget.services,
     relay: relay,
@@ -221,91 +282,21 @@ class _RelaysDialogState extends State<_RelaysDialog> {
     final changed = typed || !listEquals(_relays, _initial);
     final offered = _leftOf(_offered);
     final folded = _leftOf(_folded);
-    return AlertDialog(
-      title: Text(widget.title),
-      scrollable: true,
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(widget.helper),
-            const SizedBox(height: 8),
-            if (_relays.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  _initial.isEmpty ? l10n.giveOneRelay : l10n.keepOneRelay,
-                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                ),
+    return ListDialog(
+      title: widget.title,
+      folded: [
+        for (final MapEntry(key: title, value: relays) in folded.entries)
+          FoldedChoices(
+            title: title,
+            child: _OnceAnswered(
+              services: widget.services,
+              relays: relays,
+              child: Column(
+                children: [for (final relay in relays) _offer(relay)],
               ),
-            for (final relay in _relays)
-              RelayTile(
-                key: _rows[relay] ??= GlobalKey(),
-                services: widget.services,
-                relay: relay,
-                actions: [
-                  if (_checking.containsKey(relay))
-                    SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        semanticsLabel: l10n.working,
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: l10n.removeRelay(shownRelay(relay)),
-                    icon: const Icon(Icons.close),
-                    onPressed: _busy ? null : () => _remove(relay),
-                  ),
-                ],
-                children: [
-                  if (_notes[relay] case final note?) RelayNoteText(note),
-                ],
-              ),
-            const SizedBox(height: 12),
-            AddressField(
-              controller: _typed,
-              enabled: !_busy,
-              // the keyboard would hide the relays offered
-              autofocus:
-                  widget.replacing != null && offered.isEmpty && folded.isEmpty,
-              label: l10n.addRelay,
-              hint: 'wss://',
-              refusedOne: l10n.notARelayAddress,
-              refusedMany: l10n.notRelayAddresses,
-              onAdd: _addTyped,
-              onChanged: () => setState(() {}),
             ),
-            if (_failure case final failure?) ...[
-              const SizedBox(height: 12),
-              ErrorText(failure),
-            ],
-            if (_busy) ...[
-              const SizedBox(height: 12),
-              LinearProgressIndicator(semanticsLabel: l10n.working),
-            ],
-            for (final MapEntry(key: title, value: relays)
-                in offered.entries) ...[
-              const SizedBox(height: 12),
-              Text(title, style: theme.textTheme.labelLarge),
-              for (final relay in relays) _offer(relay),
-            ],
-            for (final MapEntry(key: title, value: relays) in folded.entries)
-              FoldedChoices(
-                title: title,
-                child: _OnceAnswered(
-                  services: widget.services,
-                  relays: relays,
-                  child: Column(
-                    children: [for (final relay in relays) _offer(relay)],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+          ),
+      ],
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
@@ -317,6 +308,46 @@ class _RelaysDialogState extends State<_RelaysDialog> {
               : _save,
           child: Text(_doubtful.isEmpty ? l10n.saveRelays : l10n.saveAnyway),
         ),
+      ],
+      children: [
+        Text(widget.helper),
+        const SizedBox(height: 8),
+        if (_relays.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              _initial.isEmpty ? l10n.giveOneRelay : l10n.keepOneRelay,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+        for (final relay in [..._initial, ..._added]) _row(relay),
+        const SizedBox(height: 12),
+        AddressField(
+          controller: _typed,
+          enabled: !_busy,
+          // the keyboard would hide the relays offered
+          autofocus:
+              widget.replacing != null && offered.isEmpty && folded.isEmpty,
+          label: l10n.addRelay,
+          hint: 'wss://',
+          refusedOne: l10n.notARelayAddress,
+          refusedMany: l10n.notRelayAddresses,
+          onAdd: _addTyped,
+          onChanged: () => setState(() {}),
+        ),
+        if (_failure case final failure?) ...[
+          const SizedBox(height: 12),
+          ErrorText(failure),
+        ],
+        if (_busy) ...[
+          const SizedBox(height: 12),
+          LinearProgressIndicator(semanticsLabel: l10n.working),
+        ],
+        for (final MapEntry(key: title, value: relays) in offered.entries) ...[
+          const SizedBox(height: 12),
+          Text(title, style: theme.textTheme.labelLarge),
+          for (final relay in relays) _offer(relay),
+        ],
       ],
     );
   }

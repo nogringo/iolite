@@ -353,6 +353,8 @@
   "addRelay": "Добавить реле",
   "addThisRelay": "Добавить {relay}",
   "removeRelay": "Убрать {relay}",
+  "keepRelay": "Оставить {relay}",
+  "relayLeaves": "Будет убрано при сохранении",
   "relayRunBy": "Называет своим владельцем {name}",
   "relayNotAnswering": "Не отвечает",
   "dataRelaysHelper": "Ваши данные копируются на реле, которые вы добавляете. На тех, что вы убираете, остаётся то, что там уже есть.",
