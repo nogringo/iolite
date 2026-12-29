@@ -6,11 +6,11 @@ import 'package:collection/collection.dart';
 import '../../l10n/app_localizations.dart';
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
+import '../mentions.dart';
 import '../profiles.dart';
 import '../storage/local_store.dart';
 import '../ui/file_widgets.dart' show fileLabel;
-import '../ui/markdown.dart' show plainTextOf;
-import '../ui/message_cards.dart' show nameCards;
+import '../ui/message_cards.dart' show wordsOf;
 import 'notification_shelf.dart';
 
 /// What a notification opens: the messages of an identity, at a conversation
@@ -118,6 +118,7 @@ class MessageNotifications {
       for (final sender in {for (final message in shown) message.sender})
         sender: await nameOf(sender, chat),
     };
+    final mentioned = await _mentionedIn(shown, chat);
     final isGroup = chat.isGroup(conversation);
     final title = isGroup
         ? chat.subjectOf(conversation) ?? await _membersOf(chat, conversation)
@@ -128,7 +129,11 @@ class MessageNotifications {
         message.subject!.isEmpty
             ? l10n.groupNameRemoved
             : l10n.groupNamed(message.subject!),
-      null => plainTextOf(nameCards(l10n, chat.textOf(message))),
+      null => wordsOf(
+        l10n,
+        chat.textOf(message),
+        (pubkey) => mentioned[pubkey] ?? shortNpub(pubkey),
+      ),
     };
     await _post(
       tag,
@@ -289,12 +294,41 @@ class MessageNotifications {
     return '${names.join(', ')}${more > 0 ? ' +$more' : ''}';
   }
 
-  Future<String> nameOf(String pubkey, ChatService chat) async =>
-      chat.nameGivenTo(pubkey) ?? await _nameOf(pubkey, chat.store.store);
+  Future<String> nameOf(
+    String pubkey,
+    ChatService chat, {
+    bool isMentioned = false,
+  }) async =>
+      chat.nameGivenTo(pubkey) ??
+      await _nameOf(pubkey, chat.store.store, isMentioned: isMentioned);
+
+  /// The names of those [messages] mention, by pubkey.
+  Future<Map<String, String>> _mentionedIn(
+    List<ChatMessage> messages,
+    ChatService chat,
+  ) async => Map.fromEntries(
+    await Future.wait([
+      for (final pubkey in {
+        for (final message in messages)
+          for (final mention in mentionsIn(chat.textOf(message)))
+            mention.pubkey,
+      })
+        nameOf(
+          pubkey,
+          chat,
+          isMentioned: true,
+        ).then((name) => MapEntry(pubkey, name)),
+    ]),
+  );
 
   /// The name of [pubkey], kept in [store] so that most pushes ask no relay
-  /// about who wrote.
-  Future<String> _nameOf(String pubkey, LocalStore store) async {
+  /// about who wrote. The relays of someone who [isMentioned] are not asked:
+  /// they would learn when the message comes.
+  Future<String> _nameOf(
+    String pubkey,
+    LocalStore store, {
+    bool isMentioned = false,
+  }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     String? kept;
     if (await store.read(Tables.names, pubkey) case final saved?) {
@@ -311,8 +345,11 @@ class MessageNotifications {
     }
     final profile =
         profiles.known(pubkey) ??
-        await profiles
-            .of(pubkey)
+        await (isMentioned
+                ? profiles
+                      .readMeanwhile([pubkey])
+                      .then((_) => profiles.known(pubkey))
+                : profiles.of(pubkey))
             .timeout(const Duration(seconds: 4), onTimeout: () => null);
     if (profile != null) {
       kept = profile.name;

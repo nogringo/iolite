@@ -911,11 +911,13 @@ class _ChatViewState extends State<ChatView> {
   }
 
   Future<void> _openLink(Uri uri) async {
-    if ((inviterIn(uri), widget.onOpen) case (final pubkey?, final onOpen?)) {
+    final isNostr = uri.isScheme('nostr');
+    final person = isNostr ? pubkeyIn(uri.path) : inviterIn(uri);
+    if ((person, widget.onOpen) case (final pubkey?, final onOpen?)) {
       return onOpen(_chat.conversationWith({pubkey}));
     }
     final l10n = context.l10n;
-    final opened = await (uri.isScheme('nostr') ? openPost : openLink)(uri);
+    final opened = await (isNostr ? openPost : openLink)(uri);
     if (mounted) setState(() => _error = opened ? null : l10n.linkNotOpened);
   }
 
@@ -1339,11 +1341,13 @@ class _ChatViewState extends State<ChatView> {
         if (scheduled.isNotEmpty)
           ScheduledBar(
             chat: _chat,
+            profiles: widget.profiles,
             entries: scheduled,
             onTap: () => showDialog<void>(
               context: context,
               builder: (_) => ScheduledDialog(
                 chat: _chat,
+                profiles: widget.profiles,
                 conversation: _conversation,
                 onEdit: (entry) =>
                     entry.message.file != null && (_isBusy || _room <= 0)
@@ -1409,12 +1413,16 @@ class _ChatViewState extends State<ChatView> {
             ?widget.nameOffer,
           if (_attachments.isNotEmpty || _coming > 0) _waitingFiles(),
           if (_replyTo case final replyTo?)
-            ReplyBar(
-              message: replyTo,
-              excerpt: excerptOf(l10n, _chat, replyTo),
-              mine: replyTo.sender == _chat.me,
+            MentionedNames(
               profiles: widget.profiles,
-              onCancel: () => _replyingTo(null),
+              texts: [_chat.textOf(replyTo)],
+              builder: (context, _) => ReplyBar(
+                message: replyTo,
+                excerpt: excerptOf(l10n, _chat, widget.profiles, replyTo),
+                mine: replyTo.sender == _chat.me,
+                profiles: widget.profiles,
+                onCancel: () => _replyingTo(null),
+              ),
             ),
           if (_recorder case final recorder?)
             RecordingBar(

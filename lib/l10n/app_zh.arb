@@ -448,6 +448,7 @@
   "selectText": "选择文本",
   "nostrPost": "{kind, select, note{公开笔记} article{文章} other{帖子}}",
   "openNostrPost": "{kind, select, note{打开公开笔记} article{打开文章} other{打开帖子}}",
+  "writeTo": "给 {name} 发消息",
   "satoshis": "{count} sat",
   "cashuToken": "Cashu 代币，{amount}",
   "copyCashuToken": "复制代币",

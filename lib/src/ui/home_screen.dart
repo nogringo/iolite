@@ -37,7 +37,6 @@ import 'keys_screen.dart';
 import 'l10n.dart';
 import 'link_text.dart';
 import 'lost_files.dart';
-import 'markdown.dart';
 import 'menu_item.dart';
 import 'message_cards.dart';
 import 'message_times.dart';
@@ -1213,6 +1212,8 @@ class _ConversationTile extends StatelessWidget {
       _menu(context, box.localToGlobal(box.size.center(Offset.zero)));
     }
 
+    final previewed =
+        chat.lastOf(conversation) ?? chat.nextIn(conversation)?.message;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.contextMenu): menuAtCenter,
@@ -1226,7 +1227,11 @@ class _ConversationTile extends StatelessWidget {
           excludeFromSemantics: true,
           onLongPressStart: (details) => _menu(context, details.globalPosition),
           onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
-          child: _tile(context),
+          child: MentionedNames(
+            profiles: profiles,
+            texts: [if (previewed != null) chat.textOf(previewed)],
+            builder: (context, _) => _tile(context),
+          ),
         ),
       ),
     );
@@ -1249,7 +1254,7 @@ class _ConversationTile extends StatelessWidget {
       preview = waiting != null
           ? l10n.ownMessagePreview(fileLabel(l10n, waiting.file))
           : next != null
-          ? l10n.scheduledPreview(scheduledExcerpt(l10n, chat, next))
+          ? l10n.scheduledPreview(scheduledExcerpt(l10n, chat, profiles, next))
           : '';
     } else if (chat.isGroup(conversation) && last.onlyNames) {
       preview = last.subject!.isEmpty
@@ -1258,7 +1263,7 @@ class _ConversationTile extends StatelessWidget {
     } else {
       final file = last.file;
       final content = file == null
-          ? plainTextOf(nameCards(l10n, chat.textOf(last)))
+          ? wordsOf(l10n, chat.textOf(last), profiles.nameOf)
           : fileLabel(l10n, file);
       preview = last.sender == chat.me
           ? l10n.ownMessagePreview(content)

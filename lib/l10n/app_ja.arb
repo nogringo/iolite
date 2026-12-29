@@ -448,6 +448,7 @@
   "selectText": "テキストを選択",
   "nostrPost": "{kind, select, note{公開ノート} article{記事} other{投稿}}",
   "openNostrPost": "{kind, select, note{公開ノートを開く} article{記事を開く} other{投稿を開く}}",
+  "writeTo": "{name} にメッセージを書く",
   "satoshis": "{count} sat",
   "cashuToken": "Cashu トークン、{amount}",
   "copyCashuToken": "トークンをコピー",

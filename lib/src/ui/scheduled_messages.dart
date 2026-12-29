@@ -5,12 +5,13 @@ import '../chat/file_transfer.dart';
 import '../chat/models.dart';
 import '../chat/scheduled.dart';
 import '../chat/scheduler_client.dart';
+import '../profiles.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
-import 'markdown.dart';
 import 'menu_item.dart';
 import 'message_cards.dart';
+import 'profile_widgets.dart';
 
 /// When [entry] goes out, or what keeps it from going out.
 String _statusOf(BuildContext context, ScheduledMessage entry) {
@@ -40,10 +41,11 @@ String _problemText(AppLocalizations l10n, ScheduleException e) =>
 String scheduledExcerpt(
   AppLocalizations l10n,
   ChatService chat,
+  Profiles profiles,
   ScheduledMessage entry,
 ) => switch (entry.message.file) {
   final file? => fileLabel(l10n, file),
-  null => plainTextOf(nameCards(l10n, chat.textOf(entry.message))),
+  null => wordsOf(l10n, chat.textOf(entry.message), profiles.nameOf),
 };
 
 /// Asks when what the user wrote goes out, and closes once [onSchedule] left
@@ -242,6 +244,7 @@ class _ScheduleDialogState extends State<ScheduleDialog> {
 /// Above the field where one types, what the conversation still has to send.
 class ScheduledBar extends StatelessWidget {
   final ChatService chat;
+  final Profiles profiles;
 
   /// At least one, the next one first.
   final List<ScheduledMessage> entries;
@@ -250,6 +253,7 @@ class ScheduledBar extends StatelessWidget {
   const ScheduledBar({
     super.key,
     required this.chat,
+    required this.profiles,
     required this.entries,
     required this.onTap,
   });
@@ -294,10 +298,14 @@ class ScheduledBar extends StatelessWidget {
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
-                      Text(
-                        scheduledExcerpt(context.l10n, chat, next),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      MentionedNames(
+                        profiles: profiles,
+                        texts: [chat.textOf(next.message)],
+                        builder: (context, _) => Text(
+                          scheduledExcerpt(context.l10n, chat, profiles, next),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                   ),
@@ -315,6 +323,7 @@ class ScheduledBar extends StatelessWidget {
 /// The messages of a conversation that did not go out yet.
 class ScheduledDialog extends StatelessWidget {
   final ChatService chat;
+  final Profiles profiles;
   final Conversation conversation;
 
   /// Null where [entry] cannot be changed now.
@@ -324,6 +333,7 @@ class ScheduledDialog extends StatelessWidget {
   const ScheduledDialog({
     super.key,
     required this.chat,
+    required this.profiles,
     required this.conversation,
     required this.onEdit,
     required this.onDelete,
@@ -366,10 +376,14 @@ class ScheduledDialog extends StatelessWidget {
     return ListTile(
       key: ValueKey(entry.id),
       contentPadding: const EdgeInsets.only(left: 16),
-      title: Text(
-        scheduledExcerpt(l10n, chat, entry),
-        maxLines: 4,
-        overflow: TextOverflow.ellipsis,
+      title: MentionedNames(
+        profiles: profiles,
+        texts: [chat.textOf(entry.message)],
+        builder: (context, _) => Text(
+          scheduledExcerpt(l10n, chat, profiles, entry),
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       subtitle: Text(
         _statusOf(context, entry),

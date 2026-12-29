@@ -46,12 +46,15 @@ Future<bool> _launch(Uri uri, {String? webOnlyWindowName}) async {
   }
 }
 
-/// A text drawn with its markdown, whose web addresses open when tapped. See
-/// [markdownOf].
+/// A text drawn with its markdown, whose web addresses and people open when
+/// tapped. See [markdownOf].
 class LinkText extends StatefulWidget {
   final String text;
   final TextStyle style;
   final void Function(Uri uri) onOpen;
+
+  /// What shows in place of the address of a person.
+  final String Function(String pubkey) nameOf;
 
   /// The images shown in place of `:shortcode:`, by shortcode (NIP-30).
   final Map<String, Uri> emojis;
@@ -65,6 +68,7 @@ class LinkText extends StatefulWidget {
     super.key,
     required this.style,
     required this.onOpen,
+    required this.nameOf,
     this.emojis = const {},
     this.selectable = true,
   });
@@ -161,7 +165,10 @@ class _LinkTextState extends State<LinkText> {
       for (final (index, piece) in _pieces.indexed)
         if (piece.link != null)
           TextSpan(
-            text: piece.text,
+            text: switch (piece.person) {
+              null => piece.text,
+              final person => widget.nameOf(person),
+            },
             style: _lookOf(piece).copyWith(
               decoration: TextDecoration.underline,
               decorationColor: style.color,

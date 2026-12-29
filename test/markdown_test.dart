@@ -76,7 +76,7 @@ void main() {
 
   test('the plain text has neither marks nor addresses hidden', () {
     expect(
-      plainTextOf('I *really* mean [it](https://a.test)'),
+      plainTextOf('I *really* mean [it](https://a.test)', (_) => ''),
       'I really mean it (https://a.test)',
     );
   });

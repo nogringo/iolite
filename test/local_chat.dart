@@ -27,6 +27,9 @@ const _factory = Bip340SignerFactory();
 
 class NoProfile implements MetadataFetcher {
   @override
+  Stream<Nip01Event> watch(String pubkey) => const Stream.empty();
+
+  @override
   Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
       null;
 

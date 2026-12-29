@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Locale;
@@ -251,6 +252,21 @@ void main() {
     await push(await wrap(alice, rumor(alice, 'Hello')));
     await push(await wrap(bob, rumor(bob, 'Other')));
     expect(tray.titles, unorderedEquals(['Mum', 'Bob']));
+  });
+
+  test('a notification names who the message mentions', () async {
+    final carol = _factory.createWithNewKeyPair().publicKey;
+    final (withBob, withCarol) = (Npub(bob.publicKey), Npub(carol));
+    await push(
+      await wrap(
+        alice,
+        rumor(
+          alice,
+          'Ask nostr:${withBob.encode()} or nostr:${withCarol.encode()}',
+        ),
+      ),
+    );
+    expect(tray.lines, ['Ask Bob or ${shortNpub(carol)}']);
   });
 
   test('a conversation has one notification, which grows', () async {

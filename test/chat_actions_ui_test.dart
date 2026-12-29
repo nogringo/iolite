@@ -87,6 +87,39 @@ class _FakeRecorder implements VoiceRecorder {
   Future<void> dispose() async => calls.add('dispose');
 }
 
+/// Gives the names of [names], by pubkey, and keeps who was looked for.
+class _Directory implements MetadataFetcher {
+  final Map<String, String> names;
+  final watched = <String>[], fetched = <String>[];
+
+  _Directory(this.names);
+
+  Nip01Event? _profileOf(String pubkey) => switch (names[pubkey]) {
+    null => null,
+    final name => Nip01Event(
+      pubkey: pubkey,
+      kind: 0,
+      tags: const [],
+      content: jsonEncode({'name': name}),
+    ),
+  };
+
+  @override
+  Stream<Nip01Event> watch(String pubkey) {
+    watched.add(pubkey);
+    return Stream.fromIterable([?_profileOf(pubkey)]);
+  }
+
+  @override
+  Future<Nip01Event?> fetch(String pubkey) async {
+    fetched.add(pubkey);
+    return _profileOf(pubkey);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// People on one relay, and the screen of the first of them.
 class _Scene {
   final WidgetTester tester;
@@ -162,6 +195,7 @@ class _Scene {
     LinkPreviews? linkPreviews,
     void Function(Conversation conversation)? onOpen,
     MetadataFetcher? metadata,
+    MetadataFetcher? indexed,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -170,7 +204,11 @@ class _Scene {
         home: Scaffold(
           body: ChatView(
             chat: chat,
-            profiles: Profiles(metadata ?? NoProfile()),
+            profiles: Profiles(
+              metadata ?? NoProfile(),
+              indexed: indexed,
+              isStranger: indexed == null ? null : (_) => false,
+            ),
             conversation: conversation,
             onRemoved: onRemoved,
             newRecorder: newRecorder ?? VoiceRecorder.new,
@@ -383,6 +421,55 @@ void main() {
     await tester.pumpAndSettle();
     debugDefaultTargetPlatformOverride = null;
     expect(opened, ['https://njump.me/$address']);
+    await scene.close();
+  });
+
+  testWidgets('someone a message mentions goes by their name, which opens the '
+      'conversation with them, and their relays are not asked', (tester) async {
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    final carol = Bip340SignerFactory().createWithNewKeyPair().publicKey;
+    final dave = Bip340SignerFactory().createWithNewKeyPair().publicKey;
+    final text =
+        'ask nostr:${Nprofile(pubkey: carol).encode()} '
+        'or nostr:${Npub(dave).encode()}';
+    await scene.run(() => bob.send({me.me}, text));
+    await scene.until(() => me.conversations.isNotEmpty);
+    final withBob = me.conversations.single;
+    final theirs = _Directory({bob.me: 'Bob'});
+    final indexers = _Directory({carol: 'Carol'});
+    final opened = <Conversation>[];
+    await scene.show(
+      me,
+      withBob,
+      metadata: theirs,
+      indexed: indexers,
+      onOpen: opened.add,
+    );
+    await tester.pumpAndSettle();
+    final shown = 'ask Carol or ${shortNpub(dave)}';
+    final words = find.text(shown, findRichText: true);
+    expect(words, findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Bob, $shown, ')), findsOneWidget);
+    expect(indexers.watched, unorderedEquals([carol, dave]));
+    expect(theirs.fetched, isNot(contains(carol)));
+    expect(theirs.fetched, isNot(contains(dave)));
+    expect(theirs.watched, isEmpty);
+
+    await tester.tapOnText(find.textRange.ofSubstring('Carol'));
+    await tester.pumpAndSettle();
+    expect(opened.single.othersThan(me.me), [carol]);
+
+    await scene.openMessageMenu();
+    expect(find.text('Write to ${shortNpub(dave)}'), findsOneWidget);
+    await scene.pick('Write to Carol');
+    expect(opened, hasLength(2));
+    expect(opened.last.othersThan(me.me), [carol]);
+
+    await scene.openMessageMenu();
+    await scene.pick('Reply');
+    expect(words, findsNWidgets(2), reason: 'and what is answered');
     await scene.close();
   });
 

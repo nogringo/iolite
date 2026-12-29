@@ -66,6 +66,7 @@ void main() {
           'a :soapbox::soapbox: b :unknown: https://example.com/:soapbox:',
           style: const TextStyle(fontSize: 15),
           onOpen: (_) {},
+          nameOf: (_) => '',
           emojis: {'soapbox': image},
         ),
       ),
@@ -88,6 +89,7 @@ void main() {
           '**bold** and [docs](https://a.test/d)',
           style: const TextStyle(fontSize: 15),
           onOpen: opened.add,
+          nameOf: (_) => '',
         ),
       ),
     );

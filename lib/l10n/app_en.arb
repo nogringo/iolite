@@ -1222,6 +1222,13 @@
       "kind": { "type": "String" }
     }
   },
+  "writeTo": "Write to {name}",
+  "@writeTo": {
+    "description": "Entry of the menu of a message that mentions someone, which opens the conversation with them",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
   "satoshis": "{count, plural, =1{{count} sat} other{{count} sats}}",
   "@satoshis": {
     "placeholders": {

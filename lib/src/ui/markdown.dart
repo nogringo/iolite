@@ -3,6 +3,8 @@
 /// so only what reads well either way is drawn.
 library;
 
+import '../mentions.dart';
+
 typedef TextLink = ({int start, int end, Uri uri});
 
 /// Where a domain written alone ends, among those that seldom end the name
@@ -58,8 +60,11 @@ class MarkdownPiece {
   final String text;
   final bool bold, italic, code;
 
-  /// The page a tap opens, null for text.
+  /// The page a tap opens, or the `nostr:` address of [person]. Null for text.
   final Uri? link;
+
+  /// The pubkey of who [text] is the address of: their name shows instead.
+  final String? person;
 
   const MarkdownPiece(
     this.text, {
@@ -67,6 +72,7 @@ class MarkdownPiece {
     this.italic = false,
     this.code = false,
     this.link,
+    this.person,
   });
 
   bool get isPlain => !bold && !italic && !code && link == null;
@@ -101,9 +107,11 @@ List<MarkdownPiece> markdownOf(String text) {
   return pieces.done();
 }
 
-/// [text] on screen, as one string.
-String plainTextOf(String text) =>
-    markdownOf(text).map((piece) => piece.text).join();
+/// [text] on screen, as one string, where [nameOf] names people.
+String plainTextOf(String text, String Function(String pubkey) nameOf) => [
+  for (final MarkdownPiece(:text, :person) in markdownOf(text))
+    person == null ? text : nameOf(person),
+].join();
 
 final _fence = RegExp(r'^ {0,3}(`{3,})[^`]*$');
 final _closingFence = RegExp(r'^ {0,3}(`{3,})\s*$');
@@ -149,7 +157,7 @@ void _readLine(String line, _Pieces pieces) {
   }
 }
 
-/// What no mark goes into, in order: code, then links.
+/// What no mark goes into, in order: code, links, then people.
 List<_Atom> _atomsIn(String line) {
   final atoms = <_Atom>[];
   bool isFree(int start, int end) =>
@@ -208,6 +216,23 @@ List<_Atom> _atomsIn(String line) {
         end,
         (pieces, bold, italic) =>
             pieces.add(text, bold: bold, italic: italic, link: uri),
+      ),
+    );
+  }
+  for (final (:start, :end, :pubkey, :address) in mentionsIn(line)) {
+    if (!isFree(start, end)) continue;
+    final text = line.substring(start, end);
+    atoms.add(
+      _Atom(
+        start,
+        end,
+        (pieces, bold, italic) => pieces.add(
+          text,
+          bold: bold,
+          italic: italic,
+          link: address,
+          person: pubkey,
+        ),
       ),
     );
   }
@@ -270,7 +295,7 @@ List<(_Run, _Run)> _emphasesIn(String line, List<_Atom?> atomAt) {
   return pairs;
 }
 
-/// A part of a line that shows as a whole: code or a link.
+/// A part of a line that shows as a whole: code, a link or a person.
 class _Atom {
   final int start, end;
   final void Function(_Pieces pieces, bool bold, bool italic) show;
@@ -278,7 +303,13 @@ class _Atom {
   _Atom(this.start, this.end, this.show);
 }
 
-typedef _Look = ({bool bold, bool italic, bool code, Uri? link});
+typedef _Look = ({
+  bool bold,
+  bool italic,
+  bool code,
+  Uri? link,
+  String? person,
+});
 
 /// The pieces of a text, each as long as its look stays the same.
 class _Pieces {
@@ -292,9 +323,16 @@ class _Pieces {
     bool italic = false,
     bool code = false,
     Uri? link,
+    String? person,
   }) {
     if (text.isEmpty) return;
-    final look = (bold: bold, italic: italic, code: code, link: link);
+    final look = (
+      bold: bold,
+      italic: italic,
+      code: code,
+      link: link,
+      person: person,
+    );
     // two links side by side open two pages
     if (look != _look || link != null) _flush();
     _look = look;
@@ -311,6 +349,7 @@ class _Pieces {
         italic: look.italic,
         code: look.code,
         link: look.link,
+        person: look.person,
       ),
     );
     _text.clear();

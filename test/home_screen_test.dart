@@ -42,6 +42,9 @@ class _Named implements MetadataFetcher {
   _Named(this.profileName);
 
   @override
+  Stream<Nip01Event> watch(String pubkey) => fetch(pubkey).asStream().cast();
+
+  @override
   Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
       Nip01Event(
         pubkey: pubkey,
@@ -198,7 +201,7 @@ void main() {
     final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
     final bob = const Bip340SignerFactory().createWithNewKeyPair().publicKey;
     await tester.runAsync(() async {
-      await chat.send({bob}, 'Hello');
+      await chat.send({bob}, 'Hello nostr:${Npub(bob).encode()}');
       // what it tells the screens waits on a timer out of the time of the test
       await Future<void>.delayed(const Duration(milliseconds: 200));
     });
@@ -227,11 +230,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    expect(find.text('You: Hello Zoé'), findsOneWidget);
     await openFrom(find.text('Zoé'));
     expect(find.text('Public name: Zoé'), findsOneWidget);
     await tester.enterText(name, 'Uncle Marc');
     await tester.enterText(note, 'Met in Lisbon');
     await save();
+    expect(find.text('You: Hello Uncle Marc'), findsOneWidget);
     expect(find.text('Zoé'), findsNothing);
     await tester.tap(find.text('Uncle Marc'));
     await tester.pumpAndSettle();

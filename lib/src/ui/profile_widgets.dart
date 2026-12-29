@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
+import '../mentions.dart';
 import '../profiles.dart';
 import 'l10n.dart';
 
@@ -240,6 +242,64 @@ class Names extends StatelessWidget {
     future: Future.wait(pubkeys.map(profiles.of)),
     builder: (context, _) => builder(
       [for (final pubkey in pubkeys) profiles.nameOf(pubkey)].join(', '),
+    ),
+  );
+}
+
+/// What shows [texts], built again once the names of the people they mention
+/// are read. Only the indexers are asked: who wrote picked these people, whose
+/// relays would learn when the message is read.
+class MentionedNames extends StatefulWidget {
+  final Profiles profiles;
+  final List<String> texts;
+  final Widget Function(BuildContext context, bool areRead) builder;
+
+  const MentionedNames({
+    super.key,
+    required this.profiles,
+    required this.texts,
+    required this.builder,
+  });
+
+  @override
+  State<MentionedNames> createState() => _MentionedNamesState();
+}
+
+class _MentionedNamesState extends State<MentionedNames> {
+  var _people = const <String>{};
+  Future<void>? _reading;
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+  }
+
+  @override
+  void didUpdateWidget(MentionedNames oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(widget.texts, oldWidget.texts)) _read();
+  }
+
+  void _read() {
+    final people = {
+      for (final text in widget.texts)
+        for (final mention in mentionsIn(text)) mention.pubkey,
+    };
+    if (setEquals(people, _people)) return;
+    _people = people;
+    _reading = people.isEmpty ? null : widget.profiles.readMeanwhile(people);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _reading,
+    builder: (context, reading) => ListenableBuilder(
+      listenable: Listenable.merge([if (_people.isNotEmpty) widget.profiles]),
+      builder: (context, _) => widget.builder(
+        context,
+        reading.connectionState != ConnectionState.waiting,
+      ),
     ),
   );
 }

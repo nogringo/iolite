@@ -6,6 +6,7 @@ import '../nostr_posts.dart';
 import 'cashu_card.dart';
 import 'l10n.dart';
 import 'lightning_card.dart';
+import 'markdown.dart';
 
 /// [text] in pieces: what [found] shows in its place, and [ofWords] for what
 /// is around.
@@ -44,3 +45,11 @@ String nameCards(AppLocalizations l10n, String text) => cutAround(text, [
   for (final (:start, :end, :kind, address: _) in postsIn(text))
     (start: start, end: end, shown: l10n.nostrPost(kind.name)),
 ], (words) => words).join();
+
+/// [text] as it shows where no card does, with the names [nameOf] gives in
+/// place of the addresses of people.
+String wordsOf(
+  AppLocalizations l10n,
+  String text,
+  String Function(String pubkey) nameOf,
+) => plainTextOf(nameCards(l10n, text), nameOf);

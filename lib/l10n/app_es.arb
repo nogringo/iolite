@@ -448,6 +448,7 @@
   "selectText": "Seleccionar texto",
   "nostrPost": "{kind, select, note{Nota pública} article{Artículo} other{Publicación}}",
   "openNostrPost": "{kind, select, note{Abrir la nota pública} article{Abrir el artículo} other{Abrir la publicación}}",
+  "writeTo": "Escribir a {name}",
   "satoshis": "{count, plural, =1{{count} sat} other{{count} sats}}",
   "cashuToken": "Token de Cashu, {amount}",
   "copyCashuToken": "Copiar el token",

@@ -31,11 +31,14 @@ import 'profile_widgets.dart';
 String excerptOf(
   AppLocalizations l10n,
   ChatService chat,
+  Profiles profiles,
   ChatMessage message,
 ) => switch (message.file) {
   final file? => fileLabel(l10n, file),
-  null => plainTextOf(
-    nameCards(l10n, chat.textOf(message)),
+  null => wordsOf(
+    l10n,
+    chat.textOf(message),
+    profiles.nameOf,
   ).replaceAll(RegExp(r'\s+'), ' ').trim(),
 };
 
@@ -212,8 +215,19 @@ class MessageBubble extends StatelessWidget {
 
   /// The pages the text names, once each.
   Set<Uri> get _pages => message.file == null
-      ? {for (final piece in markdownOf(chat.textOf(message))) ?piece.link}
+      ? {
+          for (final piece in markdownOf(chat.textOf(message)))
+            if (piece.person == null) ?piece.link,
+        }
       : const {};
+
+  /// The addresses of the others the text names, by pubkey.
+  Map<String, Uri> get _people => {
+    if (message.file == null)
+      for (final piece in markdownOf(chat.textOf(message)))
+        if (piece.person case final person? when person != chat.me)
+          person: piece.link!,
+  };
 
   bool get _hasActions =>
       message.file == null ||
@@ -281,6 +295,11 @@ class MessageBubble extends StatelessWidget {
         MenuItem(
           value: () => onOpenLink(address),
           child: Text(context.l10n.openNostrPost(kind.name)),
+        ),
+      for (final MapEntry(:key, :value) in _people.entries.take(3))
+        MenuItem(
+          value: () => onOpenLink(value),
+          child: Text(context.l10n.writeTo(profiles.nameOf(key))),
         ),
     ],
     for (final page in _pages.take(3))
@@ -428,46 +447,58 @@ class MessageBubble extends StatelessWidget {
 
   /// Alignment and color say who wrote a message: a screen reader needs it
   /// in words.
-  Widget _described(BuildContext context) => FutureBuilder(
-    future: profiles.of(message.sender),
-    builder: (context, sender) => FutureBuilder(
-      future: answered == null ? null : profiles.of(answered!.sender),
-      builder: (context, answeredSender) {
-        final l10n = context.l10n;
-        String nameOf(String pubkey) =>
-            pubkey == chat.me ? l10n.you : profiles.nameOf(pubkey);
-        final answered = this.answered;
-        final answeredWho = answered == null ? '' : nameOf(answered.sender);
-        final excerpt = answered == null
-            ? null
-            : excerptOf(l10n, chat, answered);
-        final file = message.file;
-        return Semantics(
-          container: true,
-          // a file keeps the button that opens it
-          excludeSemantics: file == null,
-          // once the names are known, or it would be read twice
-          liveRegion:
-              announce &&
-              sender.connectionState == ConnectionState.done &&
-              (answered == null ||
-                  answeredSender.connectionState == ConnectionState.done),
-          label: [
-            nameOf(message.sender),
-            if (excerpt != null)
-              l10n.inReplyTo(answeredWho, excerpt)
-            else if (message.replyTo != null)
-              l10n.answeredMessageUnavailable,
-            if (file == null) nameCards(l10n, chat.textOf(message)),
-            if (edited) l10n.edited,
-            hourOf(context, message.createdAt),
-            if (message.expiresAt != null) l10n.disappearingMessage,
-          ].join(', '),
-          child: _bubble(context, answeredWho, excerpt),
-        );
-      },
-    ),
+  Widget _described(BuildContext context) => MentionedNames(
+    profiles: profiles,
+    texts: [
+      chat.textOf(message),
+      if (answered case final answered?) chat.textOf(answered),
+    ],
+    builder: _describedWith,
   );
+
+  Widget _describedWith(BuildContext context, bool areNamesRead) =>
+      FutureBuilder(
+        future: profiles.of(message.sender),
+        builder: (context, sender) => FutureBuilder(
+          future: answered == null ? null : profiles.of(answered!.sender),
+          builder: (context, answeredSender) {
+            final l10n = context.l10n;
+            String nameOf(String pubkey) =>
+                pubkey == chat.me ? l10n.you : profiles.nameOf(pubkey);
+            final answered = this.answered;
+            final answeredWho = answered == null ? '' : nameOf(answered.sender);
+            final excerpt = answered == null
+                ? null
+                : excerptOf(l10n, chat, profiles, answered);
+            final file = message.file;
+            return Semantics(
+              container: true,
+              // a file keeps the button that opens it
+              excludeSemantics: file == null,
+              // once the names are known, or it would be read twice
+              liveRegion:
+                  announce &&
+                  areNamesRead &&
+                  sender.connectionState == ConnectionState.done &&
+                  (answered == null ||
+                      answeredSender.connectionState == ConnectionState.done),
+              label: [
+                nameOf(message.sender),
+                if (excerpt != null)
+                  l10n.inReplyTo(answeredWho, excerpt)
+                else if (message.replyTo != null)
+                  l10n.answeredMessageUnavailable,
+                if (file == null)
+                  wordsOf(l10n, chat.textOf(message), profiles.nameOf),
+                if (edited) l10n.edited,
+                hourOf(context, message.createdAt),
+                if (message.expiresAt != null) l10n.disappearingMessage,
+              ].join(', '),
+              child: _bubble(context, answeredWho, excerpt),
+            );
+          },
+        ),
+      );
 
   Widget _bubble(BuildContext context, String answeredWho, String? excerpt) {
     final scheme = Theme.of(context).colorScheme;
@@ -569,6 +600,7 @@ class MessageBubble extends StatelessWidget {
       text,
       style: TextStyle(color: foreground, fontSize: 15, height: 1.4),
       onOpen: onOpenLink,
+      nameOf: profiles.nameOf,
       emojis: loadsImage ? customEmojisOf(message.rumor) : const {},
       selectable: !fingerFirst,
     );
