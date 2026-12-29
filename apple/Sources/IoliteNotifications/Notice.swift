@@ -69,7 +69,7 @@ public enum Notice: Equatable, Sendable {
                 ? strings.groupNameRemoved
                 : strings.groupNamed.replacingOccurrences(of: "{name}", with: subject)
         } else {
-            text = Markdown.plainText(rumor.content)
+            text = Words.of(rumor.content, strings, nameOf: identity.name(of:))
         }
         let title: String
         if isGroup {

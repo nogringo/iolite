@@ -384,6 +384,16 @@ void main() {
         (written()['strings'] as Map)['groupNamed'],
         'Groupe nommé "{name}"',
       );
+      expect(
+        written()['strings'],
+        allOf(
+          containsPair('cashuToken', 'Token Cashu'),
+          containsPair('lightningInvoice', 'Facture Lightning'),
+          containsPair('publicNote', 'Note publique'),
+          containsPair('article', 'Article'),
+          containsPair('post', 'Publication'),
+        ),
+      );
       expect(apple.keys[me.publicKey], List.filled(32, 7));
     });
 

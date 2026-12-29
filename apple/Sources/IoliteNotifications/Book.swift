@@ -15,6 +15,11 @@ public struct Book: Decodable, Sendable {
         var groupNameRemoved = "Group name removed"
         var voiceCall = "Voice call"
         var videoCall = "Video call"
+        var cashuToken = "Cashu token"
+        var lightningInvoice = "Lightning invoice"
+        var publicNote = "Public note"
+        var article = "Article"
+        var post = "Post"
 
         init() {}
 
@@ -34,11 +39,16 @@ public struct Book: Decodable, Sendable {
             groupNameRemoved = text(.groupNameRemoved, defaults.groupNameRemoved)
             voiceCall = text(.voiceCall, defaults.voiceCall)
             videoCall = text(.videoCall, defaults.videoCall)
+            cashuToken = text(.cashuToken, defaults.cashuToken)
+            lightningInvoice = text(.lightningInvoice, defaults.lightningInvoice)
+            publicNote = text(.publicNote, defaults.publicNote)
+            article = text(.article, defaults.article)
+            post = text(.post, defaults.post)
         }
 
         enum CodingKeys: String, CodingKey {
             case newMessage, messageRequests, image, video, audio, file, groupNamed, groupNameRemoved
-            case voiceCall, videoCall
+            case voiceCall, videoCall, cashuToken, lightningInvoice, publicNote, article, post
         }
     }
 

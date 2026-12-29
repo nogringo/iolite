@@ -1,6 +1,7 @@
 import Foundation
 
-/// BIP-173, for the npub of someone without a name.
+/// BIP-173, for the addresses of Nostr and the invoices of Lightning, which go
+/// past its 90 characters.
 enum Bech32 {
     private static let charset = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
 
@@ -8,6 +9,37 @@ enum Bech32 {
         guard let words = convert(data) else { return nil }
         let checksum = self.checksum(hrp: hrp, words)
         return hrp + "1" + String((words + checksum).map { charset[Int($0)] })
+    }
+
+    /// Nil when [text] is cut short, or mistyped. The words hold 5 bits each.
+    static func decode(_ text: String) -> (hrp: String, words: [UInt8])? {
+        let lowercase = text.lowercased()
+        guard text == lowercase || text == text.uppercased(),
+            let separator = lowercase.lastIndex(of: "1")
+        else { return nil }
+        let hrp = String(lowercase[..<separator])
+        var words = [UInt8]()
+        for character in lowercase[separator...].dropFirst() {
+            guard let word = charset.firstIndex(of: character) else { return nil }
+            words.append(UInt8(word))
+        }
+        guard words.count >= 6, polymod(expanded(hrp) + words) == 1 else { return nil }
+        return (hrp, words.dropLast(6))
+    }
+
+    static func bytes(of words: [UInt8]) -> [UInt8]? {
+        var accumulator = 0
+        var bits = 0
+        var bytes = [UInt8]()
+        for word in words {
+            accumulator = (accumulator << 5 | Int(word)) & 0xfff
+            bits += 5
+            if bits >= 8 {
+                bits -= 8
+                bytes.append(UInt8(accumulator >> bits & 0xff))
+            }
+        }
+        return bits < 5 && accumulator & (1 << bits - 1) == 0 ? bytes : nil
     }
 
     private static func convert(_ data: [UInt8]) -> [UInt8]? {
@@ -39,9 +71,12 @@ enum Bech32 {
         return check
     }
 
+    private static func expanded(_ hrp: String) -> [UInt8] {
+        hrp.utf8.map { $0 >> 5 } + [0] + hrp.utf8.map { $0 & 31 }
+    }
+
     private static func checksum(hrp: String, _ words: [UInt8]) -> [UInt8] {
-        let expanded = hrp.utf8.map { $0 >> 5 } + [0] + hrp.utf8.map { $0 & 31 }
-        let mod = polymod(expanded + words + [0, 0, 0, 0, 0, 0]) ^ 1
+        let mod = polymod(expanded(hrp) + words + [0, 0, 0, 0, 0, 0]) ^ 1
         return (0..<6).map { UInt8(mod >> (5 * (5 - $0)) & 31) }
     }
 }

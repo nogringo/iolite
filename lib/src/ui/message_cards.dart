@@ -32,7 +32,11 @@ List<T> cutAround<T>(
 /// invoice and of the address of each post.
 String nameCards(AppLocalizations l10n, String text) => cutAround(text, [
   for (final (:start, :end, :token) in cashuTokensIn(text))
-    (start: start, end: end, shown: l10n.cashuToken(cashuAmount(l10n, token))),
+    (
+      start: start,
+      end: end,
+      shown: l10n.cashuTokenOf(cashuAmount(l10n, token)),
+    ),
   for (final (:start, :end, :invoice) in lightningInvoicesIn(text))
     (
       start: start,

@@ -1235,8 +1235,9 @@
       "count": { "type": "num", "format": "decimalPattern" }
     }
   },
-  "cashuToken": "Cashu token, {amount}",
-  "@cashuToken": {
+  "cashuToken": "Cashu token",
+  "cashuTokenOf": "Cashu token, {amount}",
+  "@cashuTokenOf": {
     "description": "Stands for a Cashu token where its text would not read, as in the list of conversations",
     "placeholders": {
       "amount": { "type": "String" }

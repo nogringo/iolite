@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../chat/chat_service.dart';
+import '../nostr_posts.dart';
 import '../profiles.dart';
 import 'notification_shelf.dart';
 import 'push_device.dart';
@@ -271,6 +272,11 @@ class NotificationBook {
             'groupNameRemoved': l10n.groupNameRemoved,
             'voiceCall': l10n.voiceCall,
             'videoCall': l10n.videoCall,
+            'cashuToken': l10n.cashuToken,
+            'lightningInvoice': l10n.lightningInvoice,
+            'publicNote': l10n.nostrPost(PostKind.note.name),
+            'article': l10n.nostrPost(PostKind.article.name),
+            'post': l10n.nostrPost(PostKind.other.name),
           },
           'identities': {
             for (final pubkey in wanted)
@@ -304,6 +310,8 @@ class NotificationBook {
     final known = chat.known;
     final names = <String, String>{
       for (final pubkey in {
+        // a message can mention the user
+        chat.me,
         ...known,
         for (final conversation in conversations)
           ...conversation.othersThan(chat.me),

@@ -143,6 +143,13 @@ final class NoticeTests: XCTestCase {
         XCTAssertEqual(Book.read(from: URL(fileURLWithPath: "/nowhere")).identities.count, 0)
     }
 
+    func testAMentionGoesByItsNameInTheBody() throws {
+        let npub = try XCTUnwrap(Bech32.encode(hrp: "npub", bytes(bob)))
+        let rumor = NostrEvent(
+            id: "", pubkey: alice, createdAt: 0, kind: 14, tags: [["p", me]], content: "ask nostr:\(npub)", sig: "")
+        XCTAssertEqual(try shown(Notice.of(rumor, to: me, in: book(), now: 0)).body, "ask Bob")
+    }
+
     func testEncodesAnNpub() {
         XCTAssertEqual(
             Bech32.encode(
