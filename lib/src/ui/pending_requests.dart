@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services.dart';
+import 'copy_button.dart';
 import 'l10n.dart';
 import 'theme.dart';
 
@@ -33,16 +33,12 @@ class _PendingRequestsState extends State<PendingRequests> {
   final _room = ValueNotifier(0.0);
   late final StreamSubscription<String> _authUrls;
   String? _authUrl;
-  var _copied = false;
 
   @override
   void initState() {
     super.initState();
     _authUrls = widget.services.bunkerAuthUrls.listen(
-      (url) => setState(() {
-        _authUrl = url;
-        _copied = false;
-      }),
+      (url) => setState(() => _authUrl = url),
     );
   }
 
@@ -127,19 +123,7 @@ class _PendingRequestsState extends State<PendingRequests> {
                 onPressed: () => setState(() => _authUrl = null),
                 child: Text(context.l10n.dismiss),
               ),
-              Semantics(
-                liveRegion: _copied,
-                child: TextButton.icon(
-                  icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
-                  label: Text(
-                    _copied ? context.l10n.copied : context.l10n.copyAddress,
-                  ),
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: url));
-                    if (mounted) setState(() => _copied = true);
-                  },
-                ),
-              ),
+              CopyTextButton(text: url, label: context.l10n.copyAddress),
             ],
           ),
         ],

@@ -26,6 +26,7 @@ import 'centered_scroll.dart';
 import 'chat_view.dart';
 import 'conversation_actions.dart';
 import 'conversation_dialog.dart';
+import 'copy_button.dart';
 import 'data_key_dialog.dart';
 import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
@@ -50,7 +51,6 @@ import 'profile_widgets.dart';
 import 'qr_code.dart';
 import 'removal.dart';
 import 'scheduled_messages.dart';
-import 'secret_box.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
 
@@ -1515,7 +1515,7 @@ class _RepairNoticeState extends State<_RepairNotice> {
 }
 
 /// How to be written to, and how to write first, for who has no conversation.
-class _Welcome extends StatefulWidget {
+class _Welcome extends StatelessWidget {
   static const maxWidth = 320.0;
 
   final Session session;
@@ -1534,24 +1534,16 @@ class _Welcome extends StatefulWidget {
   });
 
   @override
-  State<_Welcome> createState() => _WelcomeState();
-}
-
-class _WelcomeState extends State<_Welcome> {
-  var _copied = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final session = widget.session;
     final address = invitationOf(session.pubkey);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (session.profile case final editor?)
           NameOffer(editor: editor, profiles: session.services.profiles),
-        if (widget.wide) ...[
+        if (wide) ...[
           Center(child: QrCodeView(data: address)),
           const SizedBox(height: 20),
         ] else ...[
@@ -1567,15 +1559,9 @@ class _WelcomeState extends State<_Welcome> {
         ],
         Text(l10n.shareYourAddress, textAlign: TextAlign.center),
         const SizedBox(height: 16),
-        CopyButton(
-          text: address,
-          label: l10n.copyYourAddress,
-          copied: _copied,
-          onCopied: () => setState(() => _copied = true),
-          prominent: true,
-        ),
+        CopyButton(text: address, label: l10n.copyYourAddress, prominent: true),
         const SizedBox(height: 8),
-        if (!widget.wide) ...[
+        if (!wide) ...[
           OutlinedButton.icon(
             icon: const Icon(Icons.qr_code, size: 18),
             label: Text(l10n.showQrCode),
@@ -1583,12 +1569,9 @@ class _WelcomeState extends State<_Welcome> {
           ),
           const SizedBox(height: 8),
         ],
-        TextButton(onPressed: widget.onNew, child: Text(l10n.writeToSomeone)),
+        TextButton(onPressed: onNew, child: Text(l10n.writeToSomeone)),
         const SizedBox(height: 8),
-        TextButton(
-          onPressed: widget.onNotes,
-          child: Text(l10n.notesToYourself),
-        ),
+        TextButton(onPressed: onNotes, child: Text(l10n.notesToYourself)),
       ],
     );
   }

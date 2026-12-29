@@ -4,7 +4,6 @@ import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
@@ -19,6 +18,7 @@ import '../services.dart';
 import '../signers/signer_codec.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
+import 'copy_button.dart';
 import 'data_key_dialog.dart';
 import 'file_servers_dialog.dart';
 import 'form_widgets.dart';
@@ -238,7 +238,7 @@ class _RelayFix extends StatelessWidget {
           ),
         _Actions([
           if (npub case final npub? when help != null)
-            _CopyTextButton(text: npub, label: l10n.copyNpub),
+            CopyTextButton(text: npub, label: l10n.copyNpub),
           TextButton(onPressed: onRetry, child: Text(l10n.tryAgain)),
           TextButton(
             onPressed: onReplace,
@@ -380,7 +380,7 @@ class _IdentityTile extends StatelessWidget {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _CopyIconButton(
+              CopyIconButton(
                 text: Npub(pubkey).encode(),
                 tooltip: context.l10n.copyNpub,
               ),
@@ -392,38 +392,6 @@ class _IdentityTile extends StatelessWidget {
             ],
           ),
         );
-      },
-    ),
-  );
-}
-
-class _CopyIconButton extends StatefulWidget {
-  final String text;
-  final String tooltip;
-  final double size;
-
-  const _CopyIconButton({
-    required this.text,
-    required this.tooltip,
-    this.size = 20,
-  });
-
-  @override
-  State<_CopyIconButton> createState() => _CopyIconButtonState();
-}
-
-class _CopyIconButtonState extends State<_CopyIconButton> {
-  var _copied = false;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: _copied,
-    child: IconButton(
-      tooltip: _copied ? context.l10n.copied : widget.tooltip,
-      icon: Icon(_copied ? Icons.check : Icons.copy, size: widget.size),
-      onPressed: () async {
-        await Clipboard.setData(ClipboardData(text: widget.text));
-        if (mounted) setState(() => _copied = true);
       },
     ),
   );
@@ -497,43 +465,12 @@ class _DataKeyTile extends StatelessWidget {
                 ),
               ),
             ),
-            _CopyIconButton(
-              text: npub,
-              tooltip: l10n.copyDataKeyNpub,
-              size: 16,
-            ),
+            CopyIconButton(text: npub, tooltip: l10n.copyDataKeyNpub, size: 16),
           ],
         ),
       ],
     );
   }
-}
-
-class _CopyTextButton extends StatefulWidget {
-  final String text;
-  final String label;
-
-  const _CopyTextButton({required this.text, required this.label});
-
-  @override
-  State<_CopyTextButton> createState() => _CopyTextButtonState();
-}
-
-class _CopyTextButtonState extends State<_CopyTextButton> {
-  var _copied = false;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: _copied,
-    child: TextButton.icon(
-      icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
-      label: Text(_copied ? context.l10n.copied : widget.label),
-      onPressed: () async {
-        await Clipboard.setData(ClipboardData(text: widget.text));
-        if (mounted) setState(() => _copied = true);
-      },
-    ),
-  );
 }
 
 /// The lists of one key, one row each.

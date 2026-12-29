@@ -1,6 +1,6 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'copy_button.dart';
 import 'l10n.dart';
 
 /// Money in the bubble of its message.
@@ -111,7 +111,7 @@ class PaymentButton extends StatelessWidget {
 }
 
 /// Copies [text], and says so in place of [label].
-class CopyPaymentButton extends StatefulWidget {
+class CopyPaymentButton extends StatelessWidget {
   final String text;
   final String label;
   final Color foreground;
@@ -124,28 +124,13 @@ class CopyPaymentButton extends StatefulWidget {
   });
 
   @override
-  State<CopyPaymentButton> createState() => _CopyPaymentButtonState();
-}
-
-class _CopyPaymentButtonState extends State<CopyPaymentButton> {
-  var _copied = false;
-
-  @override
-  void didUpdateWidget(CopyPaymentButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.text != oldWidget.text) _copied = false;
-  }
-
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.text));
-    if (mounted) setState(() => _copied = true);
-  }
-
-  @override
-  Widget build(BuildContext context) => PaymentButton(
-    icon: _copied ? Icons.check : Icons.copy,
-    label: _copied ? context.l10n.copied : widget.label,
-    foreground: widget.foreground,
-    onPressed: _copy,
+  Widget build(BuildContext context) => Copier(
+    text: text,
+    builder: (context, copied, copy) => PaymentButton(
+      icon: copied ? Icons.check : Icons.copy,
+      label: copied ? context.l10n.copied : label,
+      foreground: foreground,
+      onPressed: copy,
+    ),
   );
 }

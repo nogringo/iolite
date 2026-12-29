@@ -2,6 +2,7 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../links.dart';
+import 'copy_button.dart';
 import 'l10n.dart';
 import 'qr_code.dart';
 import 'secret_box.dart';
@@ -38,7 +39,7 @@ Future<void> showNpubDialog(BuildContext context, String pubkey) {
   );
 }
 
-class _AddressDialog extends StatefulWidget {
+class _AddressDialog extends StatelessWidget {
   final String title;
   final String address;
 
@@ -54,15 +55,8 @@ class _AddressDialog extends StatefulWidget {
   });
 
   @override
-  State<_AddressDialog> createState() => _AddressDialogState();
-}
-
-class _AddressDialogState extends State<_AddressDialog> {
-  var _copied = false;
-
-  @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
+    title: Text(title),
     content: SizedBox(
       width: 320,
       child: SingleChildScrollView(
@@ -72,9 +66,9 @@ class _AddressDialogState extends State<_AddressDialog> {
           children: [
             Text(context.l10n.npubDialogBody),
             const SizedBox(height: 16),
-            Center(child: QrCodeView(data: widget.code)),
+            Center(child: QrCodeView(data: code)),
             const SizedBox(height: 16),
-            SecretBox(text: widget.address),
+            SecretBox(text: address),
           ],
         ),
       ),
@@ -84,12 +78,7 @@ class _AddressDialogState extends State<_AddressDialog> {
         onPressed: () => Navigator.of(context).pop(),
         child: Text(context.l10n.close),
       ),
-      CopyButton(
-        text: widget.address,
-        label: widget.copyLabel,
-        copied: _copied,
-        onCopied: () => setState(() => _copied = true),
-      ),
+      CopyButton(text: address, label: copyLabel),
     ],
   );
 }

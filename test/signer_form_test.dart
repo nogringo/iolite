@@ -3,6 +3,7 @@ import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/services.dart';
+import 'package:iolite/src/ui/copy_button.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/signer_form.dart';
 import 'package:iolite/src/ui/theme.dart';
@@ -64,6 +65,12 @@ void main() {
     await tester.tap(find.text('Copy nsec'));
     await tester.pumpAndSettle();
     expect(fillOf('Copied'), colors.secondaryContainer);
+    expect(fillOf('I saved it'), colors.primary);
+
+    // copying is still offered, but the next step remains the one to take
+    await tester.pump(Copier.saysSoFor);
+    await tester.pumpAndSettle();
+    expect(fillOf('Copy nsec'), colors.secondaryContainer);
     expect(fillOf('I saved it'), colors.primary);
 
     await tester.tap(find.text('I saved it'));

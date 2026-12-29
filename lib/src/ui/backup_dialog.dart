@@ -8,8 +8,8 @@ import '../data_keys/data_key_list.dart';
 import '../services.dart';
 import '../signers/signer_codec.dart';
 import 'add_to_home_screen.dart';
+import 'copy_button.dart';
 import 'l10n.dart';
-import 'secret_box.dart';
 
 /// Null for a signer that keeps its key elsewhere.
 String? nsecOf(NostrSigner? signer) =>
@@ -109,9 +109,9 @@ class _BackupDialogState extends State<_BackupDialog> {
               CopyButton(
                 text: widget.text,
                 label: l10n.copyBackup,
-                copied: _copied,
                 onCopied: () => setState(() => _copied = true),
                 prominent: true,
+                done: _copied,
               ),
               if (_copied && whole && BrowserPage.current.belongsOnHomeScreen)
                 const AddToHomeScreenButton(bringsAccount: true),

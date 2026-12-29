@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/ui/message_times.dart';
 import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
-import 'package:iolite/src/ui/secret_box.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -11,7 +10,7 @@ void main() {
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: CopyButton(text: '', label: '', copied: true, onCopied: () {}),
+      home: Builder(builder: (context) => Text(context.l10n.copied)),
     ),
   );
 
@@ -19,7 +18,7 @@ void main() {
     await pumpIn(tester, const Locale('fr', 'CA'));
     expect(find.text('Copié'), findsOneWidget);
     expect(
-      MaterialLocalizations.of(tester.element(find.byType(CopyButton)))
+      MaterialLocalizations.of(tester.element(find.byType(Text)))
           .backButtonTooltip,
       'Retour',
     );
@@ -35,7 +34,7 @@ void main() {
   testWidgets('Portuguese reads as in Brazil only there', (tester) async {
     Future<String> settingsIn(Locale locale) async {
       await pumpIn(tester, locale);
-      return tester.element(find.byType(CopyButton)).l10n.settings;
+      return tester.element(find.byType(Text)).l10n.settings;
     }
 
     expect(await settingsIn(const Locale('pt', 'BR')), 'Configurações');
@@ -87,7 +86,7 @@ void main() {
       tester.binding.handleMetricsChanged();
       await pumpIn(tester, locale);
       await tester.pump();
-      final context = tester.element(find.byType(CopyButton));
+      final context = tester.element(find.byType(Text));
       return [
         for (final time in [today, yesterday, thisWeek, older])
           formatTime(context, time),
@@ -133,7 +132,7 @@ void main() {
 
     Future<List<String>> read(Locale locale) async {
       await pumpIn(tester, locale);
-      final context = tester.element(find.byType(CopyButton));
+      final context = tester.element(find.byType(Text));
       return [for (final day in days) formatDay(context, day)];
     }
 

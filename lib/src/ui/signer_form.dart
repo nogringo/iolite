@@ -14,6 +14,7 @@ import '../config.dart';
 import '../data_keys/data_key_list.dart';
 import '../services.dart';
 import '../signers/client_metadata.dart';
+import 'copy_button.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'link_text.dart';
@@ -526,9 +527,9 @@ class _SignerFormState extends State<SignerForm> {
           CopyButton(
             text: nsec,
             label: l10n.copyNsec,
-            copied: _copied,
             onCopied: () => setState(() => _copied = true),
             prominent: true,
+            done: _copied,
           ),
         ],
         end: _copied
@@ -662,12 +663,7 @@ class _SignerFormState extends State<SignerForm> {
       const SizedBox(height: 12),
       _Actions(
         onBack: _onBackButton,
-        main: CopyButton(
-          text: url,
-          label: l10n.copyAddress,
-          copied: _copied,
-          onCopied: () => setState(() => _copied = true),
-        ),
+        main: CopyButton(text: url, label: l10n.copyAddress),
       ),
     ];
   }
