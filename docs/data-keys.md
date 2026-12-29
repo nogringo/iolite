@@ -442,9 +442,19 @@ The backup is one text with the nsec of the identity on its first line, then one
 3. No list, or no `dm` key: iolite makes a data key on this device, or takes the ones that came with a pasted backup. It asks nothing when it holds the nsec of the identity and every write relay of the identity answered. Otherwise a screen comes first, with one button, which says that the signer will ask for approvals and names the relays that did not answer. The user may also bring a data key they already have, of any signer type.
 4. Fetch the data key list once more, then fetch and decrypt the private relays: one identity decryption, which waits for that button, so that the signer asks nothing the user did not start. No list: iolite publishes the recommended relays, before the data key list so that no screen asks for them. One identity encryption and one signature.
 5. Publish the data key list: one identity encryption and one signature. A key that iolite made is to be backed up, as for a new account. Logging out asks nothing, since the data keys stay on the device. A key the signer refuses to announce is not kept.
-6. From here the data keys work alone.
+6. No kind 10050: the identity signs one with the default message relays, in the same go, so that others can write to it. See [Where the identity receives its messages](#where-the-identity-receives-its-messages).
+7. From here the data keys work alone.
 
 One relay that answers is enough to say that the identity has no list, and an indexer nearly always answers. A list may then be on a write relay that is out of reach, and a new one, which is more recent, would replace it there: the devices that use iolite already would follow it, and the copy under their data keys would be named by nothing. That is why a silent relay brings the screen, and why the list is read again right before it is written. An identity without a relay list (kind 10002) has every relay asked counted instead.
+
+### Where the identity receives its messages
+
+An identity that comes from another app may have no DM relay list (kind 10050). When iolite holds its nsec, it publishes one with the default message relays, at the first launch or at a later one, without a word. With a signer, it does so only as part of the setup, which the user started. At any other time the home screen says that nobody can write to them, and offers it.
+
+- Nothing is published before each write relay of the identity said that it has no such list, or each indexer when the identity has no relay list. While one is silent, the home screen offers it instead, unless the user already chose to set iolite up without the silent ones. Its button reads them all once more, and takes the list it finds.
+- A list that names no relay is a choice, and stays until the user presses that button.
+- When the relays lost a list this device knows, it goes out again as it was, already signed.
+- The list also goes to the indexers when the identity has no relay list, or no sender would find it.
 
 ### Later launches
 

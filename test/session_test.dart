@@ -453,6 +453,138 @@ void main() {
     });
   });
 
+  group('an identity that never said where it receives messages', () {
+    List<Nip01Event> messageRelaysOn(MockRelay relay) => relay.matchingEvents(
+      Filter(kinds: [10050], authors: [alice.publicKey]),
+    );
+
+    Future<Nip01Event> listOfAlice(int kind, List<List<String>> tags) =>
+        alice.sign(
+          Nip01Event(
+            pubkey: alice.publicKey,
+            kind: kind,
+            tags: tags,
+            content: '',
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5,
+          ),
+        );
+
+    setUp(() => relay.events.removeWhere((event) => event.kind == 10050));
+
+    test('receives them as soon as its nsec is pasted, and is not told that '
+        'nobody can write to it', () async {
+      final session = await open(identity: nsecOfAlice());
+      await _until(() => session.chat != null);
+      final chat = session.chat!;
+      var isTold = false;
+      chat.addListener(() => isTold |= !chat.hasDmRelays);
+
+      await _until(() => messageRelaysOn(relay).isNotEmpty);
+      expect(messageRelaysOn(relay).single.tags, [
+        for (final relay in defaultMessageRelays) ['relay', relay],
+      ]);
+      expect(chat.identityRelays, defaultMessageRelays);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(isTold, isFalse);
+    });
+
+    test('has the list sent where senders look when it has no relay list '
+        'either', () async {
+      relay.events.clear();
+      await open(identity: nsecOfAlice());
+      await _until(() => messageRelaysOn(relay).isNotEmpty);
+    });
+
+    test(
+      'signs it once with the setup, when a signer has to approve',
+      () async {
+        final signer = MoodySigner(nsecOfAlice());
+        final session = await open(identity: signer);
+        await _until(() => session.status == SessionStatus.needsDataKey);
+        expect(signer.asked, 0);
+
+        await session.setUp();
+        await _until(() => messageRelaysOn(relay).isNotEmpty);
+        expect(
+          signer.signed.where((event) => event.kind == 10050),
+          hasLength(1),
+        );
+        expect(session.chat!.hasDmRelays, isTrue);
+      },
+    );
+
+    test('is offered it when the setup is behind, and its signer asked for '
+        'nothing', () async {
+      relay.publish(await keyList(aliceData.publicKey));
+      final signer = MoodySigner(nsecOfAlice());
+      final session = await open(identity: signer, dataKeys: [aliceData]);
+      await _until(() => session.chat?.hasDmRelays == false);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(signer.signed.where((event) => event.kind == 10050), isEmpty);
+
+      await session.chat!.receiveMessagesOn([relay.url]);
+      expect(session.chat!.hasDmRelays, isTrue);
+      await _until(() => messageRelaysOn(relay).isNotEmpty);
+    });
+
+    test('is asked first while one of its relays is silent, and keeps the '
+        'list that relay holds', () async {
+      final gone = MockRelay();
+      relay
+        ..publish(
+          await listOfAlice(10002, [
+            ['r', relay.url],
+            ['r', gone.url],
+          ]),
+        )
+        ..publish(await keyList(aliceData.publicKey));
+      final session = await open(
+        identity: nsecOfAlice(),
+        dataKeys: [aliceData],
+      );
+      await _until(() => session.chat?.hasDmRelays == false);
+      expect(messageRelaysOn(relay), isEmpty);
+
+      final chosen = await listOfAlice(10050, [
+        ['relay', other.url],
+      ]);
+      await gone.start(events: [chosen]);
+      addTearDown(gone.stop);
+      await _until(() async {
+        await session.services.relayManager.reconnectClosedConnections();
+        return (await session.services.relayManager.connectRelay(gone.url))
+            .connected;
+      });
+      await session.chat!.receiveMessagesOn(defaultMessageRelays);
+      expect(session.chat!.identityRelays, [other.url]);
+      expect(messageRelaysOn(gone).single.id, chosen.id);
+    });
+
+    test('and set iolite up without its silent relays, receives them '
+        'too', () async {
+      relay.publish(
+        await listOfAlice(10002, [
+          ['r', relay.url],
+          ['r', MockRelay().url],
+        ]),
+      );
+      final session = await open(identity: nsecOfAlice());
+      await _until(() => session.status == SessionStatus.needsDataKey);
+      await session.setUp();
+      await _until(() => messageRelaysOn(relay).isNotEmpty);
+      expect(session.chat!.hasDmRelays, isTrue);
+    });
+
+    test('is not the one that names no relay on purpose', () async {
+      final none = await listOfAlice(10050, const []);
+      relay.publish(none);
+      final session = await open(identity: nsecOfAlice());
+      await _until(() => session.chat?.hasDmRelays == false);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(messageRelaysOn(relay).single.id, none.id);
+    });
+  });
+
   test('a list published just before the setup is kept', () async {
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);

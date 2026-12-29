@@ -949,6 +949,9 @@ class Session extends ChangeNotifier {
   /// did not answer. The list of a new data key would replace theirs.
   List<RelayUrl> silentRelays = const [];
 
+  /// While [setUp] or [setUpDataKey] runs.
+  var _isSettingUp = false;
+
   /// Opens the local database of the identity.
   final Future<LocalStore> Function(String name) openStore;
 
@@ -1355,6 +1358,15 @@ class Session extends ChangeNotifier {
       final started = chat = _chatWith(list);
       unawaited(started.start());
       onChat?.call(this, started);
+      if (_holdsIdentityKey || _isSettingUp) {
+        // who set iolite up was told which relays are silent
+        unawaited(
+          _receiveMessages(
+            started,
+            despiteSilence: _isSettingUp && silentRelays.isNotEmpty,
+          ),
+        );
+      }
     }
     _set(_statusWithKeys);
     if (wasWaiting && status == SessionStatus.loading) {
@@ -1362,9 +1374,34 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Has others write to the identity on the recommended relays, when it never
+  /// said where. One identity signature.
+  Future<void> _receiveMessages(
+    ChatService chat, {
+    required bool despiteSilence,
+  }) async {
+    try {
+      await chat.publishMissingDmRelays(
+        defaultMessageRelays,
+        despiteSilence: despiteSilence,
+      );
+    } on SignerRequestException {
+      // the home screen offers it
+    }
+  }
+
+  Future<void> _settingUp(Future<void> Function() action) async {
+    _isSettingUp = true;
+    try {
+      await action();
+    } finally {
+      _isSettingUp = false;
+    }
+  }
+
   /// Gives the identity its data keys: those this device holds, which came
   /// with a backup, or a new one, which the user is asked later to save.
-  Future<void> setUp() async {
+  Future<void> setUp() => _settingUp(() async {
     if (!await _readListBeforeSetUp()) return;
     if (_list.keysOf(kDmScope).isNotEmpty) {
       await _apply(_list);
@@ -1381,14 +1418,15 @@ class Session extends ChangeNotifier {
     await addDataKey(services.signerFactory.createWithNewKeyPair());
     await _setBackupDue(_dataKeyOnly);
     notifyListeners();
-  }
+  });
 
   /// Names [signer], which the user brought, as a data key of the identity.
-  Future<void> setUpDataKey(NostrSigner signer, {BunkerPointer? bunker}) async {
-    if (!await _readListBeforeSetUp()) return signer.dispose();
-    await _ensureDataRelays();
-    await addDataKey(signer, bunker: bunker);
-  }
+  Future<void> setUpDataKey(NostrSigner signer, {BunkerPointer? bunker}) =>
+      _settingUp(() async {
+        if (!await _readListBeforeSetUp()) return signer.dispose();
+        await _ensureDataRelays();
+        await addDataKey(signer, bunker: bunker);
+      });
 
   /// Whether the list may be written. A relay may have come back since the
   /// last time, with keys to keep.

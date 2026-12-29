@@ -51,8 +51,19 @@ class IdentityRelays {
   var _lookupFailures = 0;
   var _lookingUp = false;
 
-  /// False once relays answered that the identity has no kind 10050.
+  /// False once relays answered that the identity has no kind 10050, or gave
+  /// one that names no relay.
   bool hasList = true;
+
+  /// Whether relays answered that the identity has no kind 10050 at all.
+  var _isMissing = false;
+
+  /// Completes once a relay answered [lookUp].
+  final _answered = Completer<void>();
+
+  /// Whether [publishMissing] is still to say if there is a list.
+  bool get isSettling => _isSettling;
+  var _isSettling = false;
 
   IdentityRelays({
     required this.identity,
@@ -93,6 +104,7 @@ class IdentityRelays {
     _messageRelays = dmRelaysOf(event);
     _messageRelayList = event;
     hasList = _messageRelays.isNotEmpty;
+    _isMissing = false;
   }
 
   void _useRelayList(Nip01Event event) {
@@ -163,7 +175,16 @@ class IdentityRelays {
       case EventFound() || EventUnavailable():
         break;
       case EventNotFound():
-        hasList = false;
+        if (_messageRelayList case final known?) {
+          // they lost it, or those that have it are silent
+          unawaited(_announce(known));
+        } else {
+          hasList = false;
+          _isMissing = true;
+        }
+    }
+    if (lookup is! EventUnavailable && !_answered.isCompleted) {
+      _answered.complete();
     }
     if (lookup is EventUnavailable || relayList is EventUnavailable) {
       final wait = Duration(seconds: 2 << min(_lookupFailures++, 5));
@@ -183,9 +204,77 @@ class IdentityRelays {
     lookUpIfWaiting();
   }
 
+  /// Reads the kind 10050 again on each relay that should have it: [lookUp]
+  /// takes the answer of one. Whether they all answered.
+  Future<bool> _lookAgain() async {
+    final nip65 = fetcher.nip65Fetcher;
+    if (nip65 == null) return true;
+    final answers =
+        await EventFetcher(
+              reqs: reqs,
+              urlLists: fetcherUrlListWatchFn(nip65: nip65, dmRelays: fetcher),
+              name: 'own-dm-relays',
+            )
+            .fetch(
+              Filter(kinds: [10050], authors: [_me], limit: 1),
+              from: _home,
+            )
+            .done;
+    for (final event in answers.events) {
+      if (isClosing()) break;
+      // a relay may send events that do not match the filter
+      if (event.kind != 10050 || event.pubkey != _me) continue;
+      if (event.createdAt <= _listedAt) continue;
+      _useMessageRelays(event);
+      await fetcher.cache?.save(event);
+      await writing(store.putMessageRelays(event));
+    }
+    return answers.complete;
+  }
+
+  /// Where the lists of the identity are looked for: its write relays, or the
+  /// indexers when it has no relay list.
+  UrlSet get _home =>
+      UrlSet.fallback([UrlSet.outbox(_me), UrlSet.explicit(fetcher.relays)]);
+
+  /// Publishes [urls] when the identity never said where it receives its
+  /// messages. A relay that does not answer may have a list, which this one
+  /// would replace: nothing is published then, unless [despiteSilence].
+  ///
+  /// Whether the list changed.
+  Future<bool> publishMissing(
+    List<String> urls, {
+    bool despiteSilence = false,
+  }) async {
+    _isSettling = true;
+    try {
+      await Future.any([_answered.future, closed]);
+      if (isClosing() || !_isMissing) return false;
+      final allAnswered = await _lookAgain();
+      if (_isMissing && (allAnswered || despiteSilence)) await publish(urls);
+      return !_isMissing;
+    } on StateError {
+      // the relays are closed before the answer came
+      if (isClosing()) return false;
+      rethrow;
+    } finally {
+      _isSettling = false;
+    }
+  }
+
+  /// Publishes [urls] for a user who asked to receive messages, unless a relay
+  /// has a list of theirs after all. Whether the list changed.
+  Future<bool> publishIfNone(List<String> urls) async {
+    final before = _messageRelayList;
+    await _lookAgain();
+    if (!hasList) await publish(urls);
+    return !identical(before, _messageRelayList);
+  }
+
   /// Publishes the identity's kind 10050, the relays where others send it
   /// messages. One identity signature.
   Future<void> publish(List<String> urls) async {
+    if (isClosing()) return;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final event = await identity.sign(
       Nip01Event(
@@ -199,7 +288,8 @@ class IdentityRelays {
         createdAt: max(now, _listedAt + 1),
       ),
     );
-    await store.putMessageRelays(event);
+    if (isClosing()) return;
+    await writing(store.putMessageRelays(event));
     await fetcher.cache?.save(event);
     _useMessageRelays(event);
     _registered = event.id;
@@ -224,7 +314,7 @@ class IdentityRelays {
     ]);
     await queue.publish(
       list,
-      relaySet: UrlSet.union([named, UrlSet.outbox(_me)]),
+      relaySet: UrlSet.union([named, _home]),
       account: _me,
     );
   }

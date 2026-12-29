@@ -445,8 +445,9 @@ class ChatService extends ChangeNotifier {
   /// [identity], for what nothing on this device should keep.
   NostrSigner get uncachedIdentity => _uncached(identity);
 
-  /// False once relays answered that the identity has no kind 10050.
-  bool get hasDmRelays => _relays.hasList;
+  /// False once relays answered that the identity has no kind 10050, and iolite
+  /// is not about to publish one.
+  bool get hasDmRelays => _relays.hasList || _relays.isSettling;
 
   List<RelayUrl> get identityRelays => _relays.messageRelays;
 
@@ -1285,6 +1286,30 @@ class ChatService extends ChangeNotifier {
     await _relays.publish(urls);
     _subscribe();
     _changed();
+  }
+
+  /// The same when the identity has no kind 10050, see
+  /// [IdentityRelays.publishMissing].
+  Future<void> publishMissingDmRelays(
+    List<String> urls, {
+    bool despiteSilence = false,
+  }) =>
+      _followList(_relays.publishMissing(urls, despiteSilence: despiteSilence));
+
+  /// The same for a user who asks to receive messages, see
+  /// [IdentityRelays.publishIfNone].
+  Future<void> receiveMessagesOn(List<String> urls) =>
+      _followList(_relays.publishIfNone(urls));
+
+  Future<void> _followList(Future<bool> isChanged) async {
+    try {
+      if (await isChanged && !_closing) {
+        _subscribe();
+        unawaited(_relays.register());
+      }
+    } finally {
+      _changed();
+    }
   }
 
   /// Keeps the data on [relays] from now on, and copies there what this

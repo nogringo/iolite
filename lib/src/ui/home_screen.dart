@@ -503,7 +503,7 @@ class _HomeScreenState extends State<HomeScreen> {
           axis: KeyAxis.identity,
           text: l10n.noDmRelaysNotice,
           action: l10n.receiveMessages,
-          onAction: () => _chat.publishDmRelays(defaultMessageRelays),
+          onAction: () => _chat.receiveMessagesOn(defaultMessageRelays),
         )
       else if (_chat.messageRelayRefusals.isNotEmpty ||
           _chat.goneMessageRelays.isNotEmpty)

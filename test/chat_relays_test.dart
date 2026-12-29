@@ -556,6 +556,22 @@ void main() {
       },
     );
 
+    test('a list the relays lost goes out again at the next launch, as it '
+        'was', () async {
+      final store = newStore();
+      final chosen = await listOf([relay], later: 10);
+      await ChatStore(store).putMessageRelays(chosen);
+      relay.events.removeWhere((event) => event.kind == 10050);
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+      );
+      await until(() => listsOn(relay).isNotEmpty);
+      expect(listsOn(relay).single.id, chosen.id);
+      expect(a.chat.hasDmRelays, isTrue);
+    });
+
     test(
       'one that does not serve the identity says so until it does',
       () async {

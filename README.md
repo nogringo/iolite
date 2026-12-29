@@ -22,7 +22,7 @@ The [latest release](https://github.com/nogringo/iolite/releases/latest) has the
 - One signature per connection to each relay that asks the identity to authenticate (NIP-42) before it gives its messages: its message relays, and those of its relay list (kind 10002), where other clients may have left them.
 - One encryption and one signature when the data key list or the private relay list (NIP-37, kind 10013) changes, and one decryption per device to read the new version.
 - One signature to remove for oneself a message someone sent, a whole conversation or all the requests of strangers, for each 400 messages received. Nothing to remove for oneself one the user sent, unless someone reacted to it: one signature then.
-- One signature when the DM relay list (kind 10050) changes.
+- One signature when the DM relay list (kind 10050) changes, or when iolite is set up for an identity that has none.
 - Nothing to check a DM relay: throwaway keys send it an empty gift wrap, read it back and try to read it as someone else. Only a relay that refuses that one gets another for the identity, which costs one decryption on each of its other devices that is online within the hour.
 - One signature for each device that gets notifications, one more when no message relay of the user can wake it, since iolite then adds its own to them, then one every two months, and one when the message relays or the address the pushes go to change. Nothing to turn them off, save on iOS and macOS while another identity of the device keeps them: one signature then asks the relays to stop.
 - One signature when the relay list (kind 10002) changes. What lives on its write relays is copied to the ones it gains as it is, already signed.
