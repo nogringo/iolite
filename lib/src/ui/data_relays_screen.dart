@@ -12,6 +12,7 @@ import 'relay_note.dart';
 import 'relay_tile.dart';
 import 'relays_dialog.dart';
 import 'theme.dart';
+import 'window_header.dart';
 
 /// The identity has no private relays (NIP-37) yet: the user picks where
 /// their data goes.
@@ -71,7 +72,9 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(actions: [IdentityMenu(session: _session)]),
+      appBar: WindowHeader(
+        child: AppBar(actions: [IdentityMenu(session: _session)]),
+      ),
       body: SafeArea(
         child: BelowRequests(
           child: CenteredScroll(

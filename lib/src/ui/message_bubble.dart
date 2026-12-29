@@ -26,6 +26,7 @@ import 'message_reactions.dart';
 import 'message_times.dart';
 import 'post_card.dart';
 import 'profile_widgets.dart';
+import 'theme.dart';
 
 /// What stands for [message] where it is quoted, on one line.
 String excerptOf(
@@ -506,7 +507,7 @@ class MessageBubble extends StatelessWidget {
         ? (scheme.tertiaryContainer, scheme.onTertiaryContainer)
         : mine
         ? (scheme.primary, scheme.onPrimary)
-        : (scheme.surfaceContainer, scheme.onSurface);
+        : (scheme.received, scheme.onSurface);
     final content = _content(context, foreground);
     const round = Radius.circular(18);
     const tight = Radius.circular(4);

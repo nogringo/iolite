@@ -12,6 +12,7 @@ import 'profile_widgets.dart';
 import 'relay_tile.dart';
 import 'signer_form.dart';
 import 'theme.dart';
+import 'window_header.dart';
 
 /// First launch: the identity has no data key for messages yet, and iolite
 /// could not make one without asking.
@@ -57,7 +58,9 @@ class _SetupScreenState extends State<SetupScreen> {
     final l10n = context.l10n;
     final silent = _session.silentRelays;
     return Scaffold(
-      appBar: AppBar(actions: [IdentityMenu(session: _session)]),
+      appBar: WindowHeader(
+        child: AppBar(actions: [IdentityMenu(session: _session)]),
+      ),
       body: SafeArea(
         child: BelowRequests(
           child: CenteredScroll(
@@ -186,7 +189,7 @@ class _OwnDataKeyScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(),
+      appBar: WindowHeader(child: AppBar()),
       body: SafeArea(
         child: BelowRequests(
           child: CenteredScroll(

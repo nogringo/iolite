@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import '../named_profiles.dart';
 import '../profiles.dart';
 import 'l10n.dart';
 import 'profile_widgets.dart';
+import 'window_header.dart';
 
 /// Shows the call going on over [child], or in a bar above it once the user
 /// went back to their messages. It has no Navigator above it, so no tooltip
@@ -71,11 +73,14 @@ class _CallLayerState extends State<CallLayer> {
                 child: MediaQuery.removePadding(
                   context: context,
                   removeTop: isBar,
-                  child: ExcludeFocus(
-                    excluding: isFull,
-                    child: ExcludeSemantics(
+                  child: WindowButtons(
+                    width: isBar ? 0 : WindowButtons.widthOf(context),
+                    child: ExcludeFocus(
                       excluding: isFull,
-                      child: widget.child,
+                      child: ExcludeSemantics(
+                        excluding: isFull,
+                        child: widget.child,
+                      ),
                     ),
                   ),
                 ),
@@ -216,6 +221,12 @@ class _CallScreen extends StatelessWidget {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            SizedBox(
+                              width: max(
+                                0,
+                                WindowButtons.widthOf(context) - 16,
+                              ),
+                            ),
                             if (!call.isOver && call.phase != CallPhase.ringing)
                               IconButton(
                                 onPressed: onLeave,
@@ -574,7 +585,12 @@ class _CallBar extends StatelessWidget {
                 child: InkWell(
                   onTap: onOpen,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                    padding: EdgeInsets.fromLTRB(
+                      16 + WindowButtons.widthOf(context),
+                      8,
+                      8,
+                      8,
+                    ),
                     child: Row(
                       children: [
                         Avatar(

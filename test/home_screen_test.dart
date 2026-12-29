@@ -626,6 +626,129 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('the open conversation follows the width of the window, as the '
+      'user left it', (tester) async {
+    const narrow = Size(400, 700), wide = Size(1000, 700);
+    tester.view.physicalSize = narrow;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    Future<void> resize(Size size) async {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    await tester.runAsync(() async {
+      await chat.start();
+      await chat.publishDmRelays([relay.url]);
+      await chat.send({chat.me}, 'a note');
+    });
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await until(() => find.text('You: a note').evaluate().isNotEmpty);
+
+    final list = find.text('Messages');
+    final field = find.descendant(
+      of: find.byType(ChatView),
+      matching: find.byType(TextField),
+    );
+    bool isTyping() =>
+        tester.widget<TextField>(field).focusNode!.hasPrimaryFocus;
+
+    // nothing is open: the list alone, whatever the width
+    await resize(wide);
+    await resize(narrow);
+    expect(find.byType(ChatView), findsNothing);
+    expect(list, findsOneWidget);
+
+    await tester.tap(find.text('You: a note'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'half a tho');
+    final state = tester.state(find.byType(ChatView));
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(list, findsNothing);
+    expect(isTyping(), isTrue);
+
+    await resize(wide);
+    expect(list, findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+    expect(tester.state(find.byType(ChatView)), same(state));
+    expect(isTyping(), isTrue);
+
+    await resize(narrow);
+    expect(list, findsNothing);
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(tester.state(find.byType(ChatView)), same(state));
+    expect(isTyping(), isTrue);
+    expect(find.text('half a tho'), findsOneWidget);
+
+    // what is over the conversation stays there
+    await tester.tap(find.byTooltip('Conversation actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete the conversation'));
+    await tester.pumpAndSettle();
+    final cancel = find.widgetWithText(TextButton, 'Cancel');
+    for (final size in [wide, narrow, wide, narrow]) {
+      await resize(size);
+      expect(cancel, findsOneWidget);
+      expect(tester.state(find.byType(ChatView)), same(state));
+    }
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(ChatView)), same(state));
+
+    // the back button leaves the conversation, not the app
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatView), findsNothing);
+    expect(list, findsOneWidget);
+    await resize(wide);
+    expect(find.byType(ChatView), findsNothing);
+
+    // opened next to the list, then deleted on a screen of its own
+    await tester.tap(find.textContaining('half a tho'));
+    await tester.pumpAndSettle();
+    await resize(narrow);
+    expect(find.byType(BackButton), findsOneWidget);
+    await tester.tap(find.byTooltip('Conversation actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete the conversation'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await until(() => find.byType(ChatView).evaluate().isEmpty);
+    await tester.pumpAndSettle();
+    expect(list, findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('two people who go by the same name show their npub', (
     tester,
   ) async {

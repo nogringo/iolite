@@ -12,6 +12,7 @@ import 'l10n.dart';
 import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'scan_screen.dart';
+import 'window_header.dart';
 
 /// Has the user pick who a conversation is with: the people they already talk
 /// to are offered, then those they follow, then those [search] finds by their
@@ -615,9 +616,11 @@ class _NewChatDialogState extends State<_NewChatDialog> {
     if (MediaQuery.sizeOf(context).shortestSide < 600) {
       return Dialog.fullscreen(
         child: Scaffold(
-          appBar: AppBar(
-            leading: const CloseButton(),
-            title: Text(l10n.newConversation),
+          appBar: WindowHeader(
+            child: AppBar(
+              leading: const CloseButton(),
+              title: Text(l10n.newConversation),
+            ),
           ),
           body: SafeArea(
             child: BelowRequests(

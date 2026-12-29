@@ -383,7 +383,12 @@ void main() {
     await tester.enterText(find.byType(TextField), 'hi back');
     await tester.pump();
     await tester.tap(find.byTooltip('Send'));
-    await until(() => conversation.messages.length == 2);
+    // the screen hears of it a little later
+    await until(
+      () =>
+          conversation.messages.length == 2 &&
+          find.text('hi back').evaluate().isNotEmpty,
+    );
     await tester.pumpAndSettle();
     final answer = conversation.messages.singleWhere((m) => m != message);
     expect(answer.replyTo, message.id);
@@ -398,7 +403,7 @@ void main() {
 
     // the quote goes with the message it shows
     unawaited(chat.deleteMessage(message));
-    await until(() => conversation.messages.length == 1);
+    await until(() => find.text('hello').evaluate().isEmpty);
     await tester.pumpAndSettle();
     expect(find.text('hello'), findsNothing);
     expect(find.text('hi back'), findsOneWidget);
@@ -1105,6 +1110,72 @@ void main() {
       tester.getTopLeft(find.text('two days late')).dy,
       greaterThan(tester.getTopLeft(find.text('sent today')).dy),
     );
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('the bubbles of one sender part when time went by', (
+    tester,
+  ) async {
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    final giftWrap = GiftWrap(
+      signer: () => bob,
+      eventVerifier: Bip340EventVerifier(),
+      signerFactory: const Bip340SignerFactory(),
+    );
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day - 1, 12);
+    await tester.runAsync(() async {
+      for (final minute in [0, 4, 8, 59]) {
+        final rumor = Nip01Event(
+          pubkey: bob.publicKey,
+          kind: 14,
+          tags: [
+            ['p', chat.me],
+          ],
+          content: 'minute $minute',
+          createdAt: noon.millisecondsSinceEpoch ~/ 1000 + minute * 60,
+        );
+        await chat.receive(
+          await giftWrap.toGiftWrap(rumor: rumor, recipientPubkey: chat.me),
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      chat.markRead(chat.conversations.single);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: chat.conversations.single,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    double topOf(int minute) =>
+        tester.getTopLeft(find.text('minute $minute')).dy;
+    final joined = topOf(4) - topOf(0);
+    expect(topOf(8) - topOf(4), joined);
+    expect(topOf(59) - topOf(8), greaterThan(joined));
 
     var closed = false;
     unawaited(close().whenComplete(() => closed = true));

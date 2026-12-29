@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../profiles.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
+import 'window_header.dart';
 
 /// Reads the QR code of someone with the camera. Their pubkey, or null when
 /// the user gave up.
@@ -74,7 +75,7 @@ class _ScanScreenState extends State<ScanScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.scanQrCode)),
+      appBar: WindowHeader(child: AppBar(title: Text(l10n.scanQrCode))),
       body: SafeArea(
         child: Column(
           children: [

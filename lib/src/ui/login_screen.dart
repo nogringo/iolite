@@ -15,6 +15,7 @@ import 'link_text.dart';
 import 'profile_widgets.dart';
 import 'sign_in_screen.dart';
 import 'theme.dart';
+import 'window_header.dart';
 
 /// One tap to an account for who has none, and the way in for who has a key.
 class LoginScreen extends StatefulWidget {
@@ -64,14 +65,16 @@ class _LoginScreenState extends State<LoginScreen> {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(
-        actions: [
-          IconButton(
-            tooltip: l10n.language,
-            icon: const Icon(Icons.language),
-            onPressed: () => showLanguageDialog(context, _services.language),
-          ),
-        ],
+      appBar: WindowHeader(
+        child: AppBar(
+          actions: [
+            IconButton(
+              tooltip: l10n.language,
+              icon: const Icon(Icons.language),
+              onPressed: () => showLanguageDialog(context, _services.language),
+            ),
+          ],
+        ),
       ),
       body: SafeArea(
         child: CenteredScroll(

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'window_header.dart';
+
 /// A centered column of content that scrolls over the full width, so the
 /// scroll bar sits at the window edge and not at the column's.
 class CenteredScroll extends StatelessWidget {
@@ -112,7 +114,7 @@ class ColumnAppBar extends StatefulWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Size get preferredSize => Size.fromHeight(headerHeight);
 
   @override
   State<ColumnAppBar> createState() => _ColumnAppBarState();
@@ -149,10 +151,15 @@ class _ColumnAppBarState extends State<ColumnAppBar> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => WindowHeader(child: _bar(context));
+
+  Widget _bar(BuildContext context) {
     final ColumnAppBar(:title, :maxWidth, :gutter) = widget;
     final width = MediaQuery.sizeOf(context).width;
-    final start = gutter + math.max(0.0, (width - 2 * gutter - maxWidth) / 2);
+    final start =
+        gutter +
+        math.max(0.0, (width - 2 * gutter - maxWidth) / 2) -
+        WindowButtons.widthOf(context);
     final leadingWidth = start - NavigationToolbar.kMiddleSpacing;
     final line =
         DividerTheme.of(context).color ??

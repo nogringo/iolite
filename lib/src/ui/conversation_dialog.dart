@@ -9,6 +9,7 @@ import 'l10n.dart';
 import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
+import 'window_header.dart';
 
 /// Has the user pick one of their conversations, and closes with it.
 class ConversationDialog extends StatefulWidget {
@@ -229,9 +230,11 @@ class _ConversationDialogState extends State<ConversationDialog> {
     if (MediaQuery.sizeOf(context).shortestSide < 600) {
       return Dialog.fullscreen(
         child: Scaffold(
-          appBar: AppBar(
-            leading: const CloseButton(),
-            title: Text(widget.title),
+          appBar: WindowHeader(
+            child: AppBar(
+              leading: const CloseButton(),
+              title: Text(widget.title),
+            ),
           ),
           body: SafeArea(
             child: BelowRequests(

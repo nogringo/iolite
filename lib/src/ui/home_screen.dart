@@ -52,6 +52,7 @@ import 'removal.dart';
 import 'scheduled_messages.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
+import 'window_header.dart';
 
 class HomeScreen extends StatefulWidget {
   final Session session;
@@ -95,11 +96,18 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The width that shows a conversation next to the list.
   static const _wideFrom = 840;
 
+  /// The conversation next to the list.
   String? _openId;
   MessageTarget? _target;
 
   /// What waits to be sent in the open conversation from the start.
   GivenFiles? _given;
+
+  /// Keeps what the user does in it when [_fitWindow] moves it.
+  var _openKey = GlobalKey();
+
+  /// The conversation on a screen of its own, null once the user left it.
+  _OwnScreen? _ownScreen;
 
   /// Whether the user is picking a conversation for what another app shared.
   bool _isSharing = false;
@@ -136,6 +144,45 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
     if (mayLoseFiles) unawaited(_openLostFiles());
+  }
+
+  bool get _isWide => MediaQuery.sizeOf(context).width >= _wideFrom;
+
+  /// Called when the window changes, and when what was over this screen closes.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isCovered = !(ModalRoute.isCurrentOf(context) ?? true);
+    if (_isWide ? _ownScreen != null : _openId != null && !isCovered) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fitWindow());
+    }
+  }
+
+  /// Moves the open conversation next to the list, or to a screen of its own.
+  void _fitWindow() {
+    if (!mounted) return;
+    final focused = FocusManager.instance.primaryFocus;
+    if (_isWide) {
+      final own = _ownScreen;
+      if (own == null) return;
+      Navigator.of(context).removeRoute(own.route);
+      setState(() {
+        _ownScreen = null;
+        _openId = own.id;
+        _openKey = own.key;
+        _target = own.target;
+        _given = null;
+      });
+    } else {
+      final open = _chat.conversationById(_openId);
+      if (open == null || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+      _openAlone(open, key: _openKey, target: _target, isMoved: true);
+    }
+    // a field loses the focus as it moves
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (focused is FocusScopeNode) return;
+      if (focused?.context?.mounted ?? false) focused!.requestFocus();
+    });
   }
 
   @override
@@ -194,52 +241,77 @@ class _HomeScreenState extends State<HomeScreen> {
     GivenFiles? given,
   }) {
     final target = at == null ? null : MessageTarget(at.id);
-    if (wide) {
-      setState(() {
-        _openId = conversation.id;
-        _target = target;
-        _given = given;
-      });
-      // once: the conversation is built again when the window changes
-      WidgetsBinding.instance.addPostFrameCallback((_) => _given = null);
+    if (!wide) {
+      _openAlone(conversation, key: GlobalKey(), target: target, given: given);
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          body: SafeArea(
-            child: ChatView(
-              chat: _chat,
-              profiles: _profiles,
-              conversation: conversation,
-              isListed: _isListedRequest(conversation),
-              showBack: true,
-              target: target,
-              onRemoved: () => Navigator.of(context).pop(),
-              linkPreviews: _linkPreviews,
-              onOpen: _openAbove,
-              calls: widget.calls,
-              given: given,
-              // the home screen, which says it too, is out of sight
-              nameOffer: NameBar(
-                widget.session,
-                next: ErasureBar(widget.session),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    setState(() {
+      if (conversation.id != _openId) _openKey = GlobalKey();
+      _openId = conversation.id;
+      _target = target;
+      _given = given;
+    });
+    // once, even if the conversation is built anew
+    WidgetsBinding.instance.addPostFrameCallback((_) => _given = null);
   }
+
+  /// Opens [conversation] on a screen of its own, which shows at once when it
+  /// [isMoved] there.
+  void _openAlone(
+    Conversation conversation, {
+    required GlobalKey key,
+    MessageTarget? target,
+    GivenFiles? given,
+    bool isMoved = false,
+  }) {
+    Widget screen(BuildContext context) => _alone(
+      conversation,
+      key: key,
+      target: target,
+      given: given,
+      onRemoved: () => Navigator.of(context).pop(),
+    );
+    final route = isMoved
+        ? _MovedRoute(builder: screen)
+        : MaterialPageRoute<void>(builder: screen);
+    setState(() => _openId = null);
+    _ownScreen = (route: route, id: conversation.id, key: key, target: target);
+    Navigator.of(context).push(route).whenComplete(() {
+      if (_ownScreen?.route == route) _ownScreen = null;
+    });
+  }
+
+  Widget _alone(
+    Conversation conversation, {
+    required GlobalKey key,
+    required MessageTarget? target,
+    required GivenFiles? given,
+    required VoidCallback onRemoved,
+  }) => Scaffold(
+    body: SafeArea(
+      child: ChatView(
+        key: key,
+        chat: _chat,
+        profiles: _profiles,
+        conversation: conversation,
+        isListed: _isListedRequest(conversation),
+        showBack: true,
+        target: target,
+        onRemoved: onRemoved,
+        linkPreviews: _linkPreviews,
+        onOpen: _openAbove,
+        calls: widget.calls,
+        given: given,
+        // the home screen, which says it too, is out of sight
+        nameOffer: NameBar(widget.session, next: ErasureBar(widget.session)),
+      ),
+    ),
+  );
 
   /// Opens [conversation] in place of any other, with [given] to be sent.
   void _openAbove(Conversation conversation, {GivenFiles? given}) {
     Navigator.of(context).popUntil((route) => route.isFirst);
-    _open(
-      conversation,
-      wide: MediaQuery.sizeOf(context).width >= _wideFrom,
-      given: given,
-    );
+    _open(conversation, wide: _isWide, given: given);
   }
 
   /// Opens the conversation with whom the link names.
@@ -255,10 +327,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _chat.opened;
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    _open(
-      _chat.conversationWith({pubkey}),
-      wide: MediaQuery.sizeOf(context).width >= _wideFrom,
-    );
+    _open(_chat.conversationWith({pubkey}), wide: _isWide);
   }
 
   /// Opens the conversation of the notification the user tapped.
@@ -271,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).popUntil((route) => route.isFirst);
     final conversation = _chat.conversationById(target.conversationId);
     if (conversation == null) return;
-    _open(conversation, wide: MediaQuery.sizeOf(context).width >= _wideFrom);
+    _open(conversation, wide: _isWide);
   }
 
   /// Has the user pick the conversation for what another app shared, and opens
@@ -314,11 +383,7 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).popUntil((route) => route.isFirst);
     switch (purpose) {
       case ForConversation(:final others):
-        _open(
-          _chat.conversationWith(others),
-          wide: MediaQuery.sizeOf(context).width >= _wideFrom,
-          given: lost,
-        );
+        _open(_chat.conversationWith(others), wide: _isWide, given: lost);
       case ForProfile(:final name):
         openProfile(context, widget.session.profile!, name: name, given: lost);
     }
@@ -391,9 +456,19 @@ class _HomeScreenState extends State<HomeScreen> {
           widget.updates,
         ]),
         builder: (context, _) {
+          final open = _chat.conversationById(_openId);
+          if (!wide && open != null) {
+            // until [_fitWindow] gives it a screen
+            return _alone(
+              open,
+              key: _openKey,
+              target: _target,
+              given: _given,
+              onRemoved: () => setState(() => _openId = null),
+            );
+          }
           final list = _list(wide);
           if (!wide) return list;
-          final open = _chat.conversationById(_openId);
           return Scaffold(
             body: SafeArea(
               child: Row(
@@ -401,33 +476,36 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(width: 340, child: _Column(child: list)),
                   const VerticalDivider(width: 1),
                   Expanded(
-                    child: _Column(
-                      child: open != null
-                          ? ChatView(
-                              key: ValueKey(open.id),
-                              chat: _chat,
-                              profiles: _profiles,
-                              conversation: open,
-                              isListed: _isListedRequest(open),
-                              target: _target,
-                              onRemoved: () => setState(() => _openId = null),
-                              linkPreviews: _linkPreviews,
-                              onOpen: _openAbove,
-                              calls: widget.calls,
-                              given: _given,
-                              nameOffer: NameBar(widget.session),
-                            )
-                          : _chat.conversations.isEmpty
-                          ? CenteredScroll(
-                              maxWidth: _Welcome.maxWidth,
-                              child: _Welcome(
-                                session: widget.session,
-                                wide: true,
-                                onNew: () => _newChat(wide: true),
-                                onNotes: () => _openNotes(wide: true),
-                              ),
-                            )
-                          : _Quiet(context.l10n.pickConversation),
+                    child: WindowButtons(
+                      width: 0,
+                      child: _Column(
+                        child: open != null
+                            ? ChatView(
+                                key: _openKey,
+                                chat: _chat,
+                                profiles: _profiles,
+                                conversation: open,
+                                isListed: _isListedRequest(open),
+                                target: _target,
+                                onRemoved: () => setState(() => _openId = null),
+                                linkPreviews: _linkPreviews,
+                                onOpen: _openAbove,
+                                calls: widget.calls,
+                                given: _given,
+                                nameOffer: NameBar(widget.session),
+                              )
+                            : _chat.conversations.isEmpty
+                            ? CenteredScroll(
+                                maxWidth: _Welcome.maxWidth,
+                                child: _Welcome(
+                                  session: widget.session,
+                                  wide: true,
+                                  onNew: () => _newChat(wide: true),
+                                  onNotes: () => _openNotes(wide: true),
+                                ),
+                              )
+                            : _Quiet(context.l10n.pickConversation),
+                      ),
                     ),
                   ),
                 ],
@@ -554,16 +632,18 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
     ];
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.messages),
-        actions: [
-          IconButton(
-            tooltip: l10n.newConversation,
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => _newChat(wide: wide),
-          ),
-          IdentityMenu(session: widget.session, onSettings: _openSettings),
-        ],
+      appBar: WindowHeader(
+        child: AppBar(
+          title: _ListTitle(l10n.messages),
+          actions: [
+            IconButton(
+              tooltip: l10n.newConversation,
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => _newChat(wide: wide),
+            ),
+            IdentityMenu(session: widget.session, onSettings: _openSettings),
+          ],
+        ),
       ),
       body: _belowRequests(
         wide,
@@ -733,12 +813,14 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!popped) setState(() => _inRequests = false);
     },
     child: Scaffold(
-      appBar: AppBar(
-        leading: BackButton(
-          onPressed: () => setState(() => _inRequests = false),
+      appBar: WindowHeader(
+        child: AppBar(
+          leading: BackButton(
+            onPressed: () => setState(() => _inRequests = false),
+          ),
+          title: _ListTitle(context.l10n.requests),
+          actions: [?_deleteRequests(requests)],
         ),
-        title: Text(context.l10n.requests),
-        actions: [?_deleteRequests(requests)],
       ),
       body: _belowRequests(
         wide,
@@ -756,11 +838,13 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!popped) setState(() => _inArchive = false);
     },
     child: Scaffold(
-      appBar: AppBar(
-        leading: BackButton(
-          onPressed: () => setState(() => _inArchive = false),
+      appBar: WindowHeader(
+        child: AppBar(
+          leading: BackButton(
+            onPressed: () => setState(() => _inArchive = false),
+          ),
+          title: _ListTitle(context.l10n.archivedConversations),
         ),
-        title: Text(context.l10n.archivedConversations),
       ),
       body: _belowRequests(
         wide,
@@ -856,6 +940,36 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     });
   }
+}
+
+/// A conversation on a screen of its own, and what moves it next to the list.
+typedef _OwnScreen = ({
+  Route<void> route,
+  String id,
+  GlobalKey key,
+  MessageTarget? target,
+});
+
+/// Shows at once what was on the screen already, and leaves as any other.
+class _MovedRoute extends MaterialPageRoute<void> {
+  _MovedRoute({required super.builder});
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+}
+
+/// The title above a list, smaller where its column leaves too little room.
+class _ListTitle extends StatelessWidget {
+  final String text;
+
+  const _ListTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: AlignmentDirectional.centerStart,
+    child: Text(text),
+  );
 }
 
 /// One of two columns. The keyboard and screen readers go through the whole of

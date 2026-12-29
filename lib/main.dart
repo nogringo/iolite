@@ -22,6 +22,7 @@ import 'src/ui/pending_requests.dart';
 import 'src/ui/playable_media.dart';
 import 'src/ui/setup_screen.dart';
 import 'src/ui/theme.dart';
+import 'src/ui/window_header.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -105,17 +106,19 @@ class IoliteApp extends StatelessWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       theme: IoliteTheme.light,
       darkTheme: IoliteTheme.dark,
-      builder: (context, child) => PendingRequests(
-        services: services,
-        child: CallLayer(
-          calls: services.calls,
-          profiles: services.profiles,
-          hasSeveralIdentities: () => services.identities.length > 1,
-          onAnswer: (call, {required withCamera}) =>
-              unawaited(services.answer(call, withCamera: withCamera)),
-          mayLeave: () async => await services.systemCalls?.unlock() ?? true,
-          isPhone: WebRtcLink.hasEarpiece,
-          child: child ?? const SizedBox.shrink(),
+      builder: (context, child) => WindowFrame(
+        child: PendingRequests(
+          services: services,
+          child: CallLayer(
+            calls: services.calls,
+            profiles: services.profiles,
+            hasSeveralIdentities: () => services.identities.length > 1,
+            onAnswer: (call, {required withCamera}) =>
+                unawaited(services.answer(call, withCamera: withCamera)),
+            mayLeave: () async => await services.systemCalls?.unlock() ?? true,
+            isPhone: WebRtcLink.hasEarpiece,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
       home: _Root(services: services),
@@ -139,7 +142,9 @@ class _Root extends StatelessWidget {
         listenable: session,
         builder: (context, _) => switch (session.status) {
           SessionStatus.loading => Scaffold(
-            appBar: AppBar(actions: [IdentityMenu(session: session)]),
+            appBar: WindowHeader(
+              child: AppBar(actions: [IdentityMenu(session: session)]),
+            ),
             body: Center(
               child: CircularProgressIndicator(
                 semanticsLabel: context.l10n.loading,
@@ -209,7 +214,9 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(actions: [IdentityMenu(session: session)]),
+    appBar: WindowHeader(
+      child: AppBar(actions: [IdentityMenu(session: session)]),
+    ),
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),

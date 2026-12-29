@@ -46,6 +46,7 @@ import 'scheduled_messages.dart';
 import 'scheduler_dialog.dart';
 import 'theme.dart';
 import 'voice_recorder.dart';
+import 'window_header.dart';
 
 /// A message a conversation opens at. Each tap on a search result makes
 /// one, so the same message can be shown again.
@@ -229,6 +230,9 @@ class _ChatViewState extends State<ChatView> {
   static const _nearLatest = 32.0;
 
   static const _catchUpTime = Duration(minutes: 1);
+
+  /// How far apart the bubbles of one sender still join.
+  static const _joinTime = Duration(minutes: 5);
 
   /// The message under the unread line.
   String? get _firstUnread => switch (_lineAt) {
@@ -1073,11 +1077,16 @@ class _ChatViewState extends State<ChatView> {
       final message = messages[at];
       final isDayStart = startsDay.contains(at);
       final isFirstUnread = message.id == firstUnread;
-      // a bubble under a line or a new name starts over
-      final previous =
-          !isDayStart && !isFirstUnread && hasBubble(messages[at - 1])
-          ? messages[at - 1]
-          : null;
+      final previous = at == 0 ? null : messages[at - 1];
+      // a bubble under a line or a new name starts over, and so does one that
+      // comes long after
+      final startsGroup =
+          previous == null ||
+          isDayStart ||
+          isFirstUnread ||
+          !hasBubble(previous) ||
+          previous.sender != message.sender ||
+          (message.createdAt - previous.createdAt).abs() >= _joinTime.inSeconds;
       final mine = message.sender == _chat.me;
       // one that came in while the conversation is open
       final announce =
@@ -1108,9 +1117,8 @@ class _ChatViewState extends State<ChatView> {
             MessageBubble(
               message: message,
               mine: mine,
-              showSender:
-                  isGroup && !mine && previous?.sender != message.sender,
-              startsGroup: previous?.sender != message.sender,
+              showSender: isGroup && !mine && startsGroup,
+              startsGroup: startsGroup,
               announce: announce,
               found: at == target && _target!._kind == _TargetKind.found,
               loadsImage: mine || accepted,
@@ -1158,120 +1166,128 @@ class _ChatViewState extends State<ChatView> {
       );
     }
 
+    // around buttons of 40, as in the app bars
+    final headerGap = (headerHeight - 40) / 2;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
-          child: Row(
-            children: [
-              if (widget.showBack)
-                const BackButton()
-              else
-                const SizedBox(width: 8),
-              ConversationAvatar(
-                chat: _chat,
-                profiles: widget.profiles,
-                conversationId: _conversation.id,
-                others: others,
-                radius: 16,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: ConversationTitle(
-                        chat: _chat,
-                        profiles: widget.profiles,
-                        others: others,
-                        subject: _chat.subjectOf(_conversation),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    if (!isGroup && _chat.isRequest(_conversation))
-                      _NpubUnderName(
-                        profiles: widget.profiles,
-                        pubkey: others.first,
-                      ),
-                  ],
-                ),
-              ),
-              if (_chat.isMuted(_conversation.id))
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: MutedMark(
+        WindowHeader(
+          child: SafeArea(
+            top: false,
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(8, headerGap, 16, headerGap),
+              child: Row(
+                children: [
+                  if (widget.showBack)
+                    const BackButton()
+                  else
+                    const SizedBox(width: 8),
+                  ConversationAvatar(
                     chat: _chat,
+                    profiles: widget.profiles,
                     conversationId: _conversation.id,
-                    size: 20,
+                    others: others,
+                    radius: 16,
                   ),
-                ),
-              if (timer > 0)
-                IconButton(
-                  tooltip: l10n.disappearingMessagesOn(
-                    formatTimer(l10n, timer),
-                  ),
-                  icon: const Icon(Icons.timer_outlined),
-                  onPressed: _chat.canWrite ? pickTimer : null,
-                ),
-              if (widget.calls case final calls?
-                  when !isGroup &&
-                      others.first != _chat.me &&
-                      Calls.mayRing(_chat, others.first))
-                _CallButton(
-                  calls: calls,
-                  // a call goes to the message relays they announce alone
-                  enabled:
-                      _chat.canReach(_conversation) &&
-                      _chat.unannouncedIn(_conversation).isEmpty,
-                  onCall: (isVideo) => unawaited(
-                    calls.start(_chat, others.first, isVideo: isVideo),
-                  ),
-                ),
-              PopupMenuButton<VoidCallback>(
-                tooltip: l10n.conversationActions,
-                onSelected: (action) => action(),
-                itemBuilder: (context) => [
-                  MenuItem(
-                    enabled: _chat.canWrite,
-                    value: pickTimer,
-                    child: Text(l10n.disappearingMessages),
-                  ),
-                  if (!_chat.isRequest(_conversation))
-                    muteAction(
-                      context,
-                      chat: _chat,
-                      conversationId: _conversation.id,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: ConversationTitle(
+                            chat: _chat,
+                            profiles: widget.profiles,
+                            others: others,
+                            subject: _chat.subjectOf(_conversation),
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ),
+                        if (!isGroup && _chat.isRequest(_conversation))
+                          _NpubUnderName(
+                            profiles: widget.profiles,
+                            pubkey: others.first,
+                          ),
+                      ],
                     ),
-                  if (isGroup)
-                    ...groupActions(
-                      context,
-                      chat: _chat,
-                      profiles: widget.profiles,
-                      conversation: _conversation,
-                    )
-                  else if (others.first != _chat.me)
-                    ...accountActions(
-                      context,
-                      chat: _chat,
-                      profiles: widget.profiles,
-                      pubkey: others.first,
-                      onRemoved: _onRemoved,
+                  ),
+                  if (_chat.isMuted(_conversation.id))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: MutedMark(
+                        chat: _chat,
+                        conversationId: _conversation.id,
+                        size: 20,
+                      ),
                     ),
-                  if (messages.isNotEmpty ||
-                      pending.isNotEmpty ||
-                      scheduled.isNotEmpty)
-                    MenuItem(
-                      enabled: _chat.canWrite,
-                      value: _removeConversation,
-                      destroys: true,
-                      child: Text(l10n.deleteConversation),
+                  if (timer > 0)
+                    IconButton(
+                      tooltip: l10n.disappearingMessagesOn(
+                        formatTimer(l10n, timer),
+                      ),
+                      icon: const Icon(Icons.timer_outlined),
+                      onPressed: _chat.canWrite ? pickTimer : null,
                     ),
+                  if (widget.calls case final calls?
+                      when !isGroup &&
+                          others.first != _chat.me &&
+                          Calls.mayRing(_chat, others.first))
+                    _CallButton(
+                      calls: calls,
+                      // a call goes to the message relays they announce alone
+                      enabled:
+                          _chat.canReach(_conversation) &&
+                          _chat.unannouncedIn(_conversation).isEmpty,
+                      onCall: (isVideo) => unawaited(
+                        calls.start(_chat, others.first, isVideo: isVideo),
+                      ),
+                    ),
+                  PopupMenuButton<VoidCallback>(
+                    tooltip: l10n.conversationActions,
+                    onSelected: (action) => action(),
+                    itemBuilder: (context) => [
+                      MenuItem(
+                        enabled: _chat.canWrite,
+                        value: pickTimer,
+                        child: Text(l10n.disappearingMessages),
+                      ),
+                      if (!_chat.isRequest(_conversation))
+                        muteAction(
+                          context,
+                          chat: _chat,
+                          conversationId: _conversation.id,
+                        ),
+                      if (isGroup)
+                        ...groupActions(
+                          context,
+                          chat: _chat,
+                          profiles: widget.profiles,
+                          conversation: _conversation,
+                        )
+                      else if (others.first != _chat.me)
+                        ...accountActions(
+                          context,
+                          chat: _chat,
+                          profiles: widget.profiles,
+                          pubkey: others.first,
+                          onRemoved: _onRemoved,
+                        ),
+                      if (messages.isNotEmpty ||
+                          pending.isNotEmpty ||
+                          scheduled.isNotEmpty)
+                        MenuItem(
+                          enabled: _chat.canWrite,
+                          value: _removeConversation,
+                          destroys: true,
+                          child: Text(l10n.deleteConversation),
+                        ),
+                    ],
+                  ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
         const Divider(height: 1),

@@ -9,6 +9,7 @@ import '../services.dart';
 import 'copy_button.dart';
 import 'l10n.dart';
 import 'theme.dart';
+import 'window_header.dart';
 
 /// What waits for the user in their signers: the requests of the identity
 /// and of the data keys, and the page where a bunker asks for approval. The
@@ -68,12 +69,7 @@ class _PendingRequestsState extends State<PendingRequests> {
           top: 0,
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                16,
-                kToolbarHeight + _gap,
-                16,
-                0,
-              ),
+              padding: EdgeInsets.fromLTRB(16, headerHeight + _gap, 16, 0),
               child: Align(
                 alignment: Alignment.topRight,
                 child: ConstrainedBox(

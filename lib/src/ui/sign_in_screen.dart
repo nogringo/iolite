@@ -4,6 +4,7 @@ import '../services.dart';
 import 'centered_scroll.dart';
 import 'signer_form.dart';
 import 'theme.dart';
+import 'window_header.dart';
 
 /// Logs in an identity that exists already.
 class SignInScreen extends StatelessWidget {
@@ -14,7 +15,7 @@ class SignInScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(),
+      appBar: WindowHeader(child: AppBar()),
       body: SafeArea(
         child: CenteredScroll(
           maxWidth: 440 + 2 * SignerForm.gutter,

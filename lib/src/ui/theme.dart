@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'window_header.dart';
+
 /// Iolite shows violet-blue along one axis and honey along another. The app
 /// uses the same pair: violet (primary) for what the identity does, honey
 /// (tertiary) for what the data keys do.
@@ -69,6 +71,7 @@ abstract final class IoliteTheme {
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        toolbarHeight: headerHeight,
         actionsPadding: const EdgeInsets.only(right: 8),
       ),
       badgeTheme: BadgeThemeData(textColor: scheme.onPrimary),
@@ -96,6 +99,14 @@ abstract final class IoliteTheme {
       ),
     );
   }
+}
+
+/// The bubbles of what others wrote.
+extension ReceivedColor on ColorScheme {
+  Color get received => switch (brightness) {
+    Brightness.light => const Color(0xFFE1E0EC),
+    Brightness.dark => const Color(0xFF2A2A3E),
+  };
 }
 
 /// For a field without a label: its fill alone, until it has the focus.
