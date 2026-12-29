@@ -619,5 +619,11 @@
   "hideAddress": "Ocultar seu endereço IP nas chamadas",
   "hideAddressHint": "Suas chamadas passam então por um servidor, que não pode ouvir você. A outra pessoa vê o endereço desse servidor, não o seu.",
   "hideAddressUnavailable": "Indisponível no momento: com isto ativado, você não pode ligar.",
-  "callLost": "A conexão foi perdida."
+  "callLost": "A conexão foi perdida.",
+  "updateOut": "O iolite {version} já está disponível.",
+  "updateReady": "Uma nova versão do iolite está pronta.",
+  "download": "Baixar",
+  "reload": "Recarregar",
+  "updates": "Avisar sobre novas versões",
+  "updatesHint": "O iolite pergunta ao GitHub uma vez por dia se saiu alguma."
 }

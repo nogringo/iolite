@@ -619,5 +619,11 @@
   "hideAddress": "Deine IP-Adresse bei Anrufen verbergen",
   "hideAddressHint": "Deine Anrufe laufen dann über einen Server, der dich nicht hören kann. Die andere Person sieht die Adresse dieses Servers, nicht deine.",
   "hideAddressUnavailable": "Derzeit nicht verfügbar: Ist das eingeschaltet, kannst du nicht anrufen.",
-  "callLost": "Die Verbindung wurde unterbrochen."
+  "callLost": "Die Verbindung wurde unterbrochen.",
+  "updateOut": "iolite {version} ist erschienen.",
+  "updateReady": "Eine neue Version von iolite ist bereit.",
+  "download": "Herunterladen",
+  "reload": "Neu laden",
+  "updates": "Neue Versionen melden",
+  "updatesHint": "iolite fragt einmal am Tag bei GitHub nach, ob eine erschienen ist."
 }

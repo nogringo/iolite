@@ -24,6 +24,7 @@ object IoliteEngine {
         CallNetworks.attach(dartExecutor.binaryMessenger, context)
         ConnectionService.attach(dartExecutor.binaryMessenger, context)
         Shares.attach(dartExecutor.binaryMessenger, context)
+        Installer.attach(dartExecutor.binaryMessenger, context)
         dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
     }
 }

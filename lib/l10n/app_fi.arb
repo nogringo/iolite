@@ -619,5 +619,11 @@
   "hideAddress": "Piilota IP-osoitteesi puheluissa",
   "hideAddressHint": "Puhelusi kulkevat silloin palvelimen kautta, eikä se voi kuulla sinua. Toinen osapuoli näkee palvelimen osoitteen, ei sinun osoitettasi.",
   "hideAddressUnavailable": "Ei saatavilla juuri nyt: kun tämä on päällä, et voi soittaa.",
-  "callLost": "Yhteys katkesi."
+  "callLost": "Yhteys katkesi.",
+  "updateOut": "iolite {version} on julkaistu.",
+  "updateReady": "Uusi ioliten versio on valmiina.",
+  "download": "Lataa",
+  "reload": "Lataa uudelleen",
+  "updates": "Ilmoita uusista versioista",
+  "updatesHint": "iolite kysyy GitHubilta kerran päivässä, onko uutta versiota julkaistu."
 }

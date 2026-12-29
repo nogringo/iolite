@@ -1581,5 +1581,16 @@
   "hideAddress": "Hide your IP address in calls",
   "hideAddressHint": "Your calls then go through a server, which cannot hear you. The other person sees the address of that server, not yours.",
   "hideAddressUnavailable": "Not available for now: with this on, you cannot call.",
-  "callLost": "The connection was lost."
+  "callLost": "The connection was lost.",
+  "updateOut": "iolite {version} is out.",
+  "@updateOut": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateReady": "A new version of iolite is ready.",
+  "download": "Download",
+  "reload": "Reload",
+  "updates": "Announce new versions",
+  "updatesHint": "iolite asks GitHub once a day whether one is out."
 }

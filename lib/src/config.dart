@@ -188,6 +188,13 @@ const searchRelay = String.fromEnvironment(
   defaultValue: 'wss://agate.uid.ovh',
 );
 
+/// Describes the latest version of iolite, as GitHub does a release. iolite
+/// looks for none when it is empty.
+const releaseSource = String.fromEnvironment(
+  'RELEASES',
+  defaultValue: 'https://api.github.com/repos/nogringo/iolite/releases/latest',
+);
+
 /// How someone runs a scheduler of their own.
 const schedulerGuide =
     'https://github.com/nogringo/scheduler-dvm#a-dvm-for-yourself';

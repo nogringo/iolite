@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../allowlist.dart';
+import '../browser_page.dart';
 import '../calls/calls.dart';
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
@@ -19,6 +20,7 @@ import '../push/push_subscriptions.dart';
 import '../services.dart';
 import '../shares.dart';
 import '../storage/asked_files.dart';
+import '../updates.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'chat_view.dart';
@@ -32,6 +34,7 @@ import 'given_file.dart';
 import 'identity_menu.dart';
 import 'keys_screen.dart';
 import 'l10n.dart';
+import 'link_text.dart';
 import 'lost_files.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
@@ -70,6 +73,9 @@ class HomeScreen extends StatefulWidget {
   /// Whose requests come first, null where none do.
   final Allowlist? allowlist;
 
+  /// Null where a store updates iolite.
+  final Updates? updates;
+
   const HomeScreen({
     super.key,
     required this.session,
@@ -79,6 +85,7 @@ class HomeScreen extends StatefulWidget {
     this.toOpen,
     this.calls,
     this.allowlist,
+    this.updates,
   });
 
   @override
@@ -353,8 +360,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openSettings() => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) =>
-          SettingsScreen(session: widget.session, push: widget.push),
+      builder: (_) => SettingsScreen(
+        session: widget.session,
+        push: widget.push,
+        updates: widget.updates,
+      ),
     ),
   );
 
@@ -375,7 +385,12 @@ class _HomeScreenState extends State<HomeScreen> {
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= _wideFrom;
       return ListenableBuilder(
-        listenable: Listenable.merge([_chat, widget.push, widget.allowlist]),
+        listenable: Listenable.merge([
+          _chat,
+          widget.push,
+          widget.allowlist,
+          widget.updates,
+        ]),
         builder: (context, _) {
           final list = _list(wide);
           if (!wide) return list;
@@ -582,6 +597,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       action: l10n.backUp,
                       onAction: () => showBackupDialog(context, widget.session),
                     ),
+                  if (widget.updates?.offered case final update?)
+                    _updateNotice(update),
                 ],
               ),
             ),
@@ -687,6 +704,28 @@ class _HomeScreenState extends State<HomeScreen> {
           showNotificationsDialog(context, _chat, push, turnsOn: true),
       onDismiss: isOffer ? () => push.decline(_chat.me) : null,
     );
+  }
+
+  Widget _updateNotice(Update update) {
+    final l10n = context.l10n;
+    final download = update.download;
+    return _Notice(
+      axis: null,
+      text: download == null
+          ? l10n.updateReady
+          : l10n.updateOut(update.version),
+      action: download == null ? l10n.reload : l10n.download,
+      onAction: download == null
+          ? BrowserPage.reload
+          : () => _download(download),
+      onDismiss: widget.updates!.dismiss,
+    );
+  }
+
+  Future<void> _download(Uri update) async {
+    final (l10n, messenger) = (context.l10n, ScaffoldMessenger.of(context));
+    if (await openLink(update)) return;
+    messenger.showSnackBar(SnackBar(content: Text(l10n.linkNotOpened)));
   }
 
   Widget _requestList(List<Conversation> requests, bool wide) => PopScope(
@@ -1327,7 +1366,8 @@ class _ConversationTile extends StatelessWidget {
 }
 
 class _Notice extends StatelessWidget {
-  final KeyAxis axis;
+  /// Null when no key is behind the notice.
+  final KeyAxis? axis;
   final String text;
   final String action;
 
@@ -1352,6 +1392,7 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final axis = this.axis;
     final button = TextButton(onPressed: onAction, child: Text(action));
     return ColoredBox(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -1362,12 +1403,14 @@ class _Notice extends StatelessWidget {
               ? CrossAxisAlignment.center
               : CrossAxisAlignment.start,
           children: [
-            Padding(
-              // in the middle of the first line of the text
-              padding: EdgeInsets.only(top: onDetails == null ? 0 : 5),
-              child: KeyMark(axis),
-            ),
-            const SizedBox(width: 14),
+            if (axis != null) ...[
+              Padding(
+                // in the middle of the first line of the text
+                padding: EdgeInsets.only(top: onDetails == null ? 0 : 5),
+                child: KeyMark(axis),
+              ),
+              const SizedBox(width: 14),
+            ],
             if (onDetails == null) ...[
               Expanded(child: Text(text)),
               button,

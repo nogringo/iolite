@@ -8,6 +8,8 @@ bool get isInstalled =>
 /// Safari, and every browser of an iPhone.
 bool get isWebKit => web.window.navigator.vendor.startsWith('Apple');
 
+void reload() => web.window.location.reload();
+
 /// Asks the browser not to erase what iolite keeps when room is short. Firefox
 /// then asks the user, which takes [mayAskUser]. The others decide by
 /// themselves, and may change their mind as iolite is used.

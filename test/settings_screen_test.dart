@@ -1,6 +1,7 @@
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip55/dostr_nip55.dart';
+import 'package:flutter/services.dart' show appBuildName;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,9 +12,11 @@ import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/profile_editor.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/services.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/settings_screen.dart';
 import 'package:iolite/src/ui/theme.dart';
+import 'package:iolite/src/updates.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_hidden_address.dart';
@@ -112,6 +115,7 @@ void main() {
     WidgetTester tester, {
     required double width,
     double textScale = 1,
+    Updates? updates,
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
@@ -129,7 +133,7 @@ void main() {
                 .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
-          home: SettingsScreen(session: session),
+          home: SettingsScreen(session: session, updates: updates),
         ),
       ),
     );
@@ -237,6 +241,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(services.hiddenAddress.value, isFalse);
     expect(find.textContaining('you cannot call'), findsNothing);
+  });
+
+  testWidgets('the version that runs shows, and iolite looks for the next one '
+      'unless told not to', (tester) async {
+    await show(tester, width: 1200);
+    expect(find.text('iolite $appBuildName'), findsOneWidget);
+    expect(find.text('Announce new versions'), findsNothing);
+
+    final store = SqliteLocalStore.inMemory();
+    addTearDown(store.close);
+    final updates = await Updates.load(
+      store: store,
+      client: MockClient((_) async => http.Response('', 404)),
+      source: Uri.parse('https://releases.test/latest'),
+      running: '0.2.0',
+    );
+    await show(tester, width: 1200, updates: updates);
+    await tester.tap(find.text('Announce new versions'));
+    await tester.pumpAndSettle();
+    expect(updates.isOn, isFalse);
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Announce new versions'),
+          )
+          .value,
+      isFalse,
+    );
   });
 
   testWidgets('the rows have round corners unless they reach the edges', (

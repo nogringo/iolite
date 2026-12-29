@@ -32,5 +32,7 @@ class BrowserPage {
   static Future<void> keepStorage({required bool mayAskUser}) =>
       browser.keepStorage(mayAskUser: mayAskUser);
 
+  static void reload() => browser.reload();
+
   static bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
 }

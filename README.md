@@ -8,7 +8,7 @@ The web version runs at https://iolite.uid.ovh/. Each push to `main` that passes
 
 ## Install
 
-The [latest release](https://github.com/nogringo/iolite/releases/latest) has the packages for Android, Linux, macOS and Windows, and says which file is for which system. On an iPhone or an iPad, add https://iolite.uid.ovh/ to the home screen.
+The [latest release](https://github.com/nogringo/iolite/releases/latest) has the packages for Android, Linux, macOS and Windows, and says which file is for which system. On an iPhone or an iPad, add https://iolite.uid.ovh/ to the home screen. iolite then says when a newer version is out (see [New versions](#new-versions)).
 
 ## What the identity is asked
 
@@ -74,6 +74,15 @@ The `chat_*_test.dart` files that start from [test/chat_devices.dart](test/chat_
 
 The packages of Android are signed with the key in the secrets `ANDROID_KEYSTORE_BASE64` (a PKCS #12 file, whose key is named `iolite`) and `ANDROID_KEYSTORE_PASSWORD`. Android only updates iolite with a package signed by that same key. A build from source takes the debug key, unless `android/key.properties` names another. [assetlinks.json](web/.well-known/assetlinks.json) names the certificate of that key: with any other, the addresses users share open the browser.
 
+## New versions
+
+iolite looks for a newer version once a day, and offers it on the home screen until the user takes it or dismisses it. A dismissed version is not offered again, the next one is.
+
+- On Android, Linux, macOS and Windows, it reads the latest release from the API of GitHub, which learns the IP address of the device. The button downloads the package iolite was installed from, which it knows by the end of its name: whoever renames the packages of [release.yml](.github/workflows/release.yml) also changes [release_package_io.dart](lib/src/release_package_io.dart). Without such a package, it opens the page of the release. A setting turns this off.
+- In a browser, it reads the `version.json` of its own site and offers to load the page again. Each deployment has a number of its own, the one of the run of [pages.yml](.github/workflows/pages.yml), since the version only changes with a release.
+- Nothing on iOS, nor on an Android where Zapstore or Obtainium installed iolite: they update it.
+- `RELEASES` names another address that answers as GitHub does. An empty one leaves this out, but in a browser.
+
 ## Finding people
 
 A new conversation starts with a name, an address or a QR code. A name is looked for among the people the user already talks to, then those they follow (NIP-02), then on [Agate](https://github.com/nogringo/agate), a relay that searches the profiles (NIP-50) of the people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist) and of those they follow.
@@ -122,6 +131,7 @@ Voice and video calls between two people follow [NIP-AC](https://github.com/nost
 - [lib/src/link_previews.dart](lib/src/link_previews.dart): the preview of the first page a message names, which the device reads from the page itself (Open Graph). Its site learns who reads it, as the server of an image does, so it is shown under the same conditions: for the messages of the user and of the conversations they accepted. Only an address of the internet is asked, never one of the device or of its network. Not on the web, where few sites let another page read theirs.
 - [lib/src/people_search.dart](lib/src/people_search.dart): how someone is found by their name (see [Finding people](#finding-people)).
 - [lib/src/allowlist.dart](lib/src/allowlist.dart): the list whose keys have their message requests first (see [Message requests](#message-requests)).
+- [lib/src/updates.dart](lib/src/updates.dart): looks for a newer version of iolite (see [New versions](#new-versions)).
 - [lib/src/signers/](lib/src/signers/): how a signer is saved and restored, for the identity and the data keys alike, and the identities a device keeps to move between them.
 - [lib/src/storage/](lib/src/storage/): local data, in SQLite on native platforms and IndexedDB on the web. A file is beside the database rather than in it, but on the web ([local_file.dart](lib/src/storage/local_file.dart)).
 - [lib/src/services.dart](lib/src/services.dart): what lives as long as the app, and the session of the logged identity. Only one identity has a session at a time.

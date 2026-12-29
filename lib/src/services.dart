@@ -76,6 +76,7 @@ import 'storage/asked_files.dart';
 import 'storage/local_publish_queue_store.dart';
 import 'storage/local_store.dart';
 import 'storage/open_local_store.dart';
+import 'updates.dart';
 import 'vanish.dart';
 
 /// What lives as long as the app: relays, the publish queue, the identities
@@ -110,6 +111,9 @@ class Services {
 
   /// Null when this build reads none.
   final Allowlist? allowlist;
+
+  /// Null where a store updates iolite.
+  final Updates? updates;
 
   /// The relay lists found since the app started.
   final MemoryEventCache lists;
@@ -215,6 +219,7 @@ class Services {
     required this.hiddenAddress,
     required this.links,
     required this.allowlist,
+    required this.updates,
     required this.lists,
     required this._verifier,
   });
@@ -358,6 +363,7 @@ class Services {
               client: http.Client(),
               source: Uri.parse(allowlistSource),
             ),
+      updates: await Updates.open(settings),
       lists: cache,
       verifier: verifier,
     );
@@ -532,6 +538,7 @@ class Services {
     if (_callAlerts.answered case final call?) unawaited(switchTo(call.me));
     unawaited(_keepPushUp());
     unawaited(allowlist?.keepUp());
+    unawaited(updates?.keepUp());
   }
 
   /// Runs [action] with the chat of [pubkey]: the one of the session, or one
@@ -678,6 +685,7 @@ class Services {
     unawaited(_notifications?.openLaunching());
     unawaited(_clearSeen());
     unawaited(allowlist?.keepUp());
+    unawaited(updates?.keepUp());
   }
 
   /// The network is back, maybe while iolite has neither screen nor session.

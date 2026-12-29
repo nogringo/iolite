@@ -43,10 +43,11 @@ jobs:
           cache: true
 
       # The base path is empty behind a custom domain, /iolite without one.
+      # The number of the run tells an open page that a newer one is out.
       - name: Build
         run: |
           flutter pub get --enforce-lockfile
-          flutter build web --release --base-href "${{ steps.pages.outputs.base_path }}/"
+          flutter build web --release --base-href "${{ steps.pages.outputs.base_path }}/" --build-number "${{ github.run_number }}"
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5

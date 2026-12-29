@@ -619,5 +619,11 @@
   "hideAddress": "在通话中隐藏你的 IP 地址",
   "hideAddressHint": "你的通话会经由一台服务器，它听不到你的声音。对方看到的是该服务器的地址，而不是你的地址。",
   "hideAddressUnavailable": "目前不可用：开启此项后，你将无法通话。",
-  "callLost": "连接已断开。"
+  "callLost": "连接已断开。",
+  "updateOut": "iolite {version} 已发布。",
+  "updateReady": "iolite 的新版本已就绪。",
+  "download": "下载",
+  "reload": "重新加载",
+  "updates": "提醒新版本",
+  "updatesHint": "iolite 每天向 GitHub 查询一次是否有新版本。"
 }

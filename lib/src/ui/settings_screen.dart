@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show appBuildName;
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
+import '../config.dart';
 import '../push/push_subscriptions.dart';
 import '../services.dart';
+import '../updates.dart';
 import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'delete_account_dialog.dart';
@@ -26,7 +30,15 @@ class SettingsScreen extends StatelessWidget {
   /// Null where iolite cannot be woken for new messages.
   final PushSubscriptions? push;
 
-  const SettingsScreen({super.key, required this.session, this.push});
+  /// Null where a store updates iolite.
+  final Updates? updates;
+
+  const SettingsScreen({
+    super.key,
+    required this.session,
+    this.push,
+    this.updates,
+  });
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -138,6 +150,22 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              // the web only asks its own site
+              if (updates case final updates? when !kIsWeb)
+                ListenableBuilder(
+                  listenable: updates,
+                  builder: (_, _) => SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: _gutter,
+                    ),
+                    shape: shape,
+                    secondary: const Icon(Icons.update),
+                    title: Text(l10n.updates),
+                    subtitle: Text(l10n.updatesHint),
+                    value: updates.isOn,
+                    onChanged: updates.setOn,
+                  ),
+                ),
               entry(
                 const Icon(Icons.tune),
                 l10n.advanced,
@@ -151,6 +179,11 @@ class SettingsScreen extends StatelessWidget {
                 () => showDeleteAccountDialog(context, session),
                 color: scheme.error,
               ),
+              if (appBuildName case final version?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text('$appName $version', style: quiet),
+                ),
             ],
           ),
         ),

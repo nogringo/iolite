@@ -619,5 +619,11 @@
   "hideAddress": "通話で IP アドレスを隠す",
   "hideAddressHint": "通話はサーバーを経由しますが、サーバーが通話を聞くことはできません。相手に見えるのはそのサーバーのアドレスで、あなたのアドレスではありません。",
   "hideAddressUnavailable": "現在は利用できません。これをオンにすると通話できません。",
-  "callLost": "接続が切れました。"
+  "callLost": "接続が切れました。",
+  "updateOut": "iolite {version} が公開されました。",
+  "updateReady": "iolite の新しいバージョンの準備ができました。",
+  "download": "ダウンロード",
+  "reload": "再読み込み",
+  "updates": "新しいバージョンを知らせる",
+  "updatesHint": "iolite は 1 日に 1 回、新しいバージョンが出ているかを GitHub に確認します。"
 }
