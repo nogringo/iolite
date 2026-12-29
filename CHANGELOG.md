@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.3.0
+
+New:
+
+- **Finding people**: a new conversation starts with a name. iolite looks for it among the people you already talk to, those you follow, then on Agate, a relay that searches profiles. It shows the address of someone only once their domain confirms it. Agate learns the names you type and your IP address, not who you are.
+- **A simpler start**: one field takes an nsec, a backup or a bunker address, and one button finds your signer. A pasted nsec opens your messages at once.
+- **Plain words**: the screens speak of messages, backups and people. The keys, the relays and the servers wait in Advanced. When something is wrong, a notice says what it means for you, with one button that repairs it.
+- **Your files on a new device**: a new device finds your photos and your other files again, those you sent and those you received. iolite keeps a copy of each with two operators, encrypted under another key. The files of messages that disappear, and those of strangers you did not accept, are not copied.
+- **New messages**: a conversation opens at the first message you have not read, under a "New messages" line. When you scroll up, a button leads back to the latest message and counts what came meanwhile.
+- **Names and notes**: give someone a name and a note that only you see, on all your devices. The name takes the place of the public one everywhere in iolite, calls and notifications included.
+- **Invitations**: the address you share is now a web page that says who invites, and opens a conversation with you with nothing to install. Where iolite is installed, on Android, iOS and macOS, it opens there.
+- **Notes to yourself**: one tap opens them, from the home screen or from a new conversation.
+- **Sent**: the last message says when it was sent, and the last note to yourself when it is saved, or that it is on this device only.
+- **On a touch screen**, a long press on a message opens its menu, and a swipe to the right answers it.
+- **New versions**: on Android, Linux, macOS and Windows, the home screen says when a newer version is out, and offers the right package. iolite asks GitHub once a day, which learns your IP address, and a setting turns this off. Where Zapstore or Obtainium installed iolite, they update it and iolite asks nothing.
+- **Weekly checks**: iolite asks your relays and your file servers whether they still hold what they took, sends again what they lost, and replaces or offers to replace those that keep losing it.
+- Someone who never said where they receive messages can now be written to, on the relays of their profile. The conversation says that they may not see it.
+
+Fixed:
+
+- Messages read on one device no longer become unread when another one catches up later.
+- Two devices that change the same thing in the same second no longer each keep their own version.
+- What you delete also leaves the relays when the clock of a device was ahead.
+- Some file servers refuse encrypted files. iolite no longer proposes `blossom.yakihonne.com`, which does, and offers to replace one of yours that refuses them.
+- If your identity never said where it receives messages, iolite publishes it when you log in, instead of telling you that nobody can write to you.
+- The home screen offers the notifications from the first conversation, even if you put off the backup.
+- A message request from someone on nostr-allowlist reads "Good reputation", and says where that comes from behind Details.
+- A button that copies offers to copy again after three seconds.
+- The number of unread messages is easier to read in the dark theme.
+
+### Which file
+
+| System | File |
+| --- | --- |
+| Android 7 or newer | `android-arm64.apk` for almost every phone, `android.apk` for the others |
+| Ubuntu 24.04, Debian 13 or newer | `linux-x64.deb` |
+| Other Linux, of 2024 or newer | `linux-x64.AppImage`, which needs GTK 3, and GStreamer with its base and good plugins |
+| macOS 12 or newer | `macos.dmg`, for Apple and Intel processors |
+| Windows 10 or newer | `windows-x64-setup.exe`, or `windows-x64.zip` to run it without installing |
+
+Windows does not know the publisher of iolite yet: at the first start, SmartScreen asks to confirm with "More info", then "Run anyway".
+
 ## 0.2.0
 
 New:
