@@ -10,7 +10,7 @@ import '../profiles.dart';
 import '../storage/local_store.dart';
 import '../ui/file_widgets.dart' show fileLabel;
 import '../ui/markdown.dart' show plainTextOf;
-import '../ui/payments.dart' show namePayments;
+import '../ui/message_cards.dart' show nameCards;
 import 'notification_shelf.dart';
 
 /// What a notification opens: the messages of an identity, at a conversation
@@ -128,7 +128,7 @@ class MessageNotifications {
         message.subject!.isEmpty
             ? l10n.groupNameRemoved
             : l10n.groupNamed(message.subject!),
-      null => plainTextOf(namePayments(l10n, chat.textOf(message))),
+      null => plainTextOf(nameCards(l10n, chat.textOf(message))),
     };
     await _post(
       tag,

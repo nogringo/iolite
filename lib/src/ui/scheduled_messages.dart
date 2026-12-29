@@ -10,7 +10,7 @@ import 'form_widgets.dart';
 import 'l10n.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
-import 'payments.dart';
+import 'message_cards.dart';
 
 /// When [entry] goes out, or what keeps it from going out.
 String _statusOf(BuildContext context, ScheduledMessage entry) {
@@ -43,7 +43,7 @@ String scheduledExcerpt(
   ScheduledMessage entry,
 ) => switch (entry.message.file) {
   final file? => fileLabel(l10n, file),
-  null => plainTextOf(namePayments(l10n, chat.textOf(entry.message))),
+  null => plainTextOf(nameCards(l10n, chat.textOf(entry.message))),
 };
 
 /// Asks when what the user wrote goes out, and closes once [onSchedule] left

@@ -389,6 +389,14 @@
       "names": {"type": "String"}
     }
   },
+  "cannotWriteToPerson": "You cannot write to this person for now.",
+  "@cannotWriteToPerson": {
+    "description": "Above the message field, next to a button that shows personUnreachable"
+  },
+  "cannotWriteToGroup": "You cannot write to this group for now.",
+  "@cannotWriteToGroup": {
+    "description": "Above the message field of a group, next to a button that shows groupUnreachable"
+  },
   "personUnreachable": "This person has not said where they receive messages. Nothing can be sent to them for now.",
   "groupUnreachable": "Nobody in this group has said where they receive messages. Nothing can be sent for now.",
   "membersUnreachable": "{names} will not receive your messages.",
@@ -519,6 +527,10 @@
   "messageHint": "Message",
   "@messageHint": {
     "description": "Placeholder of the field where a message is typed"
+  },
+  "draftHint": "Write a draft",
+  "@draftHint": {
+    "description": "In the empty message field, in place of messageHint, when nothing can be sent for now"
   },
   "messageHintDisappearing": "Message that disappears after {duration}",
   "@messageHintDisappearing": {
@@ -1195,6 +1207,20 @@
   "selectText": "Select text",
   "@selectText": {
     "description": "Entry of the menu of a message on a phone, and title of the dialog it opens, where part of the text of the message can be selected"
+  },
+  "nostrPost": "{kind, select, note{Public note} article{Article} other{Post}}",
+  "@nostrPost": {
+    "description": "A public post of Nostr that a message cites, on a card and where the text of the message shows on one line. A note is a short text, as on a social network",
+    "placeholders": {
+      "kind": { "type": "String" }
+    }
+  },
+  "openNostrPost": "{kind, select, note{Open the public note} article{Open the article} other{Open the post}}",
+  "@openNostrPost": {
+    "description": "Entry of the menu of a message that cites a public post, see nostrPost",
+    "placeholders": {
+      "kind": { "type": "String" }
+    }
   },
   "satoshis": "{count, plural, =1{{count} sat} other{{count} sats}}",
   "@satoshis": {

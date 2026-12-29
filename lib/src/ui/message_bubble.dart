@@ -9,6 +9,7 @@ import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../lightning_invoices.dart';
 import '../link_previews.dart';
+import '../nostr_posts.dart';
 import '../profiles.dart';
 import 'cashu_card.dart';
 import 'emoji_choice.dart';
@@ -19,10 +20,11 @@ import 'link_preview_card.dart';
 import 'link_text.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
+import 'message_cards.dart';
 import 'message_menu.dart';
 import 'message_reactions.dart';
 import 'message_times.dart';
-import 'payments.dart';
+import 'post_card.dart';
 import 'profile_widgets.dart';
 
 /// What stands for [message] where it is quoted, on one line.
@@ -33,7 +35,7 @@ String excerptOf(
 ) => switch (message.file) {
   final file? => fileLabel(l10n, file),
   null => plainTextOf(
-    namePayments(l10n, chat.textOf(message)),
+    nameCards(l10n, chat.textOf(message)),
   ).replaceAll(RegExp(r'\s+'), ' ').trim(),
 };
 
@@ -273,6 +275,13 @@ class MessageBubble extends StatelessWidget {
         chat.textOf(message),
       ).take(3))
         ..._invoiceActions(context.l10n, invoice),
+      for (final (:kind, :address, start: _, end: _) in postsIn(
+        chat.textOf(message),
+      ).take(3))
+        MenuItem(
+          value: () => onOpenLink(address),
+          child: Text(context.l10n.openNostrPost(kind.name)),
+        ),
     ],
     for (final page in _pages.take(3))
       MenuItem(
@@ -449,7 +458,7 @@ class MessageBubble extends StatelessWidget {
               l10n.inReplyTo(answeredWho, excerpt)
             else if (message.replyTo != null)
               l10n.answeredMessageUnavailable,
-            if (file == null) namePayments(l10n, chat.textOf(message)),
+            if (file == null) nameCards(l10n, chat.textOf(message)),
             if (edited) l10n.edited,
             hourOf(context, message.createdAt),
             if (message.expiresAt != null) l10n.disappearingMessage,
@@ -552,8 +561,8 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  /// The text, cut around the Cashu tokens and the Lightning invoices, which
-  /// show as cards.
+  /// The text, cut around the Cashu tokens, the Lightning invoices and the
+  /// addresses of posts, which show as cards.
   List<Widget> _parts(Color foreground) {
     final text = chat.textOf(message);
     Widget words(String text) => LinkText(
@@ -578,6 +587,16 @@ class MessageBubble extends StatelessWidget {
             invoice: invoice,
             foreground: foreground,
             onPay: onPay == null ? null : () => onPay!(invoice),
+          ),
+        ),
+      for (final (:start, :end, :kind, :address) in postsIn(text))
+        (
+          start: start,
+          end: end,
+          shown: PostCard(
+            kind: kind,
+            foreground: foreground,
+            onOpen: () => onOpenLink(address),
           ),
         ),
     ];

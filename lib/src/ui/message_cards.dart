@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 
 import '../cashu_tokens.dart';
 import '../lightning_invoices.dart';
+import '../nostr_posts.dart';
 import 'cashu_card.dart';
 import 'l10n.dart';
 import 'lightning_card.dart';
@@ -26,9 +27,9 @@ List<T> cutAround<T>(
   return pieces;
 }
 
-/// [text] with a few words in place of each Cashu token and of each Lightning
-/// invoice.
-String namePayments(AppLocalizations l10n, String text) => cutAround(text, [
+/// [text] with a few words in place of each Cashu token, of each Lightning
+/// invoice and of the address of each post.
+String nameCards(AppLocalizations l10n, String text) => cutAround(text, [
   for (final (:start, :end, :token) in cashuTokensIn(text))
     (start: start, end: end, shown: l10n.cashuToken(cashuAmount(l10n, token))),
   for (final (:start, :end, :invoice) in lightningInvoicesIn(text))
@@ -40,4 +41,6 @@ String namePayments(AppLocalizations l10n, String text) => cutAround(text, [
         null => l10n.lightningInvoice,
       },
     ),
+  for (final (:start, :end, :kind, address: _) in postsIn(text))
+    (start: start, end: end, shown: l10n.nostrPost(kind.name)),
 ], (words) => words).join();

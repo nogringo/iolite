@@ -538,9 +538,18 @@ void main() {
         ),
       ),
     );
-    final unreachable = find.textContaining('has not said where they receive');
+    final unreachable = find.text('You cannot write to this person for now.');
     await until(() => unreachable.evaluate().isNotEmpty);
     await until(() => find.text('Not sent').evaluate().isNotEmpty);
+    expect(find.text('Try again'), findsNWidgets(2));
+    expect(find.text('Write a draft'), findsOneWidget);
+
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    final reason = find.textContaining('has not said where they receive');
+    expect(reason, findsOneWidget);
+    expect(unreachable, findsNothing);
+    expect(find.text('Details'), findsNothing);
     expect(find.text('Try again'), findsNWidgets(2));
 
     bool sendEnabled() =>
@@ -581,7 +590,9 @@ void main() {
     ))!;
     relay.publish(list);
     await tester.tap(find.text('Try again').last);
-    await until(() => unreachable.evaluate().isEmpty);
+    await until(() => reason.evaluate().isEmpty);
+    expect(unreachable, findsNothing);
+    expect(find.text('Write a draft'), findsNothing);
     expect(sendEnabled(), isTrue);
     expect(callEnabled(), isTrue);
     expect(find.text('Not sent'), findsOneWidget);

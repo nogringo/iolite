@@ -915,7 +915,7 @@ class _ChatViewState extends State<ChatView> {
       return onOpen(_chat.conversationWith({pubkey}));
     }
     final l10n = context.l10n;
-    final opened = await openLink(uri);
+    final opened = await (uri.isScheme('nostr') ? openPost : openLink)(uri);
     if (mounted) setState(() => _error = opened ? null : l10n.linkNotOpened);
   }
 
@@ -1390,24 +1390,13 @@ class _ChatViewState extends State<ChatView> {
         else ...[
           if (_chat.unreachableIn(_conversation) case final unreachable
               when unreachable.isNotEmpty)
-            ComposerBar(
-              text: Semantics(
-                liveRegion: true,
-                child: !isGroup
-                    ? Text(l10n.personUnreachable)
-                    : unreachable.length == others.length
-                    ? Text(l10n.groupUnreachable)
-                    : Names(
-                        profiles: widget.profiles,
-                        pubkeys: unreachable,
-                        builder: (names) =>
-                            Text(l10n.membersUnreachable(names)),
-                      ),
-              ),
-              action: TryAgainButton(
-                onPressed: () =>
-                    _chat.findMessageRelays(unreachable, refresh: true),
-              ),
+            UnreachableBar(
+              profiles: widget.profiles,
+              pubkeys: unreachable,
+              isGroup: isGroup,
+              isEveryone: unreachable.length == others.length,
+              onTryAgain: () =>
+                  _chat.findMessageRelays(unreachable, refresh: true),
             ),
           if (_chat.unannouncedIn(_conversation) case final unannounced
               when unannounced.isNotEmpty)
@@ -1528,6 +1517,7 @@ class _ChatViewState extends State<ChatView> {
 
   String _hint(AppLocalizations l10n) {
     if (!_chat.canWrite) return l10n.readOnlyNotice;
+    if (!_chat.canReach(_conversation)) return l10n.draftHint;
     final timer = _chat.disappearAfter(_conversation.id);
     return timer > 0
         ? l10n.messageHintDisappearing(formatTimer(l10n, timer))

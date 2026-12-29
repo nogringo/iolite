@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import 'custom_emoji.dart';
 import 'markdown.dart';
 
@@ -14,6 +16,23 @@ Future<bool> openLink(Uri uri) => _launch(uri);
 Future<bool> openInApp(Uri uri) =>
     // a new tab would stay open, empty
     _launch(uri, webOnlyWindowName: '_self');
+
+/// Opens the `nostr:` address [uri] of a post, in the app of the device that
+/// takes these or else on a web page.
+Future<bool> openPost(Uri uri) async =>
+    await _leadsToAnotherApp(uri) && await openInApp(uri) ||
+    await openLink(Uri.parse('$nostrPages/${uri.path}'));
+
+/// iOS and macOS may give [uri] back to iolite, and a browser never tells
+/// whether an app took it.
+Future<bool> _leadsToAnotherApp(Uri uri) async =>
+    !kIsWeb &&
+    switch (defaultTargetPlatform) {
+      // canLaunchUrl only knows the schemes the manifest names
+      TargetPlatform.android => true,
+      TargetPlatform.linux || TargetPlatform.windows => await canLaunchUrl(uri),
+      _ => false,
+    };
 
 Future<bool> _launch(Uri uri, {String? webOnlyWindowName}) async {
   try {

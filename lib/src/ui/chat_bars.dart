@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/models.dart';
 import '../profiles.dart';
+import 'delivery_note.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'media_types.dart';
@@ -28,6 +29,80 @@ class ComposerBar extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Says that [pubkeys] get no message, and why once asked.
+class UnreachableBar extends StatefulWidget {
+  final Profiles profiles;
+  final Set<String> pubkeys;
+  final bool isGroup;
+
+  /// Whether nobody else is in the conversation.
+  final bool isEveryone;
+  final Future<void> Function() onTryAgain;
+
+  const UnreachableBar({
+    super.key,
+    required this.profiles,
+    required this.pubkeys,
+    required this.isGroup,
+    required this.isEveryone,
+    required this.onTryAgain,
+  });
+
+  @override
+  State<UnreachableBar> createState() => _UnreachableBarState();
+}
+
+class _UnreachableBarState extends State<UnreachableBar> {
+  static const _besideFrom = 480.0;
+
+  var _isDetailed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final text = Semantics(
+      liveRegion: true,
+      child: !widget.isEveryone
+          ? Names(
+              profiles: widget.profiles,
+              pubkeys: widget.pubkeys,
+              builder: (names) => Text(l10n.membersUnreachable(names)),
+            )
+          : Text(switch ((widget.isGroup, _isDetailed)) {
+              (false, false) => l10n.cannotWriteToPerson,
+              (false, true) => l10n.personUnreachable,
+              (true, false) => l10n.cannotWriteToGroup,
+              (true, true) => l10n.groupUnreachable,
+            }),
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.isEveryone && !_isDetailed)
+          TextButton(
+            onPressed: () => setState(() => _isDetailed = true),
+            child: Text(l10n.details),
+          ),
+        TryAgainButton(onPressed: widget.onTryAgain),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= _besideFrom
+          ? ComposerBar(text: text, action: actions)
+          : ComposerBar(
+              text: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  text,
+                  Align(alignment: Alignment.centerRight, child: actions),
+                ],
+              ),
+              action: null,
+            ),
+    );
+  }
 }
 
 /// Says that [pubkeys] may miss the messages, and why once asked.

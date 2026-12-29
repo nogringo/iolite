@@ -39,13 +39,13 @@ import 'link_text.dart';
 import 'lost_files.dart';
 import 'markdown.dart';
 import 'menu_item.dart';
+import 'message_cards.dart';
 import 'message_times.dart';
 import 'moderation.dart';
 import 'name_offer.dart';
 import 'new_chat_dialog.dart';
 import 'notifications_dialog.dart';
 import 'npub_dialog.dart';
-import 'payments.dart';
 import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'qr_code.dart';
@@ -1258,7 +1258,7 @@ class _ConversationTile extends StatelessWidget {
     } else {
       final file = last.file;
       final content = file == null
-          ? plainTextOf(namePayments(l10n, chat.textOf(last)))
+          ? plainTextOf(nameCards(l10n, chat.textOf(last)))
           : fileLabel(l10n, file);
       preview = last.sender == chat.me
           ? l10n.ownMessagePreview(content)

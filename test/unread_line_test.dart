@@ -305,7 +305,7 @@ void main() {
       conversation,
     ) async {
       await open(tester, chat, conversation);
-      expect(find.textContaining('has not said where'), findsOneWidget);
+      expect(find.textContaining('You cannot write to'), findsOneWidget);
       expect(line.hitTestable(), findsOneWidget);
       expect(shown('unread 0'), findsOneWidget);
       expect(shown('answer'), findsNothing);

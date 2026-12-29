@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/lightning_invoices.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/lightning_card.dart';
-import 'package:iolite/src/ui/payments.dart';
+import 'package:iolite/src/ui/message_cards.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_invoice.dart';
@@ -177,7 +177,7 @@ void main() {
   });
 
   test('an invoice is found in a sentence, with the marks around it', () {
-    String shown(String text) => namePayments(en, text);
+    String shown(String text) => nameCards(en, text);
     const named = 'Lightning invoice, 250,000 sats';
     expect(shown('Here: $_coffee, thanks'), 'Here: $named, thanks');
     expect(
@@ -200,13 +200,10 @@ void main() {
         'cashuBo2FteBhodHRwczovL21pbnQuZXhhbXBsZS5jb21hdWNzYXRhdIGiYWlCAAFhcIGi'
         'YWEBYXNmc2VjcmV0';
     expect(
-      namePayments(en, '$_coffee or $token'),
+      nameCards(en, '$_coffee or $token'),
       'Lightning invoice, 250,000 sats or Cashu token, 1 sat',
     );
-    expect(
-      namePayments(en, '`$token`$_coffee`'),
-      'Cashu token, 1 sat$_coffee`',
-    );
+    expect(nameCards(en, '`$token`$_coffee`'), 'Cashu token, 1 sat$_coffee`');
   });
 
   test('an amount shows in satoshis, down to their thousandths', () {

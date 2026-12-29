@@ -8,6 +8,9 @@ import 'chat/scheduler_client.dart';
 const appName = 'iolite';
 const appUrl = 'https://iolite.uid.ovh';
 
+/// Shows what a NIP-19 address names, where no app does.
+const nostrPages = 'https://njump.me';
+
 /// Those of a new identity, for its profile and its lists, and what is used
 /// when an account has no relay list to go by. None keeps the data of the data
 /// keys: it would see the identity and the data key side by side.

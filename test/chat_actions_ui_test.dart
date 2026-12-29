@@ -6,7 +6,9 @@ import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -328,6 +330,59 @@ void main() {
     expect(find.text('Pay the invoice of 2,174 sats'), findsNothing);
     await tester.tapAt(Offset.zero);
     await tester.pumpAndSettle();
+    await scene.close();
+  });
+
+  testWidgets('a public note shows as a card, which opens it in an app or else '
+      'on a web page', (tester) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final opened = <Object?>[];
+    var hasApp = true;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      final url = (call.arguments as Map)['url'] as String;
+      if (call.method == 'launch') opened.add(url);
+      return hasApp || !url.startsWith('nostr:');
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    final bob = await scene.someone();
+    final address = Nevent(eventId: 'a' * 64, kind: 1).encode();
+    await scene.run(() => bob.send({me.me}, 'I agree:\nnostr:$address'));
+    await scene.until(() => me.conversations.isNotEmpty);
+    await scene.show(me, me.conversations.single);
+    expect(find.text('I agree:'), findsOneWidget);
+    expect(find.textContaining('nevent1'), findsNothing);
+    expect(
+      find.bySemanticsLabel(RegExp('I agree:\nPublic note')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Public note'));
+    await tester.pumpAndSettle();
+    expect(opened, ['nostr:$address']);
+
+    opened.clear();
+    hasApp = false;
+    await scene.openMessageMenu();
+    await scene.pick('Open the public note');
+    expect(opened, ['nostr:$address', 'https://njump.me/$address']);
+
+    // the system may give the address back to iolite
+    opened.clear();
+    hasApp = true;
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    await tester.tap(find.text('Public note'));
+    await tester.pumpAndSettle();
+    debugDefaultTargetPlatformOverride = null;
+    expect(opened, ['https://njump.me/$address']);
     await scene.close();
   });
 
