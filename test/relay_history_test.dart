@@ -155,8 +155,9 @@ void main() {
     await _until(() => timesRead == 1);
 
     await relay.stop();
+    final now = _now();
     for (var i = 0; i < 12; i++) {
-      relay.publish(await event(_now() - i));
+      relay.publish(await event(now - i));
     }
     await relay.start(events: List.of(relay.events));
     await _until(() => received.length == 12);
