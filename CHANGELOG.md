@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.4.0
+
+New:
+
+- **Mentions**: someone a message mentions by their Nostr address goes by their name in the sentence. A tap opens the conversation with them. The list of conversations, the quotes and the notifications show the name too.
+- **Public posts**: the address of a public note, an article or another post shows as a card, which opens it in the Nostr app of your device, or else on njump.me (always there on iOS, macOS and the web). iolite does not load the post by itself, since that could tell the sender when you read the message.
+- **On macOS**, the headers take the place of the title bar, and the open conversation follows the width of the window, with its draft.
+- **Drafts**: when someone cannot be written to for now, the conversation says so first, with the reason behind Details, and you can still write a draft.
+
+Fixed:
+
+- Messages reach the people whose relays ask for proof of work. A message that such a relay refused goes out again by itself.
+- A message that the servers of someone refuse reads as not sent, and Details shows what each one answered. It used to wait without a word.
+- A call that cannot reach someone no longer blames the connection: iolite says that this person cannot receive calls, or that your own relays take none and where to change it. The check of a message relay also says when it takes no calls.
+- `relay.dreamith.to` is no longer offered among the relays that protect your messages, since it shows them to anyone.
+- The web version takes nothing from Google any more: its drawing engine and its fonts are served with iolite.
+- On iOS and macOS, a notification shows a few words in place of a Cashu token, a Lightning invoice or the address of a public post.
+- A relay removed from a list stays on its row, struck through, until you save, and can be kept.
+- The date of a message from another year says its year in the list of conversations and in the search results.
+
+### Which file
+
+| System | File |
+| --- | --- |
+| Android 7 or newer | `android-arm64.apk` for almost every phone, `android.apk` for the others |
+| Ubuntu 24.04, Debian 13 or newer | `linux-x64.deb` |
+| Other Linux, of 2024 or newer | `linux-x64.AppImage`, which needs GTK 3, and GStreamer with its base and good plugins |
+| macOS 12 or newer | `macos.dmg`, for Apple and Intel processors |
+| Windows 10 or newer | `windows-x64-setup.exe`, or `windows-x64.zip` to run it without installing |
+
+Windows does not know the publisher of iolite yet: at the first start, SmartScreen asks to confirm with "More info", then "Run anyway".
+
 ## 0.3.0
 
 New:
