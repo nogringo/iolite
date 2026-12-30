@@ -51,7 +51,8 @@ const defaultMessageRelays = [ioliteRelay, 'wss://relay.nostrcheck.me'];
 /// to authenticate. One where the user keeps the data of the data keys is not
 /// offered.
 ///
-/// The last four took no step of a call on 2026-12-30.
+/// relay.dreamith.to passed it too, but shows the messages to anyone since
+/// 2026-12-30 at the latest. The last four took no step of a call that day.
 const otherMessageRelays = [
   'wss://relay.nostr.buzz',
   'wss://relay.hivescope.xyz',
@@ -62,7 +63,6 @@ const otherMessageRelays = [
   'wss://wheat.oslim.dev',
   'wss://relay.budabit.club',
   'wss://relay.conduit.market',
-  'wss://relay.dreamith.to',
   'wss://relay.onosendai.tech',
   'wss://relay.lerants.com',
   'wss://relay.bitblocks.network',
