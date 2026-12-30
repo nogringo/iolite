@@ -127,7 +127,7 @@ void main() {
     expect(sentToIdentity, isEmpty);
   });
 
-  group('a relay that protects the messages', () {
+  group('a relay that takes the messages', () {
     /// Has the relay answer [reason] to a step of a call.
     void refuseCalls(String reason) {
       final answer = relay.onMessage!;
@@ -165,10 +165,34 @@ void main() {
       expect(await found(), (MessageRelayVerdict.membersOnly, true));
     });
 
+    test('may refuse them, and show the messages', () async {
+      guard((_, _) => true);
+      refuseCalls('blocked: kind 1059 only');
+      expect(await found(), (MessageRelayVerdict.exposes, true));
+    });
+
     test('takes them when it only says that nobody listens', () async {
       guard(asksForItsOwn);
       refuseCalls('mute: no one was listening for this');
       expect(await found(), (MessageRelayVerdict.protects, false));
+    });
+
+    test('refuses them for the identity when no other takes them', () async {
+      guard(asksForItsOwn);
+      expect(await checks.refuseCalls([relay.url]), isFalse);
+      checks.forget();
+      refuseCalls('blocked: kind 1059 only');
+      expect(await checks.refuseCalls([relay.url]), isTrue);
+      expect(await checks.refuseCalls([]), isFalse);
+
+      final other = MockRelay();
+      await other.start();
+      addTearDown(other.stop);
+      expect(await checks.refuseCalls([relay.url, other.url]), isFalse);
+      checks.forget();
+      await other.stop();
+      expect(await checks.refuseCalls([relay.url, other.url]), isTrue);
+      expect(await checks.refuseCalls([other.url]), isFalse);
     });
 
     test('does not refuse them for being busy', () async {
@@ -383,10 +407,11 @@ void main() {
   test('a verdict is kept until it is forgotten', () async {
     await Future.wait([verdict(), verdict()]);
     await verdict();
-    expect(relay.received('EVENT'), hasLength(1));
+    // a message and a step of a call
+    expect(relay.received('EVENT'), hasLength(2));
     checks.forget();
     await verdict();
-    expect(relay.received('EVENT'), hasLength(2));
+    expect(relay.received('EVENT'), hasLength(4));
   });
 
   test('a relay that gave no verdict is asked again', () async {

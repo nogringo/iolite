@@ -43,6 +43,13 @@ enum CallEnd {
   /// The relays where the other receives messages take no calls.
   takesNoCalls,
 
+  /// The other calls, and the answer of the user cannot reach them.
+  answerRefused,
+
+  /// The relays where the user receives messages take no calls: no answer could
+  /// come back.
+  noWayBack,
+
   /// No relay took the offer.
   notDelivered,
   noMicrophone,
@@ -59,6 +66,8 @@ enum CallEnd {
   bool get isFailure => switch (this) {
     unreachable ||
     takesNoCalls ||
+    answerRefused ||
+    noWayBack ||
     notDelivered ||
     noMicrophone ||
     exposed ||
@@ -237,6 +246,9 @@ class Calls extends ChangeNotifier {
   /// Finds the servers that may carry a call of a chat.
   final Future<List<CallRelay>> Function(ChatService chat) findRelays;
 
+  /// Whether no answer can reach the identity of a chat.
+  final Future<bool> Function(ChatService chat) hasNoWayBack;
+
   /// Whether the other must not learn the address of this device.
   final bool Function() hidesAddress;
   final LocalSignerFactory signerFactory;
@@ -269,6 +281,7 @@ class Calls extends ChangeNotifier {
     required this.withChat,
     required this.openLink,
     required this.findRelays,
+    required this.hasNoWayBack,
     required this.hidesAddress,
     required this.signerFactory,
     required this.verifier,
@@ -545,6 +558,7 @@ class Calls extends ChangeNotifier {
     );
     _begin(call);
     call._awaitsAnswer = true;
+    unawaited(_checkWayBack(chat, call));
     await _step(call, () async {
       if (!await _open(call, withCamera: isVideo)) return;
       final offer = await call._link!.offer();
@@ -576,6 +590,14 @@ class Calls extends ChangeNotifier {
     });
   }
 
+  /// Ends [call] once it is known that no answer can come. The call does not
+  /// wait for it: the first check of a relay takes a while.
+  Future<void> _checkWayBack(ChatService chat, Call call) async {
+    if (!await hasNoWayBack(chat) || call.phase != .offering) return;
+    if (call._wasSent) unawaited(_signal(call, CallSignalKind.hangup));
+    _finish(call, .noWayBack);
+  }
+
   /// Answers [call]. The camera is only taken for a video call, [withCamera].
   Future<void> accept(Call call, {bool withCamera = true}) async {
     if (call.phase != .ringing) return;
@@ -590,13 +612,25 @@ class Calls extends ChangeNotifier {
       final answer = await call._link!.answer(call._offer!);
       if (call.isOver) return;
       _expectConnection(call);
-      unawaited(_signal(call, CallSignalKind.answer, content: answer));
+      unawaited(_sendAnswer(call, answer));
       // the other devices of the user stop ringing
       unawaited(
         _signal(call, CallSignalKind.answer, content: answer, to: call.me),
       );
       await _takeKeptCandidates(call);
     });
+  }
+
+  Future<void> _sendAnswer(Call call, String answer) async {
+    final delivery = await _signal(
+      call,
+      CallSignalKind.answer,
+      content: answer,
+    );
+    if (call.phase != .connecting) return;
+    if (delivery case _Delivery.refused || _Delivery.nowhere) {
+      _finish(call, .answerRefused);
+    }
   }
 
   /// Ends [call], whatever its phase.
@@ -874,9 +908,12 @@ class Calls extends ChangeNotifier {
     String? to,
   }) {
     final sent = call._signals.then((_) async {
-      final endsIt =
-          kind == CallSignalKind.hangup || kind == CallSignalKind.reject;
-      if (call.isOver && !endsIt) return _Delivery.lost;
+      // the other devices of the user ring until they hear of it
+      final outlivesIt =
+          kind == CallSignalKind.hangup ||
+          kind == CallSignalKind.reject ||
+          to == call.me;
+      if (call.isOver && !outlivesIt) return _Delivery.lost;
       var delivery = _Delivery.lost;
       await withChat(call.me, (chat) async {
         delivery = await _tell(

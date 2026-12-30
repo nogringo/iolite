@@ -622,6 +622,8 @@
   "callDeclinedElsewhere": "Auf einem anderen Gerät abgelehnt",
   "callUnreachable": "Dieses Konto gibt nicht an, wo es Nachrichten empfängt, deshalb kann iolite es nicht anrufen.",
   "callsNotTaken": "Diese Person kann keine Anrufe von iolite empfangen. Schreib ihr stattdessen.",
+  "callAnswerRefused": "Diese Person kann deine Antwort nicht empfangen, deshalb kann der Anruf nicht beginnen. Schreib ihr stattdessen.",
+  "callWithoutWayBack": "Du kannst vorerst nicht anrufen: Keine Antwort würde dich erreichen. Ändere unter \"Erweitert\", wo du deine Nachrichten empfängst.",
   "callNotDelivered": "Der Anruf ging nicht raus. Prüfe die Verbindung dieses Geräts und versuche es dann erneut.",
   "callNotConnected": "Die beiden Geräte haben keinen Weg zueinander gefunden. In einem anderen Netzwerk klappt es vielleicht.",
   "callExposed": "Auf einem Mac geht ein Anruf an deinem VPN vorbei, und die andere Person würde deine IP-Adresse erfahren. Ruf von einem Handy an oder schalte das VPN für die Dauer des Anrufs aus.",

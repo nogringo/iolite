@@ -622,6 +622,8 @@
   "callDeclinedElsewhere": "已在其他设备上拒绝",
   "callUnreachable": "此账户没有公布在哪里接收消息，因此 iolite 无法呼叫它。",
   "callsNotTaken": "对方无法接收来自 iolite 的通话。请改为发送消息。",
+  "callAnswerRefused": "对方无法收到你的应答，因此通话无法开始。请改为发送消息。",
+  "callWithoutWayBack": "你暂时无法呼叫：对方的应答无法送达你。请在\"高级\"中更改接收消息的位置。",
   "callNotDelivered": "呼叫未能发出。请检查此设备的网络连接，然后重试。",
   "callNotConnected": "两台设备未能相互连接。换一个网络或许可以。",
   "callExposed": "在 Mac 上，通话会绕过你的 VPN，对方会得知你的 IP 地址。请用手机呼叫，或在通话期间关闭 VPN。",

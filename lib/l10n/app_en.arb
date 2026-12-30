@@ -1620,6 +1620,8 @@
   "callDeclinedElsewhere": "Declined on another device",
   "callUnreachable": "This account does not say where it receives messages, so iolite cannot call it.",
   "callsNotTaken": "This person cannot receive calls from iolite. Write to them instead.",
+  "callAnswerRefused": "This person cannot receive your answer, so the call cannot begin. Write to them instead.",
+  "callWithoutWayBack": "You cannot call for now: no answer would reach you. In Advanced, change where you receive your messages.",
   "callNotDelivered": "The call did not go out. Check the connection of this device, then try again.",
   "callNotConnected": "The two devices did not find a way to each other. Another network may let them.",
   "callExposed": "On a Mac, a call goes around your VPN, and the other would learn your IP address. Call from a phone, or turn the VPN off for the time of the call.",

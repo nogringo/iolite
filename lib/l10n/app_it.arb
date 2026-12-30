@@ -622,6 +622,8 @@
   "callDeclinedElsewhere": "Rifiutata su un altro dispositivo",
   "callUnreachable": "Questo account non indica dove riceve i messaggi, quindi iolite non può chiamarlo.",
   "callsNotTaken": "Questa persona non può ricevere chiamate da iolite. Scrivile, invece.",
+  "callAnswerRefused": "Questa persona non può ricevere la tua risposta, quindi la chiamata non può iniziare. Scrivile, invece.",
+  "callWithoutWayBack": "Per ora non puoi chiamare: nessuna risposta ti raggiungerebbe. In Avanzate, cambia dove ricevi i tuoi messaggi.",
   "callNotDelivered": "La chiamata non è partita. Controlla la connessione di questo dispositivo, poi riprova.",
   "callNotConnected": "I due dispositivi non sono riusciti a raggiungersi. Un'altra rete potrebbe permetterlo.",
   "callExposed": "Su un Mac, una chiamata aggira la tua VPN, e l'altra persona verrebbe a conoscere il tuo indirizzo IP. Chiama da un telefono, o disattiva la VPN per la durata della chiamata.",

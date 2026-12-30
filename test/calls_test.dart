@@ -21,6 +21,9 @@ class Phone {
   final ChatService chat;
   final Calls calls;
   final FakeCallLinks links;
+
+  /// Whether its relays refuse the answers to its calls, as they are found to.
+  Future<bool> hasNoWayBack = Future.value(false);
   final List<String> rang;
 
   Phone(this.chat, this.calls, this.links, this.rang);
@@ -58,6 +61,7 @@ Future<Phone> phoneOf(
   )).chat;
   final links = FakeCallLinks();
   final rang = <String>[];
+  late final Phone phone;
   final calls = Calls(
     withChat: (pubkey, action) async {
       if (pubkey != chat.me) return false;
@@ -66,13 +70,14 @@ Future<Phone> phoneOf(
     },
     openLink: links.open,
     findRelays: (_) => links.findRelays(),
+    hasNoWayBack: (_) => phone.hasNoWayBack,
     hidesAddress: () => links.hidesAddress,
     signerFactory: _signers,
     verifier: _verifier,
     onRing: (_, call) async => rang.add(call.id),
     delays: delays,
   )..follow(chat);
-  final phone = Phone(chat, calls, links, rang);
+  phone = Phone(chat, calls, links, rang);
   _phones.add(phone);
   await until(
     () =>
@@ -704,6 +709,80 @@ Future<void> main() async {
       relay.onMessage = (_, message) => message.first == 'EVENT';
       await a.calls.start(a.chat, bob.publicKey, isVideo: false);
       expect(a.end, CallEnd.notDelivered);
+    });
+  });
+
+  group('a caller whose relays take no calls', () {
+    /// Has the relay refuse the steps of a call to [signer].
+    void refuseCallsTo(NostrSigner signer) =>
+        relay.onMessage = (client, message) {
+          if (message
+              case [
+                'EVENT',
+                {
+                  'kind': kCallWrapKind,
+                  'id': final id,
+                  'tags': [[_, final to]],
+                },
+              ]
+              when to == signer.publicKey) {
+            client.send(['OK', id, false, 'blocked: no calls here']);
+            return true;
+          }
+          return false;
+        };
+
+    test('cannot be answered, which the other learns at once', () async {
+      final (a, b) = await friends();
+      final tablet = await phoneOf(bob);
+      await until(() => tablet.chat.known.contains(alice.publicKey));
+      b.links.connects = false;
+      refuseCallsTo(alice);
+      await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+      await until(
+        () => b.phase == CallPhase.ringing && tablet.phase == CallPhase.ringing,
+      );
+      await b.calls.accept(b.call!);
+      await until(() => b.phase == CallPhase.ended);
+      expect(b.end, CallEnd.answerRefused);
+      expect(b.links.last.isClosed, isTrue);
+      await until(() => tablet.phase == CallPhase.ended);
+      expect(tablet.end, CallEnd.answeredElsewhere);
+    });
+
+    test('does not call once it is known', () async {
+      final (a, b) = await friends();
+      a.hasNoWayBack = Future.value(true);
+      await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+      expect(a.end, CallEnd.noWayBack);
+      await settle();
+      expect(await signalsTo(bob), isEmpty);
+      expect(b.call, isNull);
+    });
+
+    test('gives up the call when it is found out later', () async {
+      final (a, b) = await friends();
+      final found = Completer<bool>();
+      a.hasNoWayBack = found.future;
+      await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+      await until(() => b.phase == CallPhase.ringing);
+      expect(a.phase, CallPhase.offering);
+      found.complete(true);
+      await until(() => b.phase == CallPhase.ended);
+      expect((a.end, b.end), (CallEnd.noWayBack, CallEnd.missed));
+    });
+
+    test('keeps the call that was answered all the same', () async {
+      final (a, b) = await friends();
+      final found = Completer<bool>();
+      a.hasNoWayBack = found.future;
+      await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+      await until(() => b.phase == CallPhase.ringing);
+      await b.calls.accept(b.call!);
+      await until(() => a.phase == CallPhase.connected);
+      found.complete(true);
+      await settle();
+      expect((a.phase, b.phase), (CallPhase.connected, CallPhase.connected));
     });
   });
 

@@ -622,6 +622,8 @@
   "callDeclinedElsewhere": "Hylätty toisella laitteella",
   "callUnreachable": "Tämä tili ei kerro, missä se ottaa viestejä vastaan, joten iolite ei voi soittaa sille.",
   "callsNotTaken": "Tämä henkilö ei voi vastaanottaa iolite-puheluita. Kirjoita hänelle sen sijaan.",
+  "callAnswerRefused": "Tämä henkilö ei voi vastaanottaa vastaustasi, joten puhelu ei voi alkaa. Kirjoita hänelle sen sijaan.",
+  "callWithoutWayBack": "Et voi soittaa toistaiseksi: mikään vastaus ei tavoittaisi sinua. Vaihda lisäasetuksissa, missä otat viestisi vastaan.",
   "callNotDelivered": "Puhelu ei lähtenyt. Tarkista tämän laitteen yhteys ja yritä sitten uudelleen.",
   "callNotConnected": "Laitteet eivät löytäneet reittiä toisiinsa. Toisessa verkossa se voi onnistua.",
   "callExposed": "Mac-tietokoneella puhelu ohittaa VPN-yhteytesi, ja toinen osapuoli saisi tietää IP-osoitteesi. Soita puhelimesta tai poista VPN käytöstä puhelun ajaksi.",

@@ -158,6 +158,11 @@ class Services {
     withChat: withChat,
     openLink: WebRtcLink.open,
     findRelays: callRelays.of,
+    hasNoWayBack: (chat) async {
+      final session = this.session.value;
+      return identical(session?.chat, chat) &&
+          await session!.messageRelayChecks.refuseCalls(chat.identityRelays);
+    },
     hidesAddress: () => hiddenAddress.value,
     signerFactory: signerFactory,
     verifier: _verifier,

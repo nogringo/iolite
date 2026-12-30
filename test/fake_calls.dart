@@ -76,6 +76,7 @@ Calls fakeCallsOf(
   withChat: (_, _) async => false,
   openLink: links.open,
   findRelays: (_) async => const [],
+  hasNoWayBack: (_) async => false,
   hidesAddress: () => links.hidesAddress,
   signerFactory: _signers,
   verifier: Bip340EventVerifier(),

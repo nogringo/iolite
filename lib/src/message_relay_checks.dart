@@ -80,6 +80,17 @@ class MessageRelayChecks {
 
   void forget() => _checks.clear();
 
+  /// Whether no step of a call reaches the identity through [relays]. One that
+  /// is silent while another refuses is down.
+  Future<bool> refuseCalls(List<RelayUrl> relays) async {
+    final checks = await Future.wait(relays.map(check));
+    return checks.any((check) => check.refusesCalls) &&
+        checks.every(
+          (check) =>
+              check.refusesCalls || check.verdict == MessageRelayVerdict.silent,
+        );
+  }
+
   Future<MessageRelayCheck> _checkOnce(RelayUrl relay) async {
     var isKept = false;
     try {
@@ -116,10 +127,10 @@ class MessageRelayChecks {
             unread.verdict != MessageRelayVerdict.membersOnly) {
           return unread;
         }
-        final leak = await _leak(message, relay, outsider);
-        if (leak != null) return leak;
         final (:verdict, :detail, refusesCalls: _) =
-            unread ?? _verdict(MessageRelayVerdict.protects);
+            await _leak(message, relay, outsider) ??
+            unread ??
+            _verdict(MessageRelayVerdict.protects);
         return (
           verdict: verdict,
           detail: detail,
