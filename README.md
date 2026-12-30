@@ -57,6 +57,13 @@ flutter run \
 
 `SCHEDULER` is the `nprofile` the server logs at its start, since its key is made there.
 
+In a browser, the emojis and the scripts that Roboto lacks need fonts that iolite serves itself instead of taking them from Google. [tool/fetch_fallback_fonts.sh](tool/fetch_fallback_fonts.sh) downloads them, once per version of Flutter. Flutter still takes its drawing engine from Google unless told otherwise:
+
+```bash
+tool/fetch_fallback_fonts.sh
+flutter run -d chrome --no-web-resources-cdn
+```
+
 Building for Linux needs GStreamer, which plays the sounds and films the QR codes (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian), libmpv, which plays the films (`libmpv-dev`), and the X11 and Xi files of the tray (`libx11-dev` and `libxi-dev`). iolite does not start on a machine without libmpv (`libmpv2`). Recording a voice message there needs `parecord`, `pactl` and `ffmpeg` on the machine that runs iolite.
 
 iOS and macOS take the Swift package of [apple/](apple/), which the app and its extensions share. Its tests run with `swift test --build-system native` in that folder: the default build system of Xcode 27 does not link them. A build for a device, and any build for macOS, needs a provisioning profile with Push Notifications and App Groups, and one with App Groups for the share extension of iOS, which Xcode makes once signed in to the team.

@@ -44,10 +44,12 @@ jobs:
 
       # The base path is empty behind a custom domain, /iolite without one.
       # The number of the run tells an open page that a newer one is out.
+      # Nothing comes from a CDN, whose script could read the keys the page holds.
       - name: Build
         run: |
           flutter pub get --enforce-lockfile
-          flutter build web --release --base-href "${{ steps.pages.outputs.base_path }}/" --build-number "${{ github.run_number }}"
+          tool/fetch_fallback_fonts.sh
+          flutter build web --release --no-web-resources-cdn --base-href "${{ steps.pages.outputs.base_path }}/" --build-number "${{ github.run_number }}"
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5

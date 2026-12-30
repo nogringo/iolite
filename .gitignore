@@ -51,3 +51,6 @@ app.*.map.json
 
 # The signer of zsp, which publishes on Zapstore
 .env
+
+# Downloaded by tool/fetch_fallback_fonts.sh
+/web/fallback-fonts/

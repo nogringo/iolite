@@ -555,6 +555,8 @@ The address of a person in a message, `npub` or `nprofile`, with or without its 
 
 A QR code is read on the device by [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp), which is open source and the same on every platform. iolite uses nothing of ML Kit nor of Google Play services, on purpose: ML Kit is proprietary and reports its use to Google. On the web, the reader is served with iolite and not by a CDN, whose script could read the keys the page holds.
 
+The same goes for all that the web version runs: the drawing engine of Flutter, which comes from Google by default, is served with iolite. So are the fonts of the emojis and of the scripts that Roboto lacks, which Flutter also takes from Google by default, whose servers would learn the IP address of the reader and the scripts they read.
+
 ## Open points
 
 1. **Kind number of the list.** 10444 is a placeholder.
