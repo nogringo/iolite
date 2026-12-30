@@ -77,7 +77,9 @@ void main() {
     final today = at(DateTime(now.year, now.month, now.day, 21, 41));
     final yesterday = at(DateTime(now.year, now.month, now.day - 1, 23, 55));
     final thisWeek = at(DateTime(now.year, now.month, now.day - 6, 12));
-    final older = at(DateTime(now.year - 1, 12, 5, 21, 41));
+    // more than a week from now, whatever the day
+    final thisYear = at(DateTime(now.year, now.month == 6 ? 7 : 6, 15, 12));
+    final older = at(DateTime(2024, 12, 5, 21, 41));
     addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
 
     Future<List<String>> read(Locale locale, {required bool is24h}) async {
@@ -88,7 +90,7 @@ void main() {
       await tester.pump();
       final context = tester.element(find.byType(Text));
       return [
-        for (final time in [today, yesterday, thisWeek, older])
+        for (final time in [today, yesterday, thisWeek, thisYear, older])
           formatTime(context, time),
       ];
     }
@@ -101,19 +103,22 @@ void main() {
       '9:41 PM',
       'Yesterday',
       weekdayEn,
-      'Dec 5',
+      matches(r'^(Jun|Jul) 15$'),
+      'Dec 5, 2024',
     ]);
     expect(await read(en, is24h: true), [
       '21:41',
       'Yesterday',
       weekdayEn,
-      'Dec 5',
+      matches(r'^(Jun|Jul) 15$'),
+      'Dec 5, 2024',
     ]);
     expect(await read(fr, is24h: false), [
       '21:41',
       'Hier',
       weekdayFr,
-      '5 déc.',
+      matches(r'^15 (juin|juil\.)$'),
+      '5 déc. 2024',
     ]);
   });
 

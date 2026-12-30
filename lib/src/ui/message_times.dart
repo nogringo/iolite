@@ -24,13 +24,17 @@ String _capitalized(String date) => date[0].toUpperCase() + date.substring(1);
 
 String formatTime(BuildContext context, int createdAt) {
   final time = dateOf(createdAt);
+  final material = MaterialLocalizations.of(context);
   return switch (_daysAgo(time)) {
     0 => hourOf(context, createdAt),
     1 => context.l10n.yesterday,
     >= 2 && < 7 => _capitalized(
       DateFormat.EEEE(Localizations.localeOf(context).toString()).format(time),
     ),
-    _ => MaterialLocalizations.of(context).formatShortMonthDay(time),
+    _ when time.year == DateTime.now().year => material.formatShortMonthDay(
+      time,
+    ),
+    _ => material.formatShortDate(time),
   };
 }
 
