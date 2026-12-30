@@ -5,6 +5,7 @@ import 'package:dostr_blossom/dostr_blossom.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip13/dostr_nip13.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -21,6 +22,7 @@ import 'package:iolite/src/data_keys/data_signers.dart';
 import 'package:iolite/src/delays.dart';
 import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/local_publish_queue_store.dart';
 import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
@@ -115,6 +117,19 @@ List<Nip01Event> dataOf(MockRelay relay, String pubkey) => relay.matchingEvents(
   Filter(kinds: [kDataRecordKind, kDataStateKind], authors: [pubkey]),
 );
 
+/// Has [relay] refuse the gift wraps with less than [bits] of work (NIP-13).
+void askForWork(MockRelay relay, int bits) =>
+    relay.onMessage = (client, message) {
+      if (message.first != 'EVENT') return false;
+      final event = Nip01Event.fromJson(message[1] as Map);
+      if (event.kind != GiftWrap.kGiftWrapEventKind ||
+          Nip13.meetsMinimum(event, bits, requireCommitment: true)) {
+        return false;
+      }
+      client.send(['OK', event.id, false, 'pow: $bits bits are required']);
+      return true;
+    };
+
 late MockRelay relay;
 late FakeBlossom blossom;
 late NostrSigner alice, aliceData, bob, bobData;
@@ -137,7 +152,10 @@ Future<Device> open({
   String? fileServer,
   Duration copyWait = const Duration(minutes: 1),
   Delays delays = quickDelays,
+  int wrapWork = 0,
+  LocalStore? outgoing,
 }) async {
+  outgoing ??= SqliteLocalStore.inMemory();
   final relayManager = RelayManager(
     nostrTransportFactory: webSocketTransportFactory(),
   );
@@ -182,7 +200,7 @@ Future<Device> open({
   late final WrapKeys wrapKeys;
   final queue = PublishQueue.withDostr(
     relayManager,
-    store: MemoryPublishQueueStore(),
+    store: LocalPublishQueueStore(outgoing),
     publishTimeout: quickPublish,
     relayListFn: withMessageRelayFallback(
       fetcherUrlListFn(
@@ -197,11 +215,12 @@ Future<Device> open({
     },
   )..start();
   wrapKeys = WrapKeys(
-    store: SqliteLocalStore.inMemory(),
+    store: outgoing,
     queue: queue,
     relayManager: relayManager,
     signerFactory: _factory,
   );
+  await wrapKeys.open();
   final follows = OutboxFetcher(
     reqs: reqs,
     kind: kFollowListKind,
@@ -245,6 +264,7 @@ Future<Device> open({
     copyWait: copyWait,
     delays: delays,
     isPublic: (_) => true,
+    wrapWork: wrapWork,
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list:
         list ??

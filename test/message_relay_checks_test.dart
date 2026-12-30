@@ -1,9 +1,11 @@
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
+import 'package:dostr_nip13/dostr_nip13.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/message_relay_checks.dart';
+import 'package:iolite/src/wrap_work.dart';
 
 const _factory = Bip340SignerFactory();
 
@@ -102,6 +104,22 @@ void main() {
       expect(readers.map(relay.connectionsAuthenticatedAs), everyElement(0));
     },
   );
+
+  test('a relay that wants proof of work takes the test message', () async {
+    guard(asksForItsOwn);
+    final answer = relay.onMessage!;
+    relay.onMessage = (client, message) {
+      if (message.first != 'EVENT') return answer(client, message);
+      final event = Nip01Event.fromJson(message[1] as Map);
+      if (Nip13.meetsMinimum(event, kWrapWork, requireCommitment: true)) {
+        return false;
+      }
+      client.send(['OK', event.id, false, 'pow: 16 bits are required']);
+      return true;
+    };
+    expect(await verdict(), MessageRelayVerdict.protects);
+    expect(sentToIdentity, isEmpty);
+  });
 
   group('a relay exposes the messages when it shows them', () {
     test('to anyone', () async {

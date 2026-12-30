@@ -1,6 +1,8 @@
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 
+import 'wrap_work.dart';
+
 enum MessageRelayVerdict {
   /// It gives a message to its recipient, and shows it to nobody else.
   protects,
@@ -160,7 +162,7 @@ class MessageRelayChecks {
   /// A gift wrap with no message in it, which whoever opens it drops.
   Future<Nip01Event> _messageTo(String recipient, NostrSigner sender) async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    return sender.sign(
+    return signWithWork(
       Nip01Event(
         pubkey: sender.publicKey,
         kind: GiftWrap.kGiftWrapEventKind,
@@ -175,6 +177,8 @@ class MessageRelayChecks {
         // NIP-59: as old as a gift wrap may look
         createdAt: now - const Duration(days: 2).inSeconds,
       ),
+      sender,
+      work: kWrapWork,
     );
   }
 

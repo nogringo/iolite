@@ -24,6 +24,7 @@ import '../data_keys/data_signers.dart';
 import '../delays.dart';
 import '../deletions.dart';
 import '../storage/local_file.dart';
+import '../wrap_work.dart';
 import 'chat_file_exception.dart';
 import 'chat_store.dart';
 import 'data_state.dart';
@@ -258,6 +259,9 @@ class ChatService extends ChangeNotifier {
   /// Where a report goes when the identity has no relay list.
   final List<String> fallbacks;
 
+  /// The proof of work of each gift wrap, in bits.
+  final int wrapWork;
+
   late final scheduled = ScheduledMessages(
     store: store,
     queue: queue,
@@ -434,6 +438,7 @@ class ChatService extends ChangeNotifier {
     this.delays = const Delays(),
     this.isPublic = isPublicRelay,
     this.fallbacks = fallbackRelays,
+    this.wrapWork = kWrapWork,
   }) : defaultScheduler = defaultScheduler ?? proposedScheduler,
        proposedFileServer =
            proposedFileServer ?? (fileServer == '' ? null : fileServer) {
@@ -3051,13 +3056,14 @@ class ChatService extends ChangeNotifier {
     }
   }
 
+  /// With the work it lacks when an older version of iolite made it.
   Future<KeyedWrap?> _queuedWrap(String? wrapId) async {
     if (wrapId == null) return null;
     final key = wrapKeys[wrapId];
     final record = await queue.get(wrapId, account: me);
-    return key == null || record == null
-        ? null
-        : (event: record.event, key: key);
+    if (key == null || record == null) return null;
+    final wrap = await signWithWork(record.event, key, work: wrapWork);
+    return (event: wrap, key: key);
   }
 
   /// Those the message [id] did not reach yet, see [Deliveries.of].
@@ -3111,7 +3117,7 @@ class ChatService extends ChangeNotifier {
       ),
     );
     final key = signerFactory.createWithNewKeyPair();
-    final wrap = await key.sign(
+    final wrap = await signWithWork(
       Nip01Event(
         pubkey: key.publicKey,
         kind: GiftWrap.kGiftWrapEventKind,
@@ -3125,6 +3131,8 @@ class ChatService extends ChangeNotifier {
         ),
         createdAt: _upToTwoDaysBefore(rumor.createdAt),
       ),
+      key,
+      work: wrapWork,
     );
     return (event: wrap, key: key);
   }

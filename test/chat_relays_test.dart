@@ -13,8 +13,10 @@ import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
 import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
+import 'package:iolite/src/wrap_work.dart';
 
 import 'chat_devices.dart';
+import 'moody_signer.dart';
 import 'quick_delays.dart';
 
 const _factory = Bip340SignerFactory();
@@ -1021,6 +1023,75 @@ void main() {
         ]),
       );
       expect(senders, isNot(contains(alice.publicKey)));
+    });
+
+    test('a relay that wants proof of work takes the messages', () async {
+      await hers.start();
+      askForWork(hers, kWrapWork);
+      await carolListsHerRelay();
+      final a = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        wrapWork: kWrapWork,
+      );
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = a.chat.conversations.single.last!;
+      await until(() => a.chat.hasArrived(sent));
+
+      final c = await open(
+        identity: carol,
+        dataKeys: [_factory.createWithNewKeyPair()],
+      );
+      await until(() => c.chat.conversations.isNotEmpty);
+      expect(contentsOf(c), ['hello']);
+    });
+
+    test('a message refused for want of work gets it when it is sent again, '
+        'and the identity is not asked', () async {
+      await hers.start();
+      askForWork(hers, kWrapWork);
+      await carolListsHerRelay();
+      final store = newStore();
+      final outgoing = newStore();
+      // as before iolite did any
+      final first = await open(
+        identity: alice,
+        dataKeys: [aliceData],
+        store: store,
+        outgoing: outgoing,
+      );
+      await first.chat.send({carol.publicKey}, 'hello');
+      final sent = first.chat.conversations.single.last!;
+      await until(
+        () =>
+            first.chat.deliveries.of(sent.id)[carol.publicKey] ==
+            DeliveryState.failed,
+      );
+      final wrapId = first.chat.deliveries.wrapOf(sent.id, carol.publicKey)!;
+      final refused = (await first.queue.get(
+        wrapId,
+        account: alice.publicKey,
+      ))!.event;
+      devices.remove(first);
+      await first.close();
+
+      final identity = MoodySigner(alice);
+      final second = await open(
+        identity: identity,
+        dataKeys: [aliceData],
+        store: store,
+        outgoing: outgoing,
+        wrapWork: kWrapWork,
+      );
+      final asked = identity.asked;
+      await second.chat.sendAgain(sent);
+      await until(() => second.chat.hasArrived(sent));
+      expect(identity.asked, asked);
+      final wrap = wrapsFor(hers, carol.publicKey).single;
+      expect(wrap.id, isNot(refused.id));
+      expect(wrap.pubkey, refused.pubkey);
+      expect(wrap.content, refused.content);
+      expect(await second.queue.get(wrapId, account: alice.publicKey), isNull);
     });
 
     test('a message whose key is gone is wrapped again', () async {

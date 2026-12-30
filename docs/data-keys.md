@@ -486,6 +486,14 @@ NIP-17 has senders write to nobody who lacks a kind 10050. iolite departs from i
 
 Someone without either list cannot be written to, and the conversation says so, with the reason behind Details. The field still takes a draft.
 
+### Proof of work
+
+Some message relays refuse a gift wrap that shows no work (NIP-13), and Flotilla takes a stranger who did less than 16 bits for spam. So iolite gives 16 bits to each wrap it sends, whatever the relay asks: a message, a file, a reaction, an edit, a deletion, a scheduled message, and the empty wrap that checks a relay. A relay that wants more still refuses it.
+
+The random key of the wrap signs once the work is done, so the identity is not asked for anything more. A message that waits since a version of iolite that did no work gets it when it is sent again, in the wrap it already has.
+
+The work takes a fraction of a second on a computer, longer for a long text, and as much again for each member of a group. The message shows once it is done. The steps of a call (kind 21059) do none.
+
 ### Rotation
 
 1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.

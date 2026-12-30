@@ -171,6 +171,7 @@ Future<(ChatService, Future<void> Function())> openChat(
     schedulerIndexers: [relay.url],
     delays: quickDelays,
     isPublic: (_) => true,
+    wrapWork: 0,
   );
   return (
     chat,
