@@ -16,7 +16,6 @@ import 'l10n.dart';
 import 'language_dialog.dart';
 import 'moderation.dart';
 import 'notifications_dialog.dart';
-import 'pending_requests.dart';
 import 'profile_widgets.dart';
 
 /// What the user sets for the identity of [session], and for this device.
@@ -90,102 +89,99 @@ class SettingsScreen extends StatelessWidget {
         maxWidth: _maxWidth,
         gutter: _gutter,
       ),
-      body: BelowRequests(
-        child: CenteredScroll(
-          maxWidth: _columnWidth,
-          padding: const EdgeInsets.only(top: 8, bottom: 40),
-          alignment: Alignment.topCenter,
-          child: Column(
-            children: [
+      body: CenteredScroll(
+        maxWidth: _columnWidth,
+        padding: const EdgeInsets.only(top: 8, bottom: 40),
+        alignment: Alignment.topCenter,
+        child: Column(
+          children: [
+            entry(
+              Avatar(
+                profiles: services.profiles,
+                pubkey: session.pubkey,
+                radius: 12,
+              ),
+              l10n.editProfile,
+              () => openProfile(context, session.profile!),
+              value: ProfileName(
+                profiles: services.profiles,
+                pubkey: session.pubkey,
+                style: quiet,
+              ),
+            ),
+            if (canBackUp(session))
               entry(
-                Avatar(
-                  profiles: services.profiles,
-                  pubkey: session.pubkey,
-                  radius: 12,
-                ),
-                l10n.editProfile,
-                () => openProfile(context, session.profile!),
-                value: ProfileName(
-                  profiles: services.profiles,
-                  pubkey: session.pubkey,
+                const Icon(Icons.key_outlined),
+                backUpLabel(session, l10n),
+                () => showBackupDialog(context, session),
+                value: session.backupDue
+                    ? Text(
+                        l10n.notBackedUpYet,
+                        style: TextStyle(color: scheme.error),
+                      )
+                    : Text(l10n.backedUp, style: quiet),
+              ),
+            if (push case final push?)
+              entry(
+                const Icon(Icons.notifications_outlined),
+                l10n.notifications,
+                () => showNotificationsDialog(context, chat, push),
+              ),
+            entry(
+              const Icon(Icons.block),
+              l10n.blockedAccounts,
+              () => open(BlockedScreen(chat: chat, profiles: session.profiles)),
+            ),
+            _HiddenAddressTile(services: services, chat: chat, shape: shape),
+            entry(
+              const Icon(Icons.language),
+              l10n.language,
+              () => showLanguageDialog(context, services.language),
+              value: ValueListenableBuilder(
+                valueListenable: services.language,
+                builder: (_, picked, _) => Text(
+                  picked == null
+                      ? l10n.systemLanguage
+                      : lookupAppLocalizations(picked).languageName,
                   style: quiet,
                 ),
               ),
-              if (canBackUp(session))
-                entry(
-                  const Icon(Icons.key_outlined),
-                  backUpLabel(session, l10n),
-                  () => showBackupDialog(context, session),
-                  value: session.backupDue
-                      ? Text(
-                          l10n.notBackedUpYet,
-                          style: TextStyle(color: scheme.error),
-                        )
-                      : Text(l10n.backedUp, style: quiet),
-                ),
-              if (push case final push?)
-                entry(
-                  const Icon(Icons.notifications_outlined),
-                  l10n.notifications,
-                  () => showNotificationsDialog(context, chat, push),
-                ),
-              entry(
-                const Icon(Icons.block),
-                l10n.blockedAccounts,
-                () =>
-                    open(BlockedScreen(chat: chat, profiles: session.profiles)),
-              ),
-              _HiddenAddressTile(services: services, chat: chat, shape: shape),
-              entry(
-                const Icon(Icons.language),
-                l10n.language,
-                () => showLanguageDialog(context, services.language),
-                value: ValueListenableBuilder(
-                  valueListenable: services.language,
-                  builder: (_, picked, _) => Text(
-                    picked == null
-                        ? l10n.systemLanguage
-                        : lookupAppLocalizations(picked).languageName,
-                    style: quiet,
+            ),
+            // the web only asks its own site
+            if (updates case final updates? when !kIsWeb)
+              ListenableBuilder(
+                listenable: updates,
+                builder: (_, _) => SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: _gutter,
                   ),
+                  shape: shape,
+                  secondary: const Icon(Icons.update),
+                  title: Text(l10n.updates),
+                  subtitle: Text(l10n.updatesHint),
+                  value: updates.isOn,
+                  onChanged: updates.setOn,
                 ),
               ),
-              // the web only asks its own site
-              if (updates case final updates? when !kIsWeb)
-                ListenableBuilder(
-                  listenable: updates,
-                  builder: (_, _) => SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: _gutter,
-                    ),
-                    shape: shape,
-                    secondary: const Icon(Icons.update),
-                    title: Text(l10n.updates),
-                    subtitle: Text(l10n.updatesHint),
-                    value: updates.isOn,
-                    onChanged: updates.setOn,
-                  ),
-                ),
-              entry(
-                const Icon(Icons.tune),
-                l10n.advanced,
-                () => open(KeysScreen(session: session)),
-                hint: l10n.advancedHint,
+            entry(
+              const Icon(Icons.tune),
+              l10n.advanced,
+              () => open(KeysScreen(session: session)),
+              hint: l10n.advancedHint,
+            ),
+            const Divider(height: 17, indent: _gutter, endIndent: _gutter),
+            entry(
+              const Icon(Icons.delete_outline),
+              l10n.deleteAccount,
+              () => showDeleteAccountDialog(context, session),
+              color: scheme.error,
+            ),
+            if (appBuildName case final version?)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text('$appName $version', style: quiet),
               ),
-              const Divider(height: 17, indent: _gutter, endIndent: _gutter),
-              entry(
-                const Icon(Icons.delete_outline),
-                l10n.deleteAccount,
-                () => showDeleteAccountDialog(context, session),
-                color: scheme.error,
-              ),
-              if (appBuildName case final version?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: Text('$appName $version', style: quiet),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );

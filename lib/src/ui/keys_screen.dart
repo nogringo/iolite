@@ -25,7 +25,6 @@ import 'form_widgets.dart';
 import 'l10n.dart';
 import 'move_to_signer_dialog.dart';
 import 'npub_dialog.dart';
-import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'relay_note.dart';
 import 'relay_tile.dart';
@@ -60,116 +59,114 @@ class KeysScreen extends StatelessWidget {
           maxWidth: _maxWidth,
           gutter: _gutter,
         ),
-        body: BelowRequests(
-          child: CenteredScroll(
-            maxWidth: _maxWidth,
-            padding: const EdgeInsets.fromLTRB(_gutter, 8, _gutter, 40),
-            alignment: Alignment.topCenter,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Heading(
-                  axis: KeyAxis.identity,
-                  title: l10n.identity,
-                  body: l10n.identityRole,
+        body: CenteredScroll(
+          maxWidth: _maxWidth,
+          padding: const EdgeInsets.fromLTRB(_gutter, 8, _gutter, 40),
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Heading(
+                axis: KeyAxis.identity,
+                title: l10n.identity,
+                body: l10n.identityRole,
+              ),
+              _KeyCard(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  0,
+                  8,
+                  identityNsec == null ? 0 : 8,
                 ),
-                _KeyCard(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    0,
-                    8,
-                    identityNsec == null ? 0 : 8,
-                  ),
-                  children: [
-                    _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
-                    if (identityNsec != null)
-                      _Actions([
-                        TextButton(
-                          onPressed: () =>
-                              showMoveToSignerDialog(context, identityNsec),
-                          child: Text(l10n.moveToSigner),
-                        ),
-                      ]),
-                  ],
-                ),
-                _ListsCard([
-                  if (chat != null)
-                    _MessageRelays(
-                      services: session.services,
-                      chat: chat,
-                      checks: session.messageRelayChecks,
-                      npub: Npub(session.pubkey).encode(),
-                    ),
-                  if (session.inboxServers case final editor?)
-                    _InboxServers(
-                      editor: editor,
-                      services: session.services,
-                      relays: presenting,
-                    ),
-                  if (session.blossomServers case final editor?)
-                    _BlossomServers(
-                      editor: editor,
-                      services: session.services,
-                      relays: presenting,
-                      refusing: chat?.refusingFileServers ?? const {},
-                    ),
-                  if (session.relayList case final editor?)
-                    _ProfileRelays(
-                      editor: editor,
-                      services: session.services,
-                      dataRelays: chat?.dataRelays ?? const [],
-                    ),
-                  if (chat != null) _Schedulers(chat),
-                ]),
-                const SizedBox(height: 40),
-                _Heading(
-                  axis: KeyAxis.data,
-                  title: l10n.dataKeys,
-                  body: l10n.dataKeysRole,
-                ),
-                for (final key in keys)
-                  _DataKeyTile(
-                    npub: Npub(key.pubkey).encode(),
-                    dataKey: key,
-                    kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
-                    onReach: () => showDataKeyDialog(
-                      context,
-                      session,
-                      title: l10n.addKeyToDeviceTitle,
-                      body: l10n.addKeyToDeviceBody(shortNpub(key.pubkey)),
-                      expected: key,
-                      onKey: (found) => session.reachDataKey(found.signer),
-                    ),
-                    onRotate: () => showDataKeyDialog(
-                      context,
-                      session,
-                      title: l10n.replaceKeyTitle,
-                      body: l10n.replaceKeyBody,
-                      onKey: (next) => session.rotate(
-                        key.pubkey,
-                        next.signer,
-                        bunker: next.bunker,
+                children: [
+                  _IdentityTile(profiles: _profiles, pubkey: session.pubkey),
+                  if (identityNsec != null)
+                    _Actions([
+                      TextButton(
+                        onPressed: () =>
+                            showMoveToSignerDialog(context, identityNsec),
+                        child: Text(l10n.moveToSigner),
                       ),
+                    ]),
+                ],
+              ),
+              _ListsCard([
+                if (chat != null)
+                  _MessageRelays(
+                    services: session.services,
+                    chat: chat,
+                    checks: session.messageRelayChecks,
+                    npub: Npub(session.pubkey).encode(),
+                  ),
+                if (session.inboxServers case final editor?)
+                  _InboxServers(
+                    editor: editor,
+                    services: session.services,
+                    relays: presenting,
+                  ),
+                if (session.blossomServers case final editor?)
+                  _BlossomServers(
+                    editor: editor,
+                    services: session.services,
+                    relays: presenting,
+                    refusing: chat?.refusingFileServers ?? const {},
+                  ),
+                if (session.relayList case final editor?)
+                  _ProfileRelays(
+                    editor: editor,
+                    services: session.services,
+                    dataRelays: chat?.dataRelays ?? const [],
+                  ),
+                if (chat != null) _Schedulers(chat),
+              ]),
+              const SizedBox(height: 40),
+              _Heading(
+                axis: KeyAxis.data,
+                title: l10n.dataKeys,
+                body: l10n.dataKeysRole,
+              ),
+              for (final key in keys)
+                _DataKeyTile(
+                  npub: Npub(key.pubkey).encode(),
+                  dataKey: key,
+                  kind: SignerCodec.kindOf(signers.signerOf(key.pubkey)),
+                  onReach: () => showDataKeyDialog(
+                    context,
+                    session,
+                    title: l10n.addKeyToDeviceTitle,
+                    body: l10n.addKeyToDeviceBody(shortNpub(key.pubkey)),
+                    expected: key,
+                    onKey: (found) => session.reachDataKey(found.signer),
+                  ),
+                  onRotate: () => showDataKeyDialog(
+                    context,
+                    session,
+                    title: l10n.replaceKeyTitle,
+                    body: l10n.replaceKeyBody,
+                    onKey: (next) => session.rotate(
+                      key.pubkey,
+                      next.signer,
+                      bunker: next.bunker,
                     ),
                   ),
-                _Actions([
-                  TextButton.icon(
-                    icon: const Icon(Icons.add, size: 18),
-                    label: Text(l10n.addDataKey),
-                    onPressed: () => showDataKeyDialog(
-                      context,
-                      session,
-                      title: l10n.addDataKey,
-                      body: l10n.addDataKeyBody,
-                      onKey: (key) =>
-                          session.addDataKey(key.signer, bunker: key.bunker),
-                    ),
+                ),
+              _Actions([
+                TextButton.icon(
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(l10n.addDataKey),
+                  onPressed: () => showDataKeyDialog(
+                    context,
+                    session,
+                    title: l10n.addDataKey,
+                    body: l10n.addDataKeyBody,
+                    onKey: (key) =>
+                        session.addDataKey(key.signer, bunker: key.bunker),
                   ),
-                ]),
-                const SizedBox(height: 8),
-                _ListsCard([_DataRelays(session: session, keys: keys)]),
-              ],
-            ),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              _ListsCard([_DataRelays(session: session, keys: keys)]),
+            ],
           ),
         ),
       );

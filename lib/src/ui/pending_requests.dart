@@ -13,7 +13,7 @@ import 'window_header.dart';
 
 /// What waits for the user in their signers: the requests of the identity
 /// and of the data keys, and the page where a bunker asks for approval. The
-/// cards float over [child].
+/// cards float over [child], which only the setup moves out of their way.
 class PendingRequests extends StatefulWidget {
   final Services services;
   final Widget child;
@@ -30,6 +30,13 @@ class PendingRequests extends StatefulWidget {
 
 class _PendingRequestsState extends State<PendingRequests> {
   static const _gap = 8.0;
+
+  /// A signer that approves on its own answers before that, even through slow
+  /// relays.
+  static const _patience = Duration(seconds: 5);
+
+  /// The user has to approve what the setup asks for.
+  static const _setupPatience = Duration(seconds: 1);
 
   final _room = ValueNotifier(0.0);
   late final StreamSubscription<String> _authUrls;
@@ -84,11 +91,16 @@ class _PendingRequestsState extends State<PendingRequests> {
                         _Waiting(
                           signer: session.account,
                           axis: KeyAxis.identity,
+                          patience: _patienceOf(session),
                         ),
                         for (final signer
                             in session.dataSigners?.all ??
                                 const <NostrSigner>[])
-                          _Waiting(signer: signer, axis: KeyAxis.data),
+                          _Waiting(
+                            signer: signer,
+                            axis: KeyAxis.data,
+                            patience: _patienceOf(session),
+                          ),
                       ],
                     ),
                   ),
@@ -100,6 +112,12 @@ class _PendingRequestsState extends State<PendingRequests> {
       );
     },
   );
+
+  static Duration _patienceOf(Session session) => switch (session.status) {
+    SessionStatus.needsDataKey ||
+    SessionStatus.needsDataRelays => _setupPatience,
+    _ => _patience,
+  };
 
   Widget _authCard(String url) => Card(
     child: Padding(
@@ -128,8 +146,9 @@ class _PendingRequestsState extends State<PendingRequests> {
   );
 }
 
-/// Starts the body of a screen under the cards of [PendingRequests], which
-/// would cover its title.
+/// Starts the body of a screen of the setup under the cards of
+/// [PendingRequests], which would cover its title. Any other screen stays
+/// still.
 class BelowRequests extends StatelessWidget {
   final Widget child;
 
@@ -195,7 +214,10 @@ class _Waiting extends StatefulWidget {
   final NostrSigner signer;
   final KeyAxis axis;
 
-  _Waiting({required this.signer, required this.axis})
+  /// How long a request waits before the user is told about it.
+  final Duration patience;
+
+  _Waiting({required this.signer, required this.axis, required this.patience})
     : super(key: ValueKey((axis, signer)));
 
   @override
@@ -203,9 +225,6 @@ class _Waiting extends StatefulWidget {
 }
 
 class _WaitingState extends State<_Waiting> {
-  /// A signer that approves on its own answers before that.
-  static const _patience = Duration(seconds: 1);
-
   late final StreamSubscription<List<PendingSignerRequest>> _changes;
 
   /// By request, what runs until the user is told about it.
@@ -237,7 +256,10 @@ class _WaitingState extends State<_Waiting> {
       return true;
     });
     for (final id in ids) {
-      _timers.putIfAbsent(id, () => Timer(_patience, () => setState(() {})));
+      _timers.putIfAbsent(
+        id,
+        () => Timer(widget.patience, () => setState(() {})),
+      );
     }
   }
 

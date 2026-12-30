@@ -45,7 +45,6 @@ import 'name_offer.dart';
 import 'new_chat_dialog.dart';
 import 'notifications_dialog.dart';
 import 'npub_dialog.dart';
-import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'qr_code.dart';
 import 'removal.dart';
@@ -645,108 +644,99 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-      body: _belowRequests(
-        wide,
-        CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Column(
-                children: [
-                  ...problems,
-                  if (conversations.isNotEmpty && _pushStopped)
-                    _pushNotice(isOffer: false),
-                  // first: whoever just wrote waits for an answer
-                  if (conversations.isNotEmpty &&
-                      problems.isEmpty &&
-                      _offersPush)
-                    _pushNotice(isOffer: true)
-                  else if (mayBeErased(widget.session) ||
-                      conversations.isNotEmpty && widget.session.backupDue)
-                    _Notice(
-                      axis: widget.session.identityBackupDue
-                          ? KeyAxis.identity
-                          : KeyAxis.data,
-                      text: mayBeErased(widget.session)
-                          ? l10n.backupNoticeErasable
-                          : widget.session.identityBackupDue
-                          ? l10n.backupNotice
-                          : holdsIdentityKey(widget.session)
-                          ? l10n.ownKeyBackupNotice
-                          : l10n.dataKeyBackupNotice,
-                      action: l10n.backUp,
-                      onAction: () => showBackupDialog(context, widget.session),
-                    ),
-                  if (widget.updates?.offered case final update?)
-                    _updateNotice(update),
-                ],
-              ),
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                ...problems,
+                if (conversations.isNotEmpty && _pushStopped)
+                  _pushNotice(isOffer: false),
+                // first: whoever just wrote waits for an answer
+                if (conversations.isNotEmpty && problems.isEmpty && _offersPush)
+                  _pushNotice(isOffer: true)
+                else if (mayBeErased(widget.session) ||
+                    conversations.isNotEmpty && widget.session.backupDue)
+                  _Notice(
+                    axis: widget.session.identityBackupDue
+                        ? KeyAxis.identity
+                        : KeyAxis.data,
+                    text: mayBeErased(widget.session)
+                        ? l10n.backupNoticeErasable
+                        : widget.session.identityBackupDue
+                        ? l10n.backupNotice
+                        : holdsIdentityKey(widget.session)
+                        ? l10n.ownKeyBackupNotice
+                        : l10n.dataKeyBackupNotice,
+                    action: l10n.backUp,
+                    onAction: () => showBackupDialog(context, widget.session),
+                  ),
+                if (widget.updates?.offered case final update?)
+                  _updateNotice(update),
+              ],
             ),
-            if (conversations.isNotEmpty || _query.isNotEmpty)
-              PinnedHeaderSliver(
-                child: ColoredBox(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  child: _ClearOfNotch(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                    child: CallbackShortcuts(
-                      bindings: {
-                        if (_query.isNotEmpty)
-                          const SingleActivator(LogicalKeyboardKey.escape):
-                              _clearSearch,
-                      },
-                      child: NamedByHint(
+          ),
+          if (conversations.isNotEmpty || _query.isNotEmpty)
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: _ClearOfNotch(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: CallbackShortcuts(
+                    bindings: {
+                      if (_query.isNotEmpty)
+                        const SingleActivator(LogicalKeyboardKey.escape):
+                            _clearSearch,
+                    },
+                    child: NamedByHint(
+                      controller: _search,
+                      hint: l10n.search,
+                      child: TextField(
                         controller: _search,
-                        hint: l10n.search,
-                        child: TextField(
-                          controller: _search,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            hintText: l10n.search,
-                            isDense: true,
-                            enabledBorder: quietFieldBorder,
-                            prefixIcon: const Icon(Icons.search),
-                            suffixIcon: _query.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: l10n.clearSearch,
-                                    icon: const Icon(Icons.close),
-                                    onPressed: _clearSearch,
-                                  ),
-                          ),
-                          onChanged: _searchFor,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: l10n.search,
+                          isDense: true,
+                          enabledBorder: quietFieldBorder,
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: l10n.clearSearch,
+                                  icon: const Icon(Icons.close),
+                                  onPressed: _clearSearch,
+                                ),
                         ),
+                        onChanged: _searchFor,
                       ),
                     ),
                   ),
                 ),
               ),
-            if (!query.isEmpty)
-              _results(query, wide)
-            else if (conversations.isNotEmpty)
-              _rows(rows.length, (context, index) => rows[index]())
-            else if (wide)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: _Quiet(l10n.noConversations),
-              )
-            else
-              SliverCenteredColumn(
-                maxWidth: _Welcome.maxWidth,
-                child: _Welcome(
-                  session: widget.session,
-                  wide: false,
-                  onNew: () => _newChat(wide: false),
-                  onNotes: () => _openNotes(wide: false),
-                ),
+            ),
+          if (!query.isEmpty)
+            _results(query, wide)
+          else if (conversations.isNotEmpty)
+            _rows(rows.length, (context, index) => rows[index]())
+          else if (wide)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _Quiet(l10n.noConversations),
+            )
+          else
+            SliverCenteredColumn(
+              maxWidth: _Welcome.maxWidth,
+              child: _Welcome(
+                session: widget.session,
+                wide: false,
+                onNew: () => _newChat(wide: false),
+                onNotes: () => _openNotes(wide: false),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
-
-  /// In two columns, the cards are over the conversation.
-  Widget _belowRequests(bool wide, Widget list) =>
-      wide ? list : BelowRequests(child: list);
 
   Widget _rows(int count, IndexedWidgetBuilder builder) => SliverSafeArea(
     top: false,
@@ -822,12 +812,9 @@ class _HomeScreenState extends State<HomeScreen> {
           actions: [?_deleteRequests(requests)],
         ),
       ),
-      body: _belowRequests(
-        wide,
-        ListView.builder(
-          itemCount: requests.length,
-          itemBuilder: (context, index) => _tile(requests[index], wide),
-        ),
+      body: ListView.builder(
+        itemCount: requests.length,
+        itemBuilder: (context, index) => _tile(requests[index], wide),
       ),
     ),
   );
@@ -846,22 +833,19 @@ class _HomeScreenState extends State<HomeScreen> {
           title: _ListTitle(context.l10n.archivedConversations),
         ),
       ),
-      body: _belowRequests(
-        wide,
-        ListView.builder(
-          itemCount: archived.length + 1,
-          itemBuilder: (context, index) => index == 0
-              ? _ClearOfNotch(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Text(
-                    context.l10n.archiveNote,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+      body: ListView.builder(
+        itemCount: archived.length + 1,
+        itemBuilder: (context, index) => index == 0
+            ? _ClearOfNotch(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  context.l10n.archiveNote,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
-                )
-              : _tile(archived[index - 1], wide),
-        ),
+                ),
+              )
+            : _tile(archived[index - 1], wide),
       ),
     ),
   );

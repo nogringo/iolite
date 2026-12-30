@@ -147,7 +147,8 @@ void main() {
 
     final services = _Services();
     final signer = AskingSigner();
-    final session = services.session.value = Session(services, signer);
+    final session = services.session.value = Session(services, signer)
+      ..status = SessionStatus.needsDataKey;
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,

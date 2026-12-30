@@ -71,7 +71,7 @@ Future<void> _close(WidgetTester tester, Future<void> Function() close) async {
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('only a request that waits for a second is shown', (
+  testWidgets('only a request that waits for five seconds is shown', (
     tester,
   ) async {
     final services = _Services();
@@ -81,21 +81,21 @@ void main() {
 
     signer.ask();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 4900));
     expect(_one, findsNothing);
     signer.cancelRequest('1');
     await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 6));
     expect(_one, findsNothing);
 
     signer.ask('2');
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 4900));
     signer.ask('3');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(_one, findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 4900));
     expect(
       find.text('Approve the 2 requests in your identity signer'),
       findsOneWidget,
@@ -108,8 +108,7 @@ void main() {
     expect(find.byType(Card), findsNothing);
   });
 
-  testWidgets('a request leaves the notices of the conversation list to be '
-      'read and tapped', (tester) async {
+  testWidgets('a request does not move the conversation list', (tester) async {
     tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -135,22 +134,16 @@ void main() {
     final before = tester.getTopLeft(notice);
 
     signer.ask();
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     final card = find.ancestor(of: _one, matching: find.byType(Card));
-    expect(
-      tester.getTopLeft(notice).dy,
-      greaterThanOrEqualTo(tester.getBottomLeft(card).dy),
-    );
+    expect(card, findsOneWidget);
+    expect(tester.getTopLeft(notice), before);
 
     // in two columns the card is over the conversation
     tester.view.physicalSize = const Size(1000, 600);
     await tester.pumpAndSettle();
     expect(card, findsOneWidget);
-    expect(
-      tester.getTopLeft(notice).dy,
-      lessThan(tester.getSize(card).height + tester.getTopLeft(card).dy),
-    );
     expect(
       tester.getTopLeft(card).dx,
       greaterThan(tester.getTopRight(find.byType(CustomScrollView)).dx),
@@ -166,7 +159,7 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
-  testWidgets('a request covers nothing of the other screens of a phone', (
+  testWidgets('a request does not move the other screens of a phone', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -183,21 +176,18 @@ void main() {
     services.session.value = Session(services, signer);
     final Services(:profiles) = services;
     await tester.pumpWidget(_app(services, const Scaffold()));
-    signer.ask();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    final bottom = tester
-        .getBottomLeft(find.ancestor(of: _one, matching: find.byType(Card)))
-        .dy;
 
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-    Future<void> shows(void Function() open, Type top) async {
+    Future<void> staysStill(void Function() open, Type top) async {
       open();
       await tester.pumpAndSettle();
-      expect(
-        tester.getTopLeft(find.byType(top)).dy,
-        greaterThanOrEqualTo(bottom),
-      );
+      final before = tester.getTopLeft(find.byType(top));
+      signer.ask();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(_one, findsOneWidget);
+      expect(tester.getTopLeft(find.byType(top)), before);
+      signer.cancelRequest('1');
       navigator.pop();
       await tester.pumpAndSettle();
     }
@@ -205,21 +195,21 @@ void main() {
     void push(Widget screen) =>
         navigator.push(MaterialPageRoute<void>(builder: (_) => screen));
 
-    await shows(
+    await staysStill(
       () => push(EditProfileScreen(editor: FakeProfileEditor())),
       CenteredScroll,
     );
-    await shows(
+    await staysStill(
       () => push(BlockedScreen(chat: chat, profiles: profiles)),
       CenteredScroll,
     );
-    await shows(
+    await staysStill(
       () => push(
         ConversationDialog(chat: chat, profiles: profiles, title: 'Forward'),
       ),
       TextField,
     );
-    await shows(
+    await staysStill(
       () => showNewChatDialog(
         navigator.context,
         chat: chat,

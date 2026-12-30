@@ -9,7 +9,6 @@ import '../chat/search.dart';
 import '../people_search.dart';
 import '../profiles.dart';
 import 'l10n.dart';
-import 'pending_requests.dart';
 import 'profile_widgets.dart';
 import 'scan_screen.dart';
 import 'window_header.dart';
@@ -623,17 +622,15 @@ class _NewChatDialogState extends State<_NewChatDialog> {
             ),
           ),
           body: SafeArea(
-            child: BelowRequests(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: _content(addressTyped)),
-                    const SizedBox(height: 8),
-                    start,
-                  ],
-                ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: _content(addressTyped)),
+                  const SizedBox(height: 8),
+                  start,
+                ],
               ),
             ),
           ),

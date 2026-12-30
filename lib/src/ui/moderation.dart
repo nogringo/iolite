@@ -7,7 +7,6 @@ import 'centered_scroll.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
 import 'menu_item.dart';
-import 'pending_requests.dart';
 import 'person_dialog.dart';
 import 'profile_widgets.dart';
 import 'theme.dart';
@@ -604,54 +603,52 @@ class BlockedScreen extends StatelessWidget {
       maxWidth: 620,
       gutter: 20,
     ),
-    body: BelowRequests(
-      child: ListenableBuilder(
-        listenable: chat,
-        builder: (context, _) {
-          final blocked = chat.blocked.toList();
-          return CenteredScroll(
-            maxWidth: 620,
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-            alignment: Alignment.topCenter,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const KeyMark(KeyAxis.data),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        blocked.isEmpty
-                            ? context.l10n.nobodyBlocked
-                            : context.l10n.blockedListBody,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                for (final pubkey in blocked)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Avatar(
-                      chat: chat,
-                      profiles: profiles,
-                      pubkey: pubkey,
-                    ),
-                    title: ProfileName(profiles: profiles, pubkey: pubkey),
-                    subtitle: Text(shortNpub(pubkey)),
-                    trailing: TextButton(
-                      onPressed: chat.canWrite
-                          ? () => chat.setBlocked(pubkey, false)
-                          : null,
-                      child: Text(context.l10n.unblock),
+    body: ListenableBuilder(
+      listenable: chat,
+      builder: (context, _) {
+        final blocked = chat.blocked.toList();
+        return CenteredScroll(
+          maxWidth: 620,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const KeyMark(KeyAxis.data),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      blocked.isEmpty
+                          ? context.l10n.nobodyBlocked
+                          : context.l10n.blockedListBody,
                     ),
                   ),
-              ],
-            ),
-          );
-        },
-      ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final pubkey in blocked)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Avatar(
+                    chat: chat,
+                    profiles: profiles,
+                    pubkey: pubkey,
+                  ),
+                  title: ProfileName(profiles: profiles, pubkey: pubkey),
+                  subtitle: Text(shortNpub(pubkey)),
+                  trailing: TextButton(
+                    onPressed: chat.canWrite
+                        ? () => chat.setBlocked(pubkey, false)
+                        : null,
+                    child: Text(context.l10n.unblock),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     ),
   );
 }
