@@ -823,11 +823,12 @@ class _MessageRelaysState extends State<_MessageRelays>
     }
     return switch (_found[relay]) {
       null => null,
-      (verdict: MessageRelayVerdict.membersOnly, detail: _)
+      (verdict: .membersOnly, detail: _, :final refusesCalls)
           when _chat.servesIdentity(relay) =>
         messageRelayNote(l10n, (
-          verdict: MessageRelayVerdict.protects,
+          verdict: .protects,
           detail: '',
+          refusesCalls: refusesCalls,
         )),
       final found => messageRelayNote(l10n, found),
     };

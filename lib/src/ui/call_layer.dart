@@ -540,6 +540,7 @@ String statusOf(AppLocalizations l10n, Call call) => switch (call.phase) {
     CallEnd.answeredElsewhere => l10n.callAnsweredElsewhere,
     CallEnd.declinedElsewhere => l10n.callDeclinedElsewhere,
     CallEnd.unreachable => l10n.callUnreachable,
+    CallEnd.takesNoCalls => l10n.callsNotTaken,
     CallEnd.notDelivered => l10n.callNotDelivered,
     CallEnd.noMicrophone => l10n.microphoneRefused,
     CallEnd.exposed => l10n.callExposed,

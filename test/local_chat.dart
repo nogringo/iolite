@@ -64,6 +64,7 @@ class NoDoubts implements MessageRelayChecks {
         ? MessageRelayVerdict.protects
         : MessageRelayVerdict.silent,
     detail: '',
+    refusesCalls: false,
   );
 
   @override

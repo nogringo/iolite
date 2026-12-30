@@ -4,6 +4,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip13/dostr_nip13.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/calls/call_signals.dart';
 import 'package:iolite/src/message_relay_checks.dart';
 import 'package:iolite/src/wrap_work.dart';
 
@@ -84,7 +85,7 @@ void main() {
       expect(sentToIdentity, isEmpty);
 
       // what it was sent looks like a message, and goes away
-      final sent = relay.receivedEvents.single;
+      final [sent, call] = relay.receivedEvents;
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       expect(sent.kind, GiftWrap.kGiftWrapEventKind);
       expect(sent.createdAt, lessThan(now - 172790));
@@ -92,6 +93,11 @@ void main() {
         int.parse(sent.getFirstTag('expiration')!),
         inInclusiveRange(now, now + 3600),
       );
+      // then a step of a call, as recent as a real one
+      expect(call.kind, kCallWrapKind);
+      expect(call.getFirstTag('p'), sent.getFirstTag('p'));
+      expect(call.createdAt, closeTo(now, 10));
+      expect(call.pubkey, isNot(sent.pubkey));
 
       // throwaway keys alone met the relay, and their connections are closed
       final readers = {
@@ -119,6 +125,57 @@ void main() {
     };
     expect(await verdict(), MessageRelayVerdict.protects);
     expect(sentToIdentity, isEmpty);
+  });
+
+  group('a relay that protects the messages', () {
+    /// Has the relay answer [reason] to a step of a call.
+    void refuseCalls(String reason) {
+      final answer = relay.onMessage!;
+      relay.onMessage = (client, message) {
+        if (message.first != 'EVENT' ||
+            (message[1] as Map)['kind'] != kCallWrapKind) {
+          return answer(client, message);
+        }
+        client.send(['OK', (message[1] as Map)['id'], false, reason]);
+        return true;
+      };
+    }
+
+    Future<(MessageRelayVerdict, bool)> found() async {
+      final (:verdict, detail: _, :refusesCalls) = await checks.check(
+        relay.url,
+      );
+      return (verdict, refusesCalls);
+    }
+
+    test('may take calls', () async {
+      guard(asksForItsOwn);
+      expect(await found(), (MessageRelayVerdict.protects, false));
+    });
+
+    test('may refuse them', () async {
+      guard(asksForItsOwn);
+      refuseCalls('blocked: kind 1059 only');
+      expect(await found(), (MessageRelayVerdict.protects, true));
+    });
+
+    test('may refuse them, and serve its members only', () async {
+      guard((_, _) => false, reason: 'restricted: members only');
+      refuseCalls('blocked: kind 1059 only');
+      expect(await found(), (MessageRelayVerdict.membersOnly, true));
+    });
+
+    test('takes them when it only says that nobody listens', () async {
+      guard(asksForItsOwn);
+      refuseCalls('mute: no one was listening for this');
+      expect(await found(), (MessageRelayVerdict.protects, false));
+    });
+
+    test('does not refuse them for being busy', () async {
+      guard(asksForItsOwn);
+      refuseCalls('rate-limited: slow down');
+      expect(await found(), (MessageRelayVerdict.protects, false));
+    });
   });
 
   group('a relay exposes the messages when it shows them', () {
@@ -254,6 +311,7 @@ void main() {
       expect(await checks.check(relay.url), (
         verdict: MessageRelayVerdict.membersOnly,
         detail: 'restricted: members only',
+        refusesCalls: false,
       ));
     });
 
@@ -262,6 +320,7 @@ void main() {
       expect(await checks.check(relay.url), (
         verdict: MessageRelayVerdict.refuses,
         detail: 'restricted: not a member',
+        refusesCalls: false,
       ));
       expect(sentToIdentity, hasLength(1));
     });

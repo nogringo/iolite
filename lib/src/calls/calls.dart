@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show Widget;
 
 import '../chat/chat_service.dart';
 import '../chat/relay_watch.dart';
+import '../publish_refusals.dart';
 import 'call_link.dart';
 import 'call_relays.dart';
 import 'call_signals.dart';
@@ -39,6 +40,9 @@ enum CallEnd {
   /// The other does not say where they receive messages.
   unreachable,
 
+  /// The relays where the other receives messages take no calls.
+  takesNoCalls,
+
   /// No relay took the offer.
   notDelivered,
   noMicrophone,
@@ -54,6 +58,7 @@ enum CallEnd {
 
   bool get isFailure => switch (this) {
     unreachable ||
+    takesNoCalls ||
     notDelivered ||
     noMicrophone ||
     exposed ||
@@ -61,6 +66,23 @@ enum CallEnd {
     lost => true,
     _ => false,
   };
+}
+
+/// What became of a step of a call.
+enum _Delivery {
+  taken,
+
+  /// The recipient does not say where they receive messages.
+  nowhere,
+
+  /// A relay takes calls, and the recipient was not listening there.
+  unheard,
+
+  /// The relays of the recipient take no calls.
+  refused,
+
+  /// It did not reach a relay, or one that may take it later.
+  lost,
 }
 
 /// How long each step of a call may last. Tests make them shorter.
@@ -528,18 +550,22 @@ class Calls extends ChangeNotifier {
       final offer = await call._link!.offer();
       if (call.isOver) return;
       call._wasSent = true;
-      final delivered = await _signal(
+      final delivery = await _signal(
         call,
         CallSignalKind.offer,
         content: offer,
       );
       if (call.phase != .offering) return;
-      switch (delivered) {
-        case null:
+      switch (delivery) {
+        case _Delivery.nowhere:
           _finish(call, .unreachable);
-        case false:
+        case _Delivery.unheard:
+          _finish(call, .noAnswer);
+        case _Delivery.refused:
+          _finish(call, .takesNoCalls);
+        case _Delivery.lost:
           _finish(call, .notDelivered);
-        case true:
+        case _Delivery.taken:
           call._isDelivered = true;
           notifyListeners();
           call._timer = Timer(delays.ringing, () {
@@ -841,9 +867,7 @@ class Calls extends ChangeNotifier {
   }
 
   /// Tells the other, or [to], one step of [call], after those before it.
-  /// Null when they do not say where they receive messages, false when no
-  /// relay took it.
-  Future<bool?> _signal(
+  Future<_Delivery> _signal(
     Call call,
     CallSignalKind kind, {
     String content = '',
@@ -852,10 +876,10 @@ class Calls extends ChangeNotifier {
     final sent = call._signals.then((_) async {
       final endsIt =
           kind == CallSignalKind.hangup || kind == CallSignalKind.reject;
-      if (call.isOver && !endsIt) return false;
-      bool? delivered = false;
+      if (call.isOver && !endsIt) return _Delivery.lost;
+      var delivery = _Delivery.lost;
       await withChat(call.me, (chat) async {
-        delivered = await _tell(
+        delivery = await _tell(
           chat,
           to ?? call.peer,
           kind,
@@ -864,13 +888,13 @@ class Calls extends ChangeNotifier {
           isVideo: call.isVideo,
         );
       });
-      return delivered;
+      return delivery;
     });
     call._signals = sent.then((_) {}, onError: (_) {});
     return sent;
   }
 
-  Future<bool?> _tell(
+  Future<_Delivery> _tell(
     ChatService chat,
     String recipient,
     CallSignalKind kind, {
@@ -885,8 +909,8 @@ class Calls extends ChangeNotifier {
             EventNotFound() => const <RelayUrl>[],
             EventUnavailable() => null,
           };
-    if (relays == null) return false;
-    if (relays.isEmpty) return null;
+    if (relays == null) return _Delivery.lost;
+    if (relays.isEmpty) return _Delivery.nowhere;
     final Nip01Event signed;
     try {
       signed = await chat.uncachedIdentity.sign(
@@ -900,7 +924,7 @@ class Calls extends ChangeNotifier {
         ),
       );
     } on SignerRequestException {
-      return false;
+      return _Delivery.lost;
     }
     final (:event, :key) = await wrapCallEvent(
       signed,
@@ -927,12 +951,29 @@ class Calls extends ChangeNotifier {
         }
       }),
     );
-    bool isTaken(Map<RelayUrl, RelayPublishOutcome> outcomes) =>
-        outcomes.values.any((outcome) => outcome.accepted);
     await for (final outcomes in publish.outcomesStream) {
-      if (isTaken(outcomes)) return true;
+      if (outcomes.values.any((outcome) => outcome.accepted)) {
+        return _Delivery.taken;
+      }
     }
-    return isTaken(publish.outcomes);
+    return _deliveryOf(publish.outcomes.values);
+  }
+
+  /// A relay that is silent while another refuses is down: it says nothing of
+  /// the connection of this device.
+  static _Delivery _deliveryOf(Iterable<RelayPublishOutcome> outcomes) {
+    if (outcomes.any((outcome) => outcome.accepted)) return _Delivery.taken;
+    final answers = outcomes.where(
+      (outcome) =>
+          outcome.status == RelayPublishStatus.refused ||
+          refusesForGood(outcome),
+    );
+    if (answers.any((answer) => answer.message.startsWith(kUnheard))) {
+      return _Delivery.unheard;
+    }
+    return answers.isNotEmpty && answers.every(refusesForGood)
+        ? _Delivery.refused
+        : _Delivery.lost;
   }
 
   /// A version 4 UUID.

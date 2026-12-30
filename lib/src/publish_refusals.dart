@@ -14,6 +14,21 @@ String? refusalIn(QueuedPublish record, RelayUrl relay) {
   return error == RelayFailureKind.authenticationFailed.name ? '' : error;
 }
 
+/// Whether a relay turned an event down, and would again.
+bool refusesForGood(RelayPublishOutcome outcome) => switch (outcome.status) {
+  RelayPublishStatus.refused => !_mayTakeLater.any(outcome.message.startsWith),
+  RelayPublishStatus.failed =>
+    outcome.failure?.kind == RelayFailureKind.authenticationFailed ||
+        outcome.failure?.kind == RelayFailureKind.messageTooLong,
+  _ => false,
+};
+
+const _mayTakeLater = ['rate-limited:', 'error:', kUnheard];
+
+/// NIP-01: how a relay that takes an ephemeral event says that nobody listened
+/// for it.
+const kUnheard = 'mute:';
+
 /// The errors of the queue that say nothing against the event or its key.
 const _notRefusals = [
   'timed out',

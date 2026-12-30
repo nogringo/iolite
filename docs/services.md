@@ -311,7 +311,7 @@ Whoever has an inbox on the relay. One side of a call is enough, the other needs
 1. **Two lists for a new identity.** The inbox relay goes first in the kind 10050 and never in the kind 10002, since it takes no profile and no note.
 2. **The kind 10050 goes to the relays it names, and there first**, then to the write relays, once the first have it or after five seconds. A sender whose app read the new list before the relay did would be refused for good.
 3. **Registration of an existing list.** At launch, iolite sends the kind 10050 it read to the relays it names that do not have it. Someone who added the relay from another app has an inbox once iolite has run.
-4. **The check of a relay.** `MessageRelayChecks` writes to a throwaway recipient, whom this relay does not know. When a relay refuses, the throwaway recipient publishes a kind 10050 that names it, with an `expiration` of one hour, then the check goes on. Without this, iolite would tell the user that the relay takes no message.
+4. **The check of a relay.** `MessageRelayChecks` writes to a throwaway recipient, whom this relay does not know. When a relay refuses, the throwaway recipient publishes a kind 10050 that names it, with an `expiration` of one hour, then the check goes on. Without this, iolite would tell the user that the relay takes no message. A step of a call then goes to the same recipient, since some relays take the kind 1059 and refuse the kind 21059: iolite says that they take no calls.
 5. **An existing identity is offered the relay**, next to those it has. It costs one signature, and nothing changes without the user.
 
 ### For push

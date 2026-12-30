@@ -62,6 +62,7 @@ class _Checks implements MessageRelayChecks {
           ? MessageRelayVerdict.exposes
           : MessageRelayVerdict.protects,
       detail: '',
+      refusesCalls: false,
     );
   }
 

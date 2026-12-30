@@ -7,6 +7,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/calls/call_signals.dart';
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/link_previews.dart';
@@ -182,6 +183,29 @@ void main() {
     expect(tryAgain, findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a message relay that takes no calls says so', (tester) async {
+    final guarded = safe.onMessage!;
+    safe.onMessage = (client, message) {
+      if (message case ['EVENT', {'kind': kCallWrapKind, 'id': final id}]) {
+        client.send(['OK', id, false, 'blocked: kind 1059 only']);
+        return true;
+      }
+      return guarded(client, message);
+    };
+    await show(tester, () => KeysScreen(session: session), on: [safe]);
+    await until(
+      tester,
+      () => find.text('1 relay to review').evaluate().isNotEmpty,
+    );
+    await unfold(tester);
+    expect(
+      find.text('Protects your messages, but takes no calls'),
+      findsOneWidget,
+    );
+    expect(tryAgain, findsNothing);
     await close(tester);
   });
 

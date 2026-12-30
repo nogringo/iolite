@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
+import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/calls/call_relays.dart';
 import 'package:iolite/src/calls/call_signals.dart';
@@ -635,15 +636,75 @@ Future<void> main() async {
     expect(b.call, isNull);
   });
 
-  test('says when the other cannot be reached', () async {
-    final a = await phoneOf(alice, follows: {bob.publicKey});
-    final nobody = _signers.createWithNewKeyPair().publicKey;
-    await a.calls.start(a.chat, nobody, isVideo: false);
-    expect(a.end, CallEnd.unreachable);
+  group('says when the other cannot be reached:', () {
+    /// How a call to bob ends when the relay answers [reason].
+    Future<CallEnd?> endWhen(Phone a, String reason) async {
+      relay.rejectEventsWith = reason;
+      await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+      return a.end;
+    }
 
-    relay.rejectEventsWith = 'blocked: no calls here';
-    await a.calls.start(a.chat, bob.publicKey, isVideo: false);
-    expect(a.end, CallEnd.notDelivered);
+    test('they say nowhere where they receive messages', () async {
+      final a = await phoneOf(alice, follows: {bob.publicKey});
+      final nobody = _signers.createWithNewKeyPair().publicKey;
+      await a.calls.start(a.chat, nobody, isVideo: false);
+      expect(a.end, CallEnd.unreachable);
+    });
+
+    test('their relay takes no calls', () async {
+      final a = await phoneOf(alice, follows: {bob.publicKey});
+      expect(await endWhen(a, 'blocked: no calls here'), CallEnd.takesNoCalls);
+      expect(await endWhen(a, 'pow: 16 bits'), CallEnd.takesNoCalls);
+    });
+
+    test('nobody listens on their relay', () async {
+      final a = await phoneOf(alice, follows: {bob.publicKey});
+      expect(await endWhen(a, 'mute: nobody listens'), CallEnd.noAnswer);
+    });
+
+    test('their relay may take the call later', () async {
+      final a = await phoneOf(alice, follows: {bob.publicKey});
+      expect(await endWhen(a, 'rate-limited: slow'), CallEnd.notDelivered);
+      expect(await endWhen(a, 'error: full'), CallEnd.notDelivered);
+    });
+
+    test('one of their relays is gone', () async {
+      final gone = MockRelay();
+      await gone.start();
+      relay.publish(
+        await bob.sign(
+          Nip01Event(
+            pubkey: bob.publicKey,
+            kind: 10050,
+            tags: [
+              ['relay', relay.url],
+              ['relay', gone.url],
+            ],
+            content: '',
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 1,
+          ),
+        ),
+      );
+      await gone.stop();
+      final a = await phoneOf(alice, follows: {bob.publicKey});
+      expect(await endWhen(a, 'blocked: no calls here'), CallEnd.takesNoCalls);
+      expect(await endWhen(a, 'mute: nobody listens'), CallEnd.noAnswer);
+    });
+
+    test('no relay answers', () async {
+      final a = await phoneOf(
+        alice,
+        follows: {bob.publicKey},
+        delays: const CallDelays(
+          delivery: Duration(seconds: 1),
+          ended: Duration(minutes: 1),
+        ),
+      );
+      await a.chat.dmRelaysFetcher.lookup(bob.publicKey);
+      relay.onMessage = (_, message) => message.first == 'EVENT';
+      await a.calls.start(a.chat, bob.publicKey, isVideo: false);
+      expect(a.end, CallEnd.notDelivered);
+    });
   });
 
   test('an event of a call is the one of NIP-AC', () {

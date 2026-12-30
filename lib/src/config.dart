@@ -50,6 +50,8 @@ const defaultMessageRelays = [ioliteRelay, 'wss://relay.nostrcheck.me'];
 /// long they keep a message is not known. Left out: those where the sender has
 /// to authenticate. One where the user keeps the data of the data keys is not
 /// offered.
+///
+/// The last four took no step of a call on 2026-12-30.
 const otherMessageRelays = [
   'wss://relay.nostr.buzz',
   'wss://relay.hivescope.xyz',
@@ -60,11 +62,11 @@ const otherMessageRelays = [
   'wss://wheat.oslim.dev',
   'wss://relay.budabit.club',
   'wss://relay.conduit.market',
+  'wss://relay.dreamith.to',
   'wss://relay.onosendai.tech',
   'wss://relay.lerants.com',
   'wss://relay.bitblocks.network',
   'wss://relay.psstpsst.chat',
-  'wss://relay.dreamith.to',
 ];
 
 /// Proposed to keep the data of the data keys, each run by another team:

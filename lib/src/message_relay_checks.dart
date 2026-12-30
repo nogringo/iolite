@@ -1,6 +1,8 @@
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 
+import 'calls/call_signals.dart';
+import 'publish_refusals.dart';
 import 'wrap_work.dart';
 
 enum MessageRelayVerdict {
@@ -31,7 +33,15 @@ enum MessageRelayVerdict {
 }
 
 /// The detail is what the relay said, empty when it said nothing.
-typedef MessageRelayCheck = ({MessageRelayVerdict verdict, String detail});
+///
+/// [refusesCalls] when it takes messages and no step of a call. It is not asked
+/// of a relay that fails the messages, nor of one that only takes those of its
+/// members: the devices of the identity would have to open the test.
+typedef MessageRelayCheck = ({
+  MessageRelayVerdict verdict,
+  String detail,
+  bool refusesCalls,
+});
 
 /// Finds out what relays do with the messages they get, by sending them one.
 ///
@@ -106,9 +116,15 @@ class MessageRelayChecks {
             unread.verdict != MessageRelayVerdict.membersOnly) {
           return unread;
         }
-        return await _leak(message, relay, outsider) ??
-            unread ??
-            _verdict(MessageRelayVerdict.protects);
+        final leak = await _leak(message, relay, outsider);
+        if (leak != null) return leak;
+        final (:verdict, :detail, refusesCalls: _) =
+            unread ?? _verdict(MessageRelayVerdict.protects);
+        return (
+          verdict: verdict,
+          detail: detail,
+          refusesCalls: await _refusesCalls(relay, recipient.publicKey),
+        );
       }
       if (refusal.verdict != MessageRelayVerdict.refuses &&
           refusal.verdict != MessageRelayVerdict.refusesAnonymous) {
@@ -212,6 +228,35 @@ class MessageRelayChecks {
         _verdict(MessageRelayVerdict.refusesAnonymous),
       _ => _verdict(MessageRelayVerdict.silent),
     };
+  }
+
+  /// Whether [relay] turns down a step of a call to [recipient], whose messages
+  /// it takes.
+  Future<bool> _refusesCalls(RelayUrl relay, String recipient) async {
+    final (:event, :key) = await wrapCallEvent(
+      callEvent(
+        CallSignalKind.hangup,
+        sender: recipient,
+        recipient: recipient,
+        callId: 'check',
+      ),
+      recipient: recipient,
+      signerFactory: signerFactory,
+    );
+    try {
+      final outcomes = await publishes
+          .publish(
+            event,
+            relays: [relay],
+            auth: AuthPolicy.allow(key),
+            timeout: timeout,
+          )
+          .done;
+      return refusesForGood(outcomes[relay]!);
+    } finally {
+      await relayManager.closeConnection(_connectionOf(key, relay));
+      await key.dispose();
+    }
   }
 
   /// Reads the messages of [recipient] as iolite reads those of the identity.
@@ -323,7 +368,7 @@ class MessageRelayChecks {
   static MessageRelayCheck _verdict(
     MessageRelayVerdict verdict, [
     String detail = '',
-  ]) => (verdict: verdict, detail: detail);
+  ]) => (verdict: verdict, detail: detail, refusesCalls: false);
 
   /// [verdict], unless [message] only says that the relay failed this time.
   static MessageRelayCheck _refusal(

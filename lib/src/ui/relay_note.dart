@@ -33,6 +33,10 @@ String noteWithDetail(AppLocalizations l10n, String note, String detail) {
 RelayNote messageRelayNote(AppLocalizations l10n, MessageRelayCheck check) {
   final detail = check.detail;
   return switch (check.verdict) {
+    MessageRelayVerdict.protects when check.refusesCalls => (
+      level: RelayNoteLevel.warning,
+      text: l10n.relayProtectsWithoutCalls,
+    ),
     MessageRelayVerdict.protects => (
       level: RelayNoteLevel.good,
       text: l10n.relayProtectsMessages,
