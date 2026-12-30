@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dostr_core/dostr_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
@@ -8,6 +9,8 @@ import '../chat/models.dart';
 import '../profiles.dart';
 import 'l10n.dart';
 import 'profile_widgets.dart';
+import 'relay_note.dart';
+import 'relay_tile.dart';
 
 /// Disabled until what it started ends.
 class TryAgainButton extends StatefulWidget {
@@ -97,22 +100,23 @@ class DeliveryNote extends StatelessWidget {
       ),
     );
 
+    List<String> missedAs(DeliveryState state) => [
+      for (final MapEntry(key: recipient, :value) in states.entries)
+        if (value == state) recipient,
+    ];
+
     Widget? problem(
-      DeliveryState state, {
-      required String toAll,
+      Iterable<String> missed, {
+      required String? toAll,
       required String Function(String names) toSome,
       required IconData icon,
       required Color color,
     }) {
-      final missed = [
-        for (final MapEntry(key: recipient, :value) in states.entries)
-          if (value == state) recipient,
-      ];
       if (missed.isEmpty) return null;
       return row(
         icon,
         color,
-        missed.length == recipients
+        toAll != null && missed.length == recipients
             ? line(toAll, color)
             : Names(
                 profiles: profiles,
@@ -151,17 +155,30 @@ class DeliveryNote extends StatelessWidget {
       );
     }
 
+    final failed = missedAs(DeliveryState.failed);
+    final refusals = {
+      if (!isNote)
+        for (final recipient in failed)
+          recipient: ?chat.deliveries.refusalsOf(message.id, recipient),
+    };
     final problems = [
       if (!isNote) ...[
         ?problem(
-          DeliveryState.failed,
+          refusals.keys,
+          toAll: recipients == 1 ? l10n.messageRefused : null,
+          toSome: l10n.messageRefusedFor,
+          icon: Icons.error_outline,
+          color: scheme.error,
+        ),
+        ?problem(
+          failed.where((recipient) => !refusals.containsKey(recipient)),
           toAll: l10n.messageNotSent,
           toSome: l10n.messageNotSentTo,
           icon: Icons.error_outline,
           color: scheme.error,
         ),
         ?problem(
-          DeliveryState.waiting,
+          missedAs(DeliveryState.waiting),
           toAll: l10n.messageWaiting,
           toSome: l10n.messageWaitingFor,
           icon: Icons.schedule,
@@ -172,6 +189,18 @@ class DeliveryNote extends StatelessWidget {
     final notes = [
       ...problems,
       if (problems.isEmpty && isLast) ?progress(),
+      if (refusals.isNotEmpty)
+        TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => _RefusalsDialog(
+              refusals: refusals,
+              profiles: profiles,
+              isGroup: recipients > 1,
+            ),
+          ),
+          child: Text(l10n.details),
+        ),
       if (problems.isNotEmpty || (isOnlyHere && chat.dataRelays.isNotEmpty))
         TryAgainButton(onPressed: onTryAgain),
     ];
@@ -181,6 +210,70 @@ class DeliveryNote extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 8,
       children: notes,
+    );
+  }
+}
+
+/// What the relays of each recipient answered to a message they refused.
+class _RefusalsDialog extends StatelessWidget {
+  final Map<String, Map<RelayUrl, String?>> refusals;
+  final Profiles profiles;
+  final bool isGroup;
+
+  const _RefusalsDialog({
+    required this.refusals,
+    required this.profiles,
+    required this.isGroup,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.messageNotSent),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            for (final MapEntry(key: recipient, value: answers)
+                in refusals.entries) ...[
+              if (isGroup)
+                Names(
+                  profiles: profiles,
+                  pubkeys: [recipient],
+                  builder: (name) =>
+                      Text(name, style: Theme.of(context).textTheme.titleSmall),
+                ),
+              for (final MapEntry(key: relay, value: answer) in answers.entries)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(shownRelay('$relay')),
+                    RelayNoteText((
+                      level: RelayNoteLevel.problem,
+                      text: answer == null
+                          ? l10n.relayNotAnswering
+                          : noteWithDetail(
+                              l10n,
+                              l10n.relayRefusedMessage,
+                              answer,
+                            ),
+                    )),
+                  ],
+                ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.close),
+        ),
+      ],
     );
   }
 }

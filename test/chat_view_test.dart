@@ -821,6 +821,176 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('a message the relays refuse says so, and what they answered', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done(), isTrue);
+    }
+
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    final list = (await tester.runAsync(
+      () => bob.sign(
+        Nip01Event(
+          pubkey: bob.publicKey,
+          kind: 10050,
+          tags: [
+            ['relay', relay.url],
+          ],
+          content: '',
+        ),
+      ),
+    ))!;
+    relay
+      ..publish(list)
+      ..rejectEventsWith = 'pow: 28 bits needed';
+    final conversation = chat.conversationWith({bob.publicKey});
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    final refused = find.text("Not sent: this person's servers refuse it");
+    await until(() => refused.evaluate().isNotEmpty);
+    expect(find.text('Not sent'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text(relay.url), findsOneWidget);
+    expect(find.text('Refused this message: 28 bits needed'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    relay.rejectEventsWith = null;
+    await tester.tap(find.text('Try again'));
+    await until(() => find.text('Sent').evaluate().isNotEmpty);
+    expect(refused, findsNothing);
+    expect(find.text('Details'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('a group names those whose relays refuse a message', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done(), isTrue);
+    }
+
+    const signers = Bip340SignerFactory();
+    final others = [
+      signers.createWithNewKeyPair(),
+      signers.createWithNewKeyPair(),
+    ];
+    await tester.runAsync(() async {
+      for (final other in others) {
+        relay.publish(
+          await other.sign(
+            Nip01Event(
+              pubkey: other.publicKey,
+              kind: 10050,
+              tags: [
+                ['relay', relay.url],
+              ],
+              content: '',
+            ),
+          ),
+        );
+      }
+    });
+    relay.rejectEventsWith = 'blocked: not today';
+    final conversation = chat.conversationWith({
+      for (final other in others) other.publicKey,
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: conversation,
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'hello both');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    final names = [for (final other in others) shortNpub(other.publicKey)];
+    await until(
+      () => find
+          .textContaining('their servers refuse it')
+          .evaluate()
+          .map((element) => (element.widget as Text).data!)
+          .any((text) => names.every(text.contains)),
+    );
+
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    for (final name in names) {
+      expect(
+        find.descendant(of: dialog, matching: find.text(name)),
+        findsOneWidget,
+      );
+    }
+    expect(find.text('Refused this message: not today'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('the last note to oneself says whether it is kept elsewhere', (
     tester,
   ) async {

@@ -378,6 +378,17 @@
       "names": {"type": "String"}
     }
   },
+  "messageRefused": "Not sent: this person's servers refuse it",
+  "@messageRefused": {
+    "description": "Under a message that no relay of its recipient takes, next to a button that shows what each one answered. For someone who does not know what a relay is"
+  },
+  "messageRefusedFor": "Not sent to {names}: their servers refuse it",
+  "@messageRefusedFor": {
+    "description": "The same in a group, for one or several of its members",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
   "messageWaiting": "Waiting to be sent",
   "@messageWaiting": {
     "description": "Under a message that no relay took yet"
@@ -949,6 +960,10 @@
   "relayWithholdsMessages": "Takes messages but does not give them back",
   "relayRefusesAnonymous": "Refuses messages when their sender does not authenticate",
   "relayRefusesMessages": "Refuses the messages sent to you",
+  "relayRefusedMessage": "Refused this message",
+  "@relayRefusedMessage": {
+    "description": "Under the address of a relay of someone the user writes to, before what it answered"
+  },
   "relayNotChecked": "Could not be checked",
   "relayNoteDetail": "{note}: {detail}",
   "@relayNoteDetail": {

@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
+import 'package:flutter/foundation.dart';
 
+import '../publish_refusals.dart';
 import '../storage/local_store.dart';
 
 enum DeliveryState {
@@ -12,7 +15,7 @@ enum DeliveryState {
   /// The queue still looks for a relay that takes it.
   waiting,
 
-  /// No relay took it, and the queue gave up.
+  /// No relay took it, and none is expected to.
   failed,
 }
 
@@ -22,6 +25,7 @@ class _Delivery {
   /// Whether it is one of the copies of a note: a single one is enough.
   final bool isCopy;
   DeliveryState state;
+  Map<RelayUrl, String?>? rejection;
   Timer? patience;
   StreamSubscription<QueuedPublish?>? watch;
 
@@ -78,6 +82,11 @@ class Deliveries {
   /// took it.
   String? wrapOf(String messageId, String recipient) =>
       _deliveries[messageId]?[recipient]?.wrapId;
+
+  /// What the relays of [recipient] answered when they refused [messageId], see
+  /// [rejectionOf]. Null when that is not why it did not reach them.
+  Map<RelayUrl, String?>? refusalsOf(String messageId, String recipient) =>
+      _deliveries[messageId]?[recipient]?.rejection;
 
   /// Follows again what was on its way when the app closed, for the messages
   /// that [isKept] knows. Of the notes and of what arrived, only [last] stay.
@@ -161,14 +170,12 @@ class Deliveries {
       if (record != null && record.ackedRelays.isNotEmpty) {
         return _onArrived(messageId, recipient, delivery);
       }
-      switch (record?.status) {
-        case QueuedPublishStatus.pending:
-          if (delivery.state == DeliveryState.failed) {
-            _setState(delivery, DeliveryState.waiting);
-          }
-        // without a record too: the queue drops those it gave up on long ago
-        default:
-          _setState(delivery, DeliveryState.failed);
+      final rejection = record == null ? null : rejectionOf(record);
+      // without a record too: the queue drops those it gave up on long ago
+      if (record?.status != QueuedPublishStatus.pending || rejection != null) {
+        _setState(delivery, DeliveryState.failed, rejection);
+      } else if (delivery.state == DeliveryState.failed) {
+        _setState(delivery, DeliveryState.waiting);
       }
     });
   }
@@ -188,9 +195,18 @@ class Deliveries {
     onChanged();
   }
 
-  void _setState(_Delivery delivery, DeliveryState state) {
-    if (_closed || delivery.state == state) return;
-    delivery.state = state;
+  void _setState(
+    _Delivery delivery,
+    DeliveryState state, [
+    Map<RelayUrl, String?>? rejection,
+  ]) {
+    if (_closed ||
+        delivery.state == state && mapEquals(delivery.rejection, rejection)) {
+      return;
+    }
+    delivery
+      ..state = state
+      ..rejection = rejection;
     if (state == DeliveryState.failed) delivery.patience?.cancel();
     onChanged();
   }

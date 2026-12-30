@@ -494,6 +494,12 @@ The random key of the wrap signs once the work is done, so the identity is not a
 
 The work takes a fraction of a second on a computer, longer for a long text, and as much again for each member of a group. The message shows once it is done. The steps of a call (kind 21059) do none.
 
+### A message the relays refuse
+
+A message reads as not sent as soon as nothing more is to be expected of the relays of its recipient: at least one refused it, and each of the others refused it too or did not answer three tries in a row, which takes about a minute. The user reads that the servers of this person refuse it, and "Details" shows each relay with its answer. A relay that asks to slow down, or that failed this once, may still take it: the message then waits, and so it does while no relay answers.
+
+The publish queue goes on asking the relays that did not refuse for good. When one of them takes the message in the end, it reads as sent.
+
 ### Rotation
 
 1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.

@@ -14,6 +14,26 @@ String? refusalIn(QueuedPublish record, RelayUrl relay) {
   return error == RelayFailureKind.authenticationFailed.name ? '' : error;
 }
 
+/// What each relay of [record] answered once no more is to be expected of them:
+/// some refused the event, and the others, null here, do not answer. Null while
+/// one may still take it. The queue goes on asking either way.
+Map<RelayUrl, String?>? rejectionOf(QueuedPublish record) {
+  if (record.pendingRelaySet != null) return null;
+  final answers = <RelayUrl, String?>{};
+  for (final relay in record.relays) {
+    // it wants to know who sends, which another key may tell it
+    if (record.identityRefusals.containsKey(relay)) return null;
+    final refusal = refusalIn(record, relay);
+    final rounds = record.unreachableRounds[relay] ?? 0;
+    if (refusal == null && rounds < _silentRounds) return null;
+    answers[relay] = refusal;
+  }
+  return answers.values.nonNulls.isEmpty ? null : answers;
+}
+
+/// About a minute, with the backoff of the queue.
+const _silentRounds = 3;
+
 /// Whether a relay turned an event down, and would again.
 bool refusesForGood(RelayPublishOutcome outcome) => switch (outcome.status) {
   RelayPublishStatus.refused => !_mayTakeLater.any(outcome.message.startsWith),
@@ -45,6 +65,7 @@ const _notRefusals = [
   'duplicate:',
   'replaced:',
   'deleted:',
+  'expired:',
 ];
 
 /// Which relays refuse the profile and the lists of an identity, from what
