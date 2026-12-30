@@ -69,13 +69,14 @@ class MainFlutterWindow: NSWindow {
   }
 
   /// The system moves the window by its headers, buttons included, and Flutter
-  /// would take the end of that for a click.
+  /// would take the end of that for a click. A resize from the left or the bottom
+  /// moves the origin too, but needs its real release: it follows the pointer.
   override func sendEvent(_ event: NSEvent) {
     if event.type == .leftMouseDown {
       originWhenPressed = frame.origin
     } else if event.type == .leftMouseUp, let origin = originWhenPressed {
       originWhenPressed = nil
-      if origin != frame.origin,
+      if origin != frame.origin, !inLiveResize,
         let drag = event.away(as: .leftMouseDragged),
         let release = event.away(as: .leftMouseUp)
       {
