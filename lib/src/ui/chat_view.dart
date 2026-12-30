@@ -1178,9 +1178,10 @@ class _ChatViewState extends State<ChatView> {
               padding: EdgeInsets.fromLTRB(8, headerGap, 16, headerGap),
               child: Row(
                 children: [
-                  if (widget.showBack)
-                    const BackButton()
-                  else
+                  if (widget.showBack) ...const [
+                    BackButton(),
+                    SizedBox(width: 4),
+                  ] else
                     const SizedBox(width: 8),
                   ConversationAvatar(
                     chat: _chat,
