@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
@@ -412,6 +414,29 @@ void main() {
     checks.forget();
     await verdict();
     expect(relay.received('EVENT'), hasLength(4));
+  });
+
+  test('a forgotten check that gives no verdict leaves the next one', () async {
+    final asked = Completer<void>();
+    late void Function() answer;
+    relay.onMessage = (client, message) {
+      if (message.first != 'EVENT') return false;
+      final id = (message[1] as Map)['id'];
+      answer = () => client.send(['OK', id, false, 'error: too busy']);
+      asked.complete();
+      return true;
+    };
+    final forgotten = verdict();
+    await asked.future;
+    checks.forget();
+    relay.onMessage = null;
+    expect(await verdict(), MessageRelayVerdict.exposes);
+    final sent = relay.received('EVENT').length;
+
+    answer();
+    expect(await forgotten, MessageRelayVerdict.unknown);
+    expect(await verdict(), MessageRelayVerdict.exposes);
+    expect(relay.received('EVENT'), hasLength(sent));
   });
 
   test('a relay that gave no verdict is asked again', () async {

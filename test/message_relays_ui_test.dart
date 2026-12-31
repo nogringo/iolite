@@ -44,11 +44,34 @@ class _Services implements Services {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Checks extends MessageRelayChecks {
+  /// Those that did not end, forgotten ones included: they use the relays.
+  final running = <Future<MessageRelayCheck>>{};
+
+  _Checks({
+    required super.relayManager,
+    required super.reqs,
+    required super.publishes,
+    required super.signerFactory,
+    required super.identity,
+    required super.onSendToIdentity,
+    super.timeout,
+  });
+
+  @override
+  Future<MessageRelayCheck> check(RelayUrl relay) {
+    final check = super.check(relay);
+    running.add(check);
+    check.whenComplete(() => running.remove(check)).ignore();
+    return check;
+  }
+}
+
 class _Session extends Session {
   _Session(super.services, super.account);
 
   @override
-  MessageRelayChecks get messageRelayChecks => _checks;
+  _Checks get messageRelayChecks => _checks;
 
   /// What the repair puts in the place of a relay.
   final offered = <String>[];
@@ -61,7 +84,7 @@ class _Session extends Session {
     forMessages: (recommended: offered, others: const []),
   );
 
-  late final _checks = MessageRelayChecks(
+  late final _checks = _Checks(
     relayManager: services.relayManager,
     reqs: RelayReqs(
       relayManager: services.relayManager,
@@ -139,6 +162,7 @@ void main() {
 
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
+    await until(tester, () => session.messageRelayChecks.running.isEmpty);
     var closed = false;
     unawaited(closeChat().whenComplete(() => closed = true));
     await until(tester, () => closed);
@@ -283,6 +307,43 @@ void main() {
     expect(refusal, findsNothing);
     expect(chat.messageRelayRefusals, isEmpty);
     expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a check that ends after the user tried again changes nothing', (
+    tester,
+  ) async {
+    final held = <void Function()>[];
+    safe.onMessage = (client, message) {
+      if (message.first != 'REQ') return false;
+      void close(String reason) => client.send(['CLOSED', message[1], reason]);
+      switch (client.authenticatedAs) {
+        case null:
+          close('auth-required: these are not yours');
+        case final reader when reader == chat.me:
+          close('restricted: members only');
+        default:
+          held.add(() => close('error: too busy'));
+      }
+      return true;
+    };
+    await show(tester, () => KeysScreen(session: session), on: [safe]);
+    await until(tester, () => chat.messageRelayRefusals.isNotEmpty);
+    await until(tester, () => held.isNotEmpty);
+    await unfold(tester);
+
+    _guard(safe);
+    await tester.tap(tryAgain);
+    await until(tester, () => protects.evaluate().isNotEmpty);
+    final running = session.messageRelayChecks.running;
+    expect(running, hasLength(1));
+
+    for (final answer in held) {
+      answer();
+    }
+    await until(tester, () => running.isEmpty);
+    await tester.pump();
+    expect(protects, findsOneWidget);
     await close(tester);
   });
 

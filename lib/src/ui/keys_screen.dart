@@ -742,6 +742,9 @@ mixin _RelayChecks<W extends StatefulWidget, T extends Object> on State<W> {
   /// What the check of each relay found, null while it runs.
   final _found = <RelayUrl, T?>{};
 
+  /// The last check of each relay: what an older one finds is out of date.
+  final _last = <RelayUrl, Future<T>>{};
+
   Future<T> _check(RelayUrl relay);
 
   bool _isChecking(List<RelayUrl> relays) =>
@@ -751,9 +754,11 @@ mixin _RelayChecks<W extends StatefulWidget, T extends Object> on State<W> {
     for (final relay in relays) {
       if (_found.containsKey(relay)) continue;
       _found[relay] = null;
+      final check = _last[relay] = _check(relay);
       unawaited(
-        _check(relay).then((found) {
-          if (mounted) setState(() => _found[relay] = found);
+        check.then((found) {
+          if (!mounted || _last[relay] != check) return;
+          setState(() => _found[relay] = found);
         }),
       );
     }

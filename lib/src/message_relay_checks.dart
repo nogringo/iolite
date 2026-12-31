@@ -62,7 +62,7 @@ class MessageRelayChecks {
   /// How long a relay may take to answer each step.
   final Duration timeout;
 
-  final _checks = <RelayUrl, Future<MessageRelayCheck>>{};
+  var _checks = <RelayUrl, Future<MessageRelayCheck>>{};
 
   MessageRelayChecks({
     required this.relayManager,
@@ -78,7 +78,8 @@ class MessageRelayChecks {
   Future<MessageRelayCheck> check(RelayUrl relay) =>
       _checks[relay] ??= _checkOnce(relay);
 
-  void forget() => _checks.clear();
+  /// A check that still runs keeps its own map, and leaves the next one alone.
+  void forget() => _checks = {};
 
   /// Whether no step of a call reaches the identity through [relays]. One that
   /// is silent while another refuses is down.
@@ -92,6 +93,7 @@ class MessageRelayChecks {
   }
 
   Future<MessageRelayCheck> _checkOnce(RelayUrl relay) async {
+    final checks = _checks;
     var isKept = false;
     try {
       final check = await _check(relay);
@@ -100,7 +102,7 @@ class MessageRelayChecks {
           check.verdict != MessageRelayVerdict.unknown;
       return check;
     } finally {
-      if (!isKept) _checks.remove(relay)?.ignore();
+      if (!isKept) checks.remove(relay)?.ignore();
     }
   }
 
