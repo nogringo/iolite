@@ -8,7 +8,7 @@ import '../chat/models.dart';
 import '../config.dart';
 import '../data_keys/data_events.dart';
 import '../data_keys/data_key_list.dart';
-import '../private_relays.dart';
+import '../data_keys/data_relay_lists.dart';
 import '../push/push_registration.dart';
 
 /// NIP-42.
@@ -24,7 +24,6 @@ final identityClient = _clientWith([
   _relayAuthKind,
   kFileAuthorizationKind,
   kDataKeyListKind,
-  kPrivateRelaysKind,
   kPushSubscriptionKind,
   kHttpAuthKind,
   for (final signal in CallSignalKind.values) signal.kind,
@@ -33,6 +32,7 @@ final identityClient = _clientWith([
 /// What iolite tells the bunker of a data key, which deletes what it replaces
 /// by itself.
 final dataClient = _clientWith([
+  kRelayListKind,
   kDataRecordKind,
   kDataStateKind,
   kDeletionKind,

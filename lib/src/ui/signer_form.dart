@@ -28,10 +28,16 @@ typedef PickedSigner = ({
   NostrSigner signer,
   BunkerPointer? bunker,
   List<NostrSigner> dataKeys,
+
+  /// iolite just made it, so no relay knows it.
+  bool isNew,
 });
 
-PickedSigner _picked(NostrSigner signer, {BunkerPointer? bunker}) =>
-    (signer: signer, bunker: bunker, dataKeys: const []);
+PickedSigner _picked(
+  NostrSigner signer, {
+  BunkerPointer? bunker,
+  bool isNew = false,
+}) => (signer: signer, bunker: bunker, dataKeys: const [], isNew: isNew);
 
 enum _Mode { choose, backup, import, bunker, openSigner, nostrConnect }
 
@@ -222,6 +228,7 @@ class _SignerFormState extends State<SignerForm> {
         signer: signers.first,
         bunker: null,
         dataKeys: signers.sublist(1),
+        isNew: false,
       );
     }
     // a whole backup may be pasted where one of its data keys is expected
@@ -512,8 +519,10 @@ class _SignerFormState extends State<SignerForm> {
     final nsec = Nsec(_created!.privateKey).encode();
     final use = _busy
         ? null
-        : () =>
-              _run(() async => _picked(_factory.create(_created!.privateKey)));
+        : () => _run(
+            () async =>
+                _picked(_factory.create(_created!.privateKey), isNew: true),
+          );
     return [
       Text(l10n.saveKeyBeforeContinue, style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),

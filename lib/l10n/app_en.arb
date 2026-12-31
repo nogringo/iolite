@@ -986,7 +986,7 @@
     }
   },
   "dataRelays": "Data relays",
-  "dataRelaysBody": "Where your data keys store their encrypted data. These are the private relays of your identity: other apps use them too.",
+  "dataRelaysBody": "Where your data keys store their encrypted data. Each key publishes this list itself, and anyone can read it.",
   "dataRelayRefuses": "Refuses your data key",
   "dataRelaysRefuseHelp": "If this relay is for its members, give it the npub of your data key, then try again. Otherwise, replace it.",
   "dataRelayForgets": "Does not keep your data",
@@ -1009,7 +1009,17 @@
   "recommendedDataRelaysBody": "iolite recommends these public relays. They see encrypted data and the key that signs it, not whose it is, except for one that also receives your messages, as the relay of iolite may.",
   "useTheseRelays": "Use these relays",
   "chooseOtherRelays": "Choose others",
-  "identityPublishesDataRelays": "Your identity publishes them, encrypted, as its private relays (NIP-37). Other apps that know this list use them too.",
+  "dataKeyPublishesDataRelays": "Your data key publishes them as its relay list (NIP-65), which anyone can read. The address of a relay that has your name in it would tell whose key it is.",
+  "publishRelaysNotice": "iolite needs your permission to make the addresses of your data relays public.",
+  "@publishRelaysNotice": {
+    "description": "Above the conversations, and in place of what the data relays are, while the user has not agreed"
+  },
+  "publishRelaysTitle": "Make these addresses public?",
+  "publishRelaysBody": "Your encrypted data is on these relays, and only you could see their addresses until now. Your data key has to publish them for your other devices to find your data. If one of them has your name in it, anyone can tell whose key it is.",
+  "publishRelays": "Make public",
+  "@publishRelays": {
+    "description": "Button that makes the addresses of the data relays public"
+  },
   "showQrCode": "Show QR code",
   "yourAddress": "Your address",
   "@yourAddress": {

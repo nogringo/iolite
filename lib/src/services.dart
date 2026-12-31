@@ -38,6 +38,7 @@ import 'chat/relay_watch.dart';
 import 'chat/wrap_keys.dart';
 import 'config.dart';
 import 'data_keys/data_key_list.dart';
+import 'data_keys/data_relay_lists.dart';
 import 'data_keys/data_signers.dart';
 import 'delays.dart';
 import 'deletions.dart';
@@ -875,7 +876,8 @@ enum SessionStatus {
   /// The identity has no data key of the `dm` scope yet.
   needsDataKey,
 
-  /// The identity has a data key, and no private relays to keep its data.
+  /// This device has a data key of the identity, and no relay list says where
+  /// it keeps its data.
   needsDataRelays,
 
   /// No relay answered, or the identity did not decrypt its list.
@@ -902,10 +904,15 @@ class Session extends ChangeNotifier {
   /// Why the status is [SessionStatus.unknown].
   SelfListUnknown<DataKeyList>? problem;
 
-  /// Why the private relays of the identity are not known, null when they are
-  /// or while they are looked up. What the data keys sign waits on this
-  /// device.
-  SelfListUnknown<PrivateRelays>? relaysProblem;
+  /// Why the data relays are not known, null when they are or while they are
+  /// looked up. What the data keys sign waits on this device.
+  SelfListUnknown<List<RelayUrl>>? relaysProblem;
+
+  /// The data relays that iolite does not offer and that only the private list
+  /// of the identity names, encrypted. The relay list of a data key would show
+  /// their addresses to all, so the user is asked first. The data goes there
+  /// meanwhile.
+  List<RelayUrl> relaysToConfirm = const [];
 
   LocalStore? _store;
 
@@ -913,7 +920,11 @@ class Session extends ChangeNotifier {
   NostrSigner? identity;
   DataSigners? dataSigners;
   SelfList<DataKeyList>? _lists;
-  SelfList<PrivateRelays>? _privateRelaysList;
+  DataRelayLists? _relayLists;
+
+  /// The private relays of the identity (NIP-37), where iolite kept the data
+  /// before the data keys had relay lists.
+  SelfList<List<RelayUrl>>? _privateRelays;
   ChatService? chat;
 
   /// Those of [services], under the names the identity gave people.
@@ -941,13 +952,14 @@ class Session extends ChangeNotifier {
   late final fileServerRepair = FileServerRepair(this);
   DataKeyList _list = const DataKeyList();
 
-  /// Hears of the versions of the lists of the identity that another app or
-  /// device publishes.
+  /// Hears of the versions of the list of the data keys that another device
+  /// publishes.
   RelayWatch? _listWatch;
   Future<void> _hearing = Future.value();
 
-  /// The private relays of the identity (NIP-37), null until they are known.
-  PrivateRelays? _privateRelays;
+  /// Where the data keys keep their data, null until it is known.
+  List<RelayUrl>? _dataRelays;
+  Future<void> _readingDataRelays = Future.value();
   bool _closed = false;
 
   /// Whether iolite made the identity or a data key, and the user did not say
@@ -990,6 +1002,12 @@ class Session extends ChangeNotifier {
   /// What is used when the identity has no relay list to go by.
   final List<RelayUrl> fallbacks;
 
+  /// Where the relay lists of the data keys are looked for.
+  final List<RelayUrl> dataKeyHomes;
+
+  /// Those a data key may name without asking the user.
+  final List<RelayUrl> offeredDataRelays;
+
   Session(
     this.services,
     this.account, {
@@ -999,9 +1017,19 @@ class Session extends ChangeNotifier {
     this.delays = const Delays(),
     List<RelayUrl>? indexers,
     List<RelayUrl>? fallbacks,
+    List<RelayUrl>? dataKeyHomes,
+    List<RelayUrl>? offeredDataRelays,
   }) : pubkey = account.publicKey,
        indexers = indexers ?? defaultIndexerRelays,
-       fallbacks = fallbacks ?? fallbackRelays.map(RelayUrl.parse).toList();
+       fallbacks = fallbacks ?? fallbackRelays.map(RelayUrl.parse).toList(),
+       dataKeyHomes =
+           dataKeyHomes ?? dataKeyHomeRelays.map(RelayUrl.parse).toList(),
+       offeredDataRelays =
+           offeredDataRelays ??
+           [
+             ...recommendedDataRelays,
+             ...otherDataRelays,
+           ].map(RelayUrl.parse).toList();
 
   String get _storeName => 'iolite_$pubkey';
 
@@ -1079,7 +1107,7 @@ class Session extends ChangeNotifier {
     ),
     store: ChatStore(_store!),
     list: list,
-    dataRelays: _privateRelays?.relays ?? const [],
+    dataRelays: _dataRelays ?? const [],
     delays: delays,
     schedulerIndexers: indexers,
     fallbacks: fallbacks,
@@ -1114,7 +1142,18 @@ class Session extends ChangeNotifier {
     for (final key in dataKeys) {
       await signers.add(key);
     }
-    final privateRelays = _privateRelaysList = SelfList(
+    final relayLists = _relayLists = DataRelayLists(
+      store: store,
+      relayManager: services.relayManager,
+      reqs: services.reqs,
+      queue: services.queue,
+      account: pubkey,
+      homes: dataKeyHomes,
+      signerOf: signers.signerOf,
+      onChanged: _useDataRelays,
+    );
+    await relayLists.open();
+    final privateRelays = _privateRelays = SelfList(
       store: store,
       table: Tables.privateRelays,
       identity: identity,
@@ -1127,8 +1166,7 @@ class Session extends ChangeNotifier {
       ),
       events: _events,
       fallbacks: fallbacks,
-      parse: PrivateRelays.fromJsonString,
-      write: (list) => list.toJsonString(),
+      parse: privateRelaysIn,
     );
     relayList = RelayListEditor(
       identity: identity,
@@ -1182,9 +1220,9 @@ class Session extends ChangeNotifier {
 
     if (isNew) {
       await _setBackupDue('');
-      await privateRelays.publish(
-        PrivateRelays(recommendedDataRelays.map(RelayUrl.parse).toList()),
-      );
+      for (final key in dataKeys) {
+        await relayLists.write(key, _recommended);
+      }
       await lists.publish(
         DataKeyList(
           keys: [
@@ -1193,18 +1231,22 @@ class Session extends ChangeNotifier {
           ],
         ),
       );
+      await relayLists.send();
     }
     _backupDue = await store.read(Tables.dataKeyList, _backupDueKey);
     _nameDeclined =
         await store.read(Tables.dataKeyList, _nameDeclinedKey) != null;
-    _privateRelays = await privateRelays.cached();
+    if (await privateRelays.cached() case final former?
+        when former.isNotEmpty) {
+      _dataRelays = former;
+    }
     final cached = await lists.cached();
     if (cached != null) await _apply(cached);
     // after what they say now, or both would ask the identity
     unawaited(refresh().then((_) => _watchLists()));
   }
 
-  /// Follows the lists of the identity where it publishes them.
+  /// Follows the list of the data keys where the identity publishes it.
   Future<void> _watchLists() async {
     if (_closed) return;
     final relays = switch (await services.nip65.lookup(pubkey)) {
@@ -1218,10 +1260,7 @@ class Session extends ChangeNotifier {
       relayManager: services.relayManager,
       reqs: services.reqs,
       relays: relays,
-      filter: Filter(
-        kinds: [kDataKeyListKind, kPrivateRelaysKind],
-        authors: [pubkey],
-      ),
+      filter: Filter(kinds: [kDataKeyListKind], authors: [pubkey]),
       auth: const AuthPolicy.never(),
       onEvent: (event) => _hearing = _hearing.then((_) => _hearOf(event)),
     )..open();
@@ -1231,16 +1270,11 @@ class Session extends ChangeNotifier {
   Future<void> _hearOf(Nip01Event event) async {
     if (_closed) return;
     try {
-      if (event.kind == kPrivateRelaysKind) {
-        if (status == SessionStatus.needsDataKey) return;
-        final state = await _privateRelaysList!.take(event);
-        if (state != null && !_closed) _takeDataRelays(state);
-        return;
-      }
       final state = await _lists!.take(event);
       // one it does not read changes nothing to what goes on
       if (state case SelfListFound(:final list) when !_closed) {
         await _apply(list);
+        await _findDataRelays();
       }
     } catch (_) {
       // the session closed meanwhile, or the next launch reads it
@@ -1271,12 +1305,13 @@ class Session extends ChangeNotifier {
   void wake() {
     chat?.reconnect();
     _listWatch?.retryNow();
+    _relayLists?.retryNow();
     if ((problem ?? relaysProblem)?.problem == SelfListProblem.relaysNotRead) {
       unawaited(refresh());
     }
   }
 
-  /// Reads the data keys and the private relays again from the relays.
+  /// Reads the data keys and their relay lists again from the relays.
   Future<void> refresh() async {
     final lists = _lists;
     if (lists == null || _closed) return;
@@ -1314,52 +1349,187 @@ class Session extends ChangeNotifier {
     _set(SessionStatus.needsDataKey);
   }
 
+  /// Asks where the data keys keep their data, and gives a relay list to those
+  /// of this device that have none.
   Future<void> refreshDataRelays() async {
-    final state = await _privateRelaysList!.refresh();
-    if (!_closed) _takeDataRelays(state);
+    await _readDataRelays();
   }
 
-  void _takeDataRelays(SelfListState<PrivateRelays> state) {
-    relaysProblem = null;
-    switch (state) {
-      case SelfListFound(:final list):
-        _privateRelays = list;
-      case SelfListMissing():
-        _privateRelays = const PrivateRelays([]);
-      case SelfListUnknown():
-        relaysProblem = state;
+  /// The same when a data key has no relay list that this device knows.
+  Future<void> _findDataRelays() async {
+    final keys = _list.trustedPubkeysOf(kDmScope);
+    if (keys.any((key) => _relayLists!.relaysOf(key) == null)) {
+      await refreshDataRelays();
     }
-    _useDataRelays();
   }
 
-  /// Announces [relays] as the private relays of the identity, and moves the
-  /// data there. One identity encryption and one signature.
+  /// One at a time, or a data key would sign two lists. Gives why the list of a
+  /// data key of this device was not read.
+  Future<SelfListUnknown<List<RelayUrl>>?> _readDataRelays() {
+    final reading = _readingDataRelays.then((_) => _askForDataRelays());
+    _readingDataRelays = reading.then((_) {}, onError: (_) {});
+    return reading;
+  }
+
+  Future<SelfListUnknown<List<RelayUrl>>?> _askForDataRelays() async {
+    final lists = _relayLists;
+    final keys = _list.trustedPubkeysOf(kDmScope).toList();
+    if (lists == null || _closed || keys.isEmpty) return null;
+    final states = Map.fromIterables(
+      keys,
+      await Future.wait(keys.map(lists.refresh)),
+    );
+    if (_closed) return null;
+    final unread = [
+      for (final MapEntry(key: pubkey, value: state) in states.entries)
+        if (dataSigners!.has(pubkey) || !_reachesDataKey)
+          if (state case final SelfListUnknown<List<RelayUrl>> state) state,
+    ].firstOrNull;
+    final unlisted = [
+      for (final MapEntry(key: pubkey, value: state) in states.entries)
+        if (state is SelfListMissing) ?dataSigners!.signerOf(pubkey),
+    ];
+    var problem = unread;
+    if (unlisted.isNotEmpty) {
+      switch (await _relaysOfTheOthers()) {
+        case SelfListFound(list: final relays) when relays.isNotEmpty:
+          if (_maySay(relays)) {
+            await _listRelays(relays, unlisted);
+          } else {
+            _dataRelays = relays;
+          }
+        case final SelfListUnknown<List<RelayUrl>> state:
+          problem ??= state;
+        default:
+          break;
+      }
+      if (_closed) return null;
+    }
+    final isKnown =
+        _listedRelays != null || (_dataRelays ?? const []).isNotEmpty;
+    relaysProblem = isKnown ? null : problem;
+    if (!isKnown) _dataRelays = problem == null ? const [] : null;
+    _useDataRelays();
+    return unread;
+  }
+
+  /// Where a data key without a relay list keeps its data: where the others do,
+  /// on the private relays of the identity, as iolite did before, or where it
+  /// went until now.
+  Future<SelfListState<List<RelayUrl>>> _relaysOfTheOthers() async {
+    if (_listedRelays case final relays? when relays.isNotEmpty) {
+      return SelfListFound(relays);
+    }
+    final former = await _privateRelays!.refresh();
+    return switch ((former, _dataRelays)) {
+      (SelfListFound(list: [_, ...]) || SelfListUnknown(), _) => former,
+      (_, final relays?) when relays.isNotEmpty => SelfListFound(relays),
+      _ => former,
+    };
+  }
+
+  /// Whether a data key may name [relays] now. Otherwise the user is asked.
+  bool _maySay(List<RelayUrl> relays) {
+    final known = {...offeredDataRelays, ..._relayLists!.named};
+    relaysToConfirm = [
+      for (final relay in relays)
+        if (!known.contains(relay)) relay,
+    ];
+    return relaysToConfirm.isEmpty;
+  }
+
+  /// Has [dataKeys] keep their data on [relays], and say so. The relays are
+  /// used even when a signer refuses: it is asked again at the next launch.
+  Future<void> _listRelays(
+    List<RelayUrl> relays,
+    List<NostrSigner> dataKeys,
+  ) async {
+    _dataRelays = relays;
+    try {
+      for (final key in dataKeys) {
+        await _relayLists!.write(key, relays);
+      }
+    } on SignerRequestException {
+      // this device knows them
+    }
+    await _relayLists!.send();
+  }
+
+  bool get _reachesDataKey =>
+      _list.trustedPubkeysOf(kDmScope).any(dataSigners!.has);
+
+  /// What the relay lists of the data keys name together, null while none is
+  /// known. Once this device reaches a data key, the others do not count: the
+  /// user could not change their lists here.
+  List<RelayUrl>? get _listedRelays {
+    final keys = _list.trustedPubkeysOf(kDmScope);
+    final lists = [
+      for (final key in _reachesDataKey ? keys.where(dataSigners!.has) : keys)
+        ?_relayLists!.relaysOf(key),
+    ];
+    return lists.isEmpty ? null : {for (final list in lists) ...list}.toList();
+  }
+
+  static final _recommended = List<RelayUrl>.unmodifiable(
+    recommendedDataRelays.map(RelayUrl.parse),
+  );
+
+  /// Has the data keys of this device keep their data on [relays], and moves it
+  /// there. One signature of each.
   ///
-  /// Throws a [RelayListNotReadException] when what the list says is unknown:
-  /// rewriting it then would erase it.
+  /// Throws a [RelayListNotReadException] when what their lists say is unknown:
+  /// new ones would replace them.
   Future<void> setDataRelays(List<RelayUrl> relays) async {
-    await refreshDataRelays();
-    final current = _privateRelays;
-    if (current == null) {
-      throw RelayListNotReadException(relaysProblem?.detail ?? '');
+    await _readListsToChange();
+    await _changeLists(relays);
+  }
+
+  /// Has the data keys of this device name the relays they already use, once
+  /// the user agreed to show the addresses of [relaysToConfirm]. Throws as
+  /// [setDataRelays] does.
+  Future<void> confirmDataRelays() async {
+    final agreed = relaysToConfirm;
+    await _readListsToChange();
+    // another device may have changed them meanwhile
+    if (relaysToConfirm.isEmpty || !listEquals(relaysToConfirm, agreed)) return;
+    await _changeLists(_dataRelays!);
+  }
+
+  Future<void> _readListsToChange() async {
+    final unread = await _readDataRelays();
+    if (unread != null) throw RelayListNotReadException(unread.detail);
+  }
+
+  Future<void> _changeLists(List<RelayUrl> relays) async {
+    for (final key in _list.trustedPubkeysOf(kDmScope)) {
+      if (dataSigners!.signerOf(key) case final signer?) {
+        await _relayLists!.write(signer, relays);
+      }
     }
-    final next = current.withRelays(relays);
-    await _privateRelaysList!.publish(next);
-    _privateRelays = next;
+    await _relayLists!.send();
     _useDataRelays();
+  }
+
+  void _takeListedRelays() {
+    if (_listedRelays case final relays?) {
+      _dataRelays = relays;
+      relaysProblem = null;
+      relaysToConfirm = const [];
+    }
   }
 
   void _useDataRelays() {
     final current = chat;
-    if (current == null || _closed) return;
-    current.setDataRelays(_privateRelays?.relays ?? const []);
+    if (current == null || _closed || _list.keysOf(kDmScope).isEmpty) return;
+    _takeListedRelays();
+    current.setDataRelays(_dataRelays ?? const []);
     _set(_statusWithKeys);
   }
 
-  /// The status once the identity has a data key. Nothing waits for private
-  /// relays that could not be read.
-  SessionStatus get _statusWithKeys => switch (_privateRelays) {
-    PrivateRelays(relays: []) => SessionStatus.needsDataRelays,
+  /// The status once the identity has a data key. Nothing waits for data relays
+  /// that could not be read.
+  SessionStatus get _statusWithKeys => switch (_dataRelays) {
+    [] when _reachesDataKey => SessionStatus.needsDataRelays,
     null when relaysProblem == null => SessionStatus.loading,
     _ => SessionStatus.ready,
   };
@@ -1371,10 +1541,12 @@ class Session extends ChangeNotifier {
       _set(SessionStatus.needsDataKey);
       return;
     }
-    final wasWaiting = status == SessionStatus.needsDataKey;
+    _takeListedRelays();
+    _relayLists!.follow(list.trustedPubkeysOf(kDmScope));
     final current = chat;
     if (current != null) {
       current.updateList(list);
+      current.setDataRelays(_dataRelays ?? const []);
     } else {
       final started = chat = _chatWith(list);
       unawaited(started.start());
@@ -1390,9 +1562,6 @@ class Session extends ChangeNotifier {
       }
     }
     _set(_statusWithKeys);
-    if (wasWaiting && status == SessionStatus.loading) {
-      await refreshDataRelays();
-    }
   }
 
   /// Has others write to the identity on the recommended relays, when it never
@@ -1428,15 +1597,22 @@ class Session extends ChangeNotifier {
       await _apply(_list);
       return refreshDataRelays();
     }
-    await _ensureDataRelays();
-    final held = [
-      for (final signer in dataSigners!.all)
-        DataKey(pubkey: signer.publicKey, scope: kDmScope),
-    ];
+    final held = dataSigners!.all.toList();
     if (held.isNotEmpty) {
-      return _publish(held.fold(_list, (list, key) => list.withKey(key)));
+      for (final signer in held) {
+        await _placeDataOf(signer);
+      }
+      return _publishKeys(
+        [
+          for (final signer in held)
+            DataKey(pubkey: signer.publicKey, scope: kDmScope),
+        ].fold(_list, (list, key) => list.withKey(key)),
+      );
     }
-    await addDataKey(services.signerFactory.createWithNewKeyPair());
+    await addDataKey(
+      services.signerFactory.createWithNewKeyPair(),
+      isNew: true,
+    );
     await _setBackupDue(_dataKeyOnly);
     notifyListeners();
   });
@@ -1445,7 +1621,6 @@ class Session extends ChangeNotifier {
   Future<void> setUpDataKey(NostrSigner signer, {BunkerPointer? bunker}) =>
       _settingUp(() async {
         if (!await _readListBeforeSetUp()) return signer.dispose();
-        await _ensureDataRelays();
         await addDataKey(signer, bunker: bunker);
       });
 
@@ -1466,28 +1641,53 @@ class Session extends ChangeNotifier {
     return true;
   }
 
-  /// When the identity has no private relays, its data goes to the recommended
-  /// ones: one more identity encryption and signature. Before the first data
-  /// key, or the key alone would show the screen that asks for relays.
-  Future<void> _ensureDataRelays() async {
-    await refreshDataRelays();
-    if (_privateRelays case final current? when current.relays.isEmpty) {
-      final next = current.withRelays(
-        recommendedDataRelays.map(RelayUrl.parse).toList(),
-      );
-      await _privateRelaysList!.publish(next);
-      _privateRelays = next;
+  /// Has [signer], a data key the list is about to name, keep its data with the
+  /// others, or on the recommended relays, unless its relay list says where it
+  /// does. One that [isNew] has none to look for. It gets no list while the
+  /// user has to confirm the relays.
+  ///
+  /// [_publishKeys] sends its relay list, once the identity named it.
+  Future<void> _placeDataOf(NostrSigner signer, {bool isNew = false}) async {
+    final lists = _relayLists!;
+    var relays = _dataRelays ?? const <RelayUrl>[];
+    if (!isNew) {
+      var state = await lists.refresh(signer.publicKey);
+      if (state is SelfListFound) return;
+      if (state is SelfListMissing) state = await _relaysOfTheOthers();
+      switch (state) {
+        case SelfListFound(:final list):
+          relays = list;
+        case SelfListMissing():
+          break;
+        case SelfListUnknown():
+          // asked again at the next launch
+          if (relays.isEmpty) {
+            _dataRelays = null;
+            relaysProblem = state;
+          }
+          return;
+      }
     }
+    if (relays.isEmpty) relays = _recommended;
+    if (_maySay(relays)) return lists.write(signer, relays);
+    _dataRelays = relays;
+    relaysProblem = null;
   }
 
   /// Announces a new active `dm` key in the list and keeps its signer here.
-  /// One identity encryption and one signature.
-  Future<void> addDataKey(NostrSigner signer, {BunkerPointer? bunker}) async {
+  /// One identity encryption and one signature, and one signature of the key
+  /// for its relay list.
+  Future<void> addDataKey(
+    NostrSigner signer, {
+    BunkerPointer? bunker,
+    bool isNew = false,
+  }) async {
     final pubkey = signer.publicKey;
     final wasHeld = dataSigners!.has(pubkey);
     await dataSigners!.add(signer);
     try {
-      await _publish(
+      await _placeDataOf(signer, isNew: isNew);
+      await _publishKeys(
         _list.withKey(
           DataKey(pubkey: pubkey, scope: kDmScope),
           bunker: bunker,
@@ -1495,7 +1695,10 @@ class Session extends ChangeNotifier {
       );
     } on SignerRequestException {
       // [setUp] would take it for a key of the user
-      if (!wasHeld) await dataSigners!.remove(pubkey);
+      if (!wasHeld) {
+        await _relayLists!.forget(pubkey);
+        await dataSigners!.remove(pubkey);
+      }
       rethrow;
     }
   }
@@ -1508,17 +1711,20 @@ class Session extends ChangeNotifier {
     }
     await dataSigners!.add(signer);
     await _apply(_list);
+    await _findDataRelays();
   }
 
   /// Moves the data of [oldPubkey] to [newSigner], then has the old key ask
-  /// the data relays to forget it (NIP-62), and to delete what this device
-  /// knows of it when they do not follow such a request.
+  /// the relays that have its data or its relay list to forget it (NIP-62), and
+  /// to delete what this device knows of it when they do not follow such a
+  /// request.
   ///
   /// Whoever held the old key keeps what they already downloaded.
   Future<void> rotate(
     String oldPubkey,
     NostrSigner newSigner, {
     BunkerPointer? bunker,
+    bool isNew = false,
   }) async {
     final oldSigner = dataSigners!.signerOf(oldPubkey);
     if (oldSigner == null) {
@@ -1528,7 +1734,8 @@ class Session extends ChangeNotifier {
         .keysOf(kDmScope)
         .firstWhere((key) => key.pubkey == oldPubkey);
     await dataSigners!.add(newSigner);
-    await _publish(
+    await _placeDataOf(newSigner, isNew: isNew);
+    await _publishKeys(
       _list
           .withKey(old.retiring())
           .withKey(
@@ -1539,16 +1746,9 @@ class Session extends ChangeNotifier {
     final service = chat!;
     await service.copyTo(dataSigners!.signerOf(newSigner.publicKey)!);
 
-    final relays = service.dataRelays;
-    if (relays.isNotEmpty) {
-      final request = await signVanishRequest(
-        oldSigner,
-        relays,
-        unaware: await relaysUnawareOfVanish(relays, services.relayInfo),
-        known: await service.outbox.targetsBy(oldPubkey),
-      );
+    for (final request in await _vanishRequestsOf(oldSigner)) {
       for (final (event, relays) in [
-        (request.event, relays),
+        (request.event, request.relays),
         for (final deletion in request.deletions)
           (deletion, request.unaware.toList()),
       ]) {
@@ -1559,8 +1759,35 @@ class Session extends ChangeNotifier {
         );
       }
     }
-    await _publish(_list.withoutKey(oldPubkey, kDmScope));
+    await _publishKeys(_list.withoutKey(oldPubkey, kDmScope));
     await dataSigners!.remove(oldPubkey);
+    await _relayLists!.forget(oldPubkey);
+  }
+
+  /// Those of a data key: one for the relays that have its data, and one for
+  /// the others that have its relay list, which learn nothing of the data.
+  Future<List<VanishRequest>> _vanishRequestsOf(NostrSigner dataKey) async {
+    final pubkey = dataKey.publicKey;
+    final dataRelays = _dataRelays ?? const <RelayUrl>[];
+    final list = _relayLists!.targetsOfList(pubkey);
+    final homes = [
+      if (list.isNotEmpty)
+        for (final home in dataKeyHomes)
+          if (!dataRelays.contains(home)) home,
+    ];
+    return [
+      for (final (relays, known) in [
+        (dataRelays, [...list, ...?await chat?.outbox.targetsBy(pubkey)]),
+        (homes, list),
+      ])
+        if (relays.isNotEmpty)
+          await signVanishRequest(
+            dataKey,
+            relays,
+            unaware: await relaysUnawareOfVanish(relays, services.relayInfo),
+            known: known,
+          ),
+    ];
   }
 
   /// The requests to vanish (NIP-62) of the identity, first, and of the data
@@ -1577,11 +1804,7 @@ class Session extends ChangeNotifier {
       ...indexers,
       ...fallbacks,
     }.toList();
-    final dataRelays = _privateRelays?.relays ?? const <RelayUrl>[];
-    final (unaware, unawareOfData) = await (
-      relaysUnawareOfVanish(relays, services.relayInfo),
-      relaysUnawareOfVanish(dataRelays, services.relayInfo),
-    ).wait;
+    final unaware = await relaysUnawareOfVanish(relays, services.relayInfo);
     return [
       await signVanishRequest(
         account,
@@ -1590,14 +1813,8 @@ class Session extends ChangeNotifier {
         unaware: unaware,
         known: unaware.isEmpty ? const [] : await _knownOnRelays(unaware),
       ),
-      if (dataRelays.isNotEmpty)
-        for (final signer in [...?dataSigners?.all])
-          await signVanishRequest(
-            signer,
-            dataRelays,
-            unaware: unawareOfData,
-            known: await chat?.outbox.targetsBy(signer.publicKey) ?? const [],
-          ),
+      for (final signer in [...?dataSigners?.all])
+        ...await _vanishRequestsOf(signer),
     ];
   }
 
@@ -1661,9 +1878,11 @@ class Session extends ChangeNotifier {
     return result;
   }
 
-  Future<void> _publish(DataKeyList list) async {
+  /// Names the data keys of [list], then publishes the relay lists they signed.
+  Future<void> _publishKeys(DataKeyList list) async {
     await _lists!.publish(list);
     await _apply(list);
+    await _relayLists!.send();
   }
 
   void _set(SessionStatus next, {SelfListUnknown<DataKeyList>? problem}) {
@@ -1678,6 +1897,7 @@ class Session extends ChangeNotifier {
   Future<List<NostrSigner>> close({bool erases = false}) async {
     _closed = true;
     await _listWatch?.close();
+    await _relayLists?.close();
     await chat?.close();
     final left = erases ? dataSigners?.release() : null;
     await dataSigners?.dispose();

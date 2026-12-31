@@ -10,9 +10,9 @@ import '../publish_refusals.dart';
 import '../storage/local_store.dart';
 import 'data_events.dart';
 
-/// Sends what the data keys sign to the private relays of the identity, and
-/// keeps it on this device: a relay that joins the list gets the same events,
-/// without asking a signer or the relays that left.
+/// Sends what the data keys sign to the data relays, and keeps it on this
+/// device: a relay that joins the list gets the same events, without asking a
+/// signer or the relays that left.
 class DataOutbox {
   final LocalStore store;
   final PublishQueue queue;

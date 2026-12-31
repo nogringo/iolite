@@ -4,18 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import '../config.dart';
 import '../services.dart';
 import 'centered_scroll.dart';
+import 'data_relays_dialog.dart';
 import 'form_widgets.dart';
 import 'identity_menu.dart';
 import 'l10n.dart';
 import 'pending_requests.dart';
-import 'relay_note.dart';
 import 'relay_tile.dart';
-import 'relays_dialog.dart';
 import 'theme.dart';
 import 'window_header.dart';
 
-/// The identity has no private relays (NIP-37) yet: the user picks where
-/// their data goes.
+/// No relay list says where the data key of this device keeps its data: the
+/// user picks where it goes.
 class DataRelaysScreen extends StatefulWidget {
   final Session session;
 
@@ -46,25 +45,6 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  void _chooseOthers() {
-    final l10n = context.l10n;
-    final messageRelays = _session.chat?.identityRelays ?? const <RelayUrl>[];
-    showRelaysDialog(
-      context,
-      services: _session.services,
-      title: l10n.dataRelays,
-      helper: l10n.chooseDataRelaysAdvice,
-      initial: const [],
-      offered: {
-        l10n.recommendedRelays: apartFrom(messageRelays, recommendedDataRelays),
-      },
-      folded: {l10n.otherDataRelays: apartFrom(messageRelays, otherDataRelays)},
-      check: (relay) =>
-          noteIfSilent(_session.services.relayManager, relay, l10n),
-      onSave: _session.setDataRelays,
-    );
   }
 
   @override
@@ -114,7 +94,14 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
                       child: Text(l10n.useTheseRelays),
                     ),
                     TextButton(
-                      onPressed: _busy ? null : _chooseOthers,
+                      onPressed: _busy
+                          ? null
+                          : () => showDataRelaysDialog(
+                              context,
+                              _session,
+                              helper: l10n.chooseDataRelaysAdvice,
+                              initial: const [],
+                            ),
                       child: Text(l10n.chooseOtherRelays),
                     ),
                   ],
@@ -129,7 +116,7 @@ class _DataRelaysScreenState extends State<DataRelaysScreen> {
                 ],
                 const SizedBox(height: 16),
                 Text(
-                  l10n.identityPublishesDataRelays,
+                  l10n.dataKeyPublishesDataRelays,
                   style: theme.textTheme.bodySmall,
                 ),
               ],

@@ -28,6 +28,7 @@ import 'conversation_actions.dart';
 import 'conversation_dialog.dart';
 import 'copy_button.dart';
 import 'data_key_dialog.dart';
+import 'data_relays_dialog.dart';
 import 'edit_profile_screen.dart';
 import 'file_widgets.dart';
 import 'form_widgets.dart';
@@ -611,6 +612,14 @@ class _HomeScreenState extends State<HomeScreen> {
           text: l10n.dataRelaysUnreadNotice,
           action: l10n.tryAgain,
           onAction: widget.session.refreshDataRelays,
+        )
+      // before a repair, which would publish them
+      else if (widget.session.relaysToConfirm.isNotEmpty)
+        _Notice(
+          axis: KeyAxis.data,
+          text: l10n.publishRelaysNotice,
+          action: l10n.details,
+          onAction: () => showConfirmDataRelaysDialog(context, widget.session),
         )
       else if (_chat.dataRelayRefusals.isNotEmpty ||
           _chat.forgetfulDataRelays.isNotEmpty ||

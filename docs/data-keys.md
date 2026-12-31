@@ -19,7 +19,7 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Deletion of a gift wrap the identity received (kind 5) | identity | NIP-59 gives it to the one the wrap is for |
 | Request to the message relays to wake a device (kind 30390) | identity | They give the messages of the identity to nobody else |
 | Data key list | identity | Only the identity may announce or rotate data keys |
-| Private relay list (kind 10013) | identity | It is the list of the identity, shared with its other apps |
+| Relay list of a data key (kind 10002) | data | It says where that key keeps its data, and costs the identity nothing |
 | Report of an account (kind 1984) | identity | Relays and other apps weigh a report by who signed it |
 | Profile (kind 0) | identity | Others read it |
 | Upload of the profile picture (Blossom authorization, kind 24242) | identity | The profile names the picture, so a data key that uploaded it would be tied to the identity |
@@ -36,7 +36,7 @@ This document fixes four things: the event that lists the data keys, the relays 
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 | NIP-42 auth to read the gift wraps of the identity | identity | Relays serve them to their recipient alone |
 
-The identity is asked for eight things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, private relays, DM relays, inbox servers, file servers), signing a report, rewriting its profile, having its message relays wake a device, and reading the files sent to its inbox servers.
+The identity is asked for eight things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, relay list, DM relays, inbox servers, file servers), signing a report, rewriting its profile, having its message relays wake a device, and reading the files sent to its inbox servers.
 
 ## The data key list
 
@@ -89,9 +89,22 @@ A `retiring` key is still read but no longer written. It leaves the list once it
 
 ## Where the data lives
 
-The data keys write and read on the private relays of the identity: the kind 10013 of NIP-37, a replaceable event whose content is a list of `["relay", "<url>"]` tags that the identity encrypts to itself. It is published to the NIP-65 write relays of the identity. There is no relay list per data key, and no fallback to another list. The relays are the same for every data key and every scope, and the other apps of the user that follow NIP-37 use them too.
+Each data key says where it keeps its data as any Nostr author does, with a relay list of its own: a kind 10002 (NIP-65), which it signs.
 
-A relay that keeps this data has to take events from a key nobody follows, and to keep a kind 78 for good. Many public relays do not: `relay.primal.net` drops a kind 78 within three weeks, and others serve a long history only to the accounts they trust. iolite recommends three: its own, `inbox.iolite.uid.ovh`, then `relay.ditto.pub` and `relay.satlantis.io`. The last two still served kinds 78 and 30078 of more than 200 days on 2026-12-21. They also support NIP-40, which erases the copies that disappear, and take the deletions of a data key (NIP-09).
+```json
+{
+  "kind": 10002,
+  "pubkey": "<data pubkey>",
+  "tags": [["r", "wss://relay.example.com"]],
+  "content": ""
+}
+```
+
+The identity signs nothing and encrypts nothing for it, and no other app writes to these relays because of it. There is no fallback to a list of the identity.
+
+A device that reads the data key list knows the data keys, and looks for their relay lists at two fixed addresses, their homes: `relay.ditto.pub` and `relay.satlantis.io`. A list goes there whatever relays it names, and to the relays it names. Both take the list of an unknown key and delete it when asked by id, as checked on 2026-12-31. The other indexers are left out: they have no data, and hear of the identity.
+
+A relay that keeps this data has to take events from a key nobody follows, and to keep a kind 78 for good. Many public relays do not: `offchain.pub` drops a kind 78 within a week, `relay.primal.net` nearly all of them within two months (checked on 2026-12-31), and others serve a long history only to the accounts they trust. iolite recommends three: its own, `inbox.iolite.uid.ovh`, then `relay.ditto.pub` and `relay.satlantis.io`. The last two still served kinds 78 and 30078 of more than 200 days on 2026-12-21. They also support NIP-40, which erases the copies that disappear, and take the deletions of a data key (NIP-09).
 
 Each is run by another team, so that the data of a user does not hang on the goodwill of one of them. That has a price: `relay.ditto.pub` supports NIP-62, which a [rotation](#rotation) and the [deletion of the account](#deleting-the-account) rely on, while `relay.satlantis.io` accepts the request and erases nothing: it gets [deletions that name each event](#relays-that-ignore-a-request-to-vanish) instead. Among the 1147 relays whose NIP-11 document was read on 2026-12-21, none outside the team of Ditto has NIP-62 and is known to keep a kind 78 that long.
 
@@ -99,19 +112,37 @@ The relay of iolite is that of [iolite-server](services.md), or the one `INBOX_R
 
 Whoever wants another one opens a list of relays that passed the same check, but for the age: they still serve a kind 78 of 120 days ago. They also take a deletion by address, without which a deleted draft comes back on the next device. Until the list is opened, none of them hears from the device, and one where the user receives messages is left out. The first of them, `private.nmail.li`, serves an event only to the key that signed it and supports NIP-62. The author of iolite runs it, as well as the relay of iolite.
 
-Since the list is encrypted, nobody learns from it which relays hold the data of an identity. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises other relays when the user has some. Its own defaults have one in common, the relay of iolite. The best choice is a relay of one's own, or one that serves an event only to the key that signed it.
+The list is public: anyone sees that some key uses these relays. It does not name the identity, but the address of a relay of one's own may, and iolite says so where the user first picks the relays, and [asks](#from-the-private-relays-of-the-identity) before it shows one that was encrypted. Its `created_at` is a random time of the last two days, as for [the copies](#what-iolite-stores-under-a-data-key): one signed at the same second as a list of the identity would tell. A relay that is also a message relay (kind 10050) sees the identity and the data key come from the same device, so iolite advises other relays when the user has some. Its own defaults have one in common, the relay of iolite. The best choice is a relay of one's own whose address does not name its owner, or one that serves an event only to the key that signed it.
 
-iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the five cases below rely on.
+iolite keeps on the device every event its data keys signed, whichever device signed it, as it was signed. That is what the cases below rely on.
 
 ### No list yet
 
-When the relays answer that the identity has no kind 10013, or an empty one, iolite takes the three it recommends just before it names the first data key of the identity. The user changes them later. An identity that already has a data key and no private relays is asked to choose them before iolite opens, with the same three to take at once or replace by others. Either way, the list costs the identity one encryption and one signature.
+A data key that iolite makes signs its list just before the identity names it, and the list goes out right after. It names the relays of the other data keys, or the three that iolite recommends for a first one. The user changes them later.
 
-When no relay answers, or the identity does not decrypt the list, iolite opens anyway and says so. What the data keys sign waits on the device and goes out once the list is read. iolite does not rewrite a list it could not read.
+A key that the user brings, or that the data key list names already, is looked for first. When both homes answer that it has no list, it takes, in this order, the relays of the other data keys, those of the [private relays of the identity](#from-the-private-relays-of-the-identity), then those this device already used. When none of that says anything, a key that joins the list takes the recommended relays. For one the list named already, the data may be somewhere, so the user is asked before iolite opens, with the same three to take at once or replace by others.
+
+A list is only missing once each home said so. While one of them is silent, it may hold a list that a new one would replace, so iolite publishes none, opens anyway, and says that the copy waits. What the data keys sign stays on the device and goes out once the list is read. iolite does not rewrite a list it could not read.
+
+### From the private relays of the identity
+
+Up to version 0.4.0, iolite kept the data on the relays of the kind 10013 of the identity (NIP-37), and published one when there was none. That list is for the drafts of every app: iolite named there a relay that refuses them, its own, and "Repair" changed it for all of them. Another app could also move the data, and a private relay that knows the identity often refuses a key it does not know.
+
+iolite now reads it once: a data key of the list that has no kind 10002 signs one with the same relays, so the data stays where it is. The identity is asked for one decryption, and for none on a device that read the list before. The kind 10013 is then left as it is, for the other apps, until the account is deleted.
+
+The addresses were encrypted until then, and one may name its owner. The data key signs its list at once when iolite offers all of these relays itself, or when the list of another data key already names them. Otherwise the user is asked first, above the conversations: they make the addresses public, or choose other relays. Until they answer, no list is published and nothing else changes: the data goes to the same relays, which another device finds in the kind 10013. A key that joins or replaces another meanwhile waits for the same answer, and iolite offers no "Repair" of the data relays, since that would publish them.
+
+A device that still has an old version goes on with the kind 10013. The two only part when the relays change.
 
 ### The list changes
 
-The change comes from iolite or from another app. iolite reads the list again at each launch, and before it rewrites it. While it is open, it listens to the write relays of the identity for a new version of this list and of the one of the data keys, and follows it at once: that is the decryption the next launch would have asked for. A version the identity does not decrypt then waits for that launch. It keeps the tags it does not know, public and private.
+The change comes from this device or from another one. iolite reads the list again at each launch, and before it rewrites it. While it is open, it listens to the homes for a new version, and follows it at once. It keeps the tags it does not know. The new list also goes to the relays that the old one named.
+
+iolite does the same with the data key list, on the write relays of the identity: following it asks for the decryption that the next launch would have asked for, and a version the identity does not decrypt then waits for that launch.
+
+With several data keys, the data goes to all the relays their lists name together, and a change rewrites the list of each key this device reaches. The list of a key that is only on another device does not count, since it could not be changed here.
+
+At each launch, a home that lost a list gets it again, as it was signed.
 
 A relay that joins the list gets the events this device keeps. They are the same events, with the same ids: no signer is asked, the relays that left are not needed, and two devices that do it write nothing twice. What expired, what was deleted and what belongs to a key that left the data key list is not sent. The copy resumes at the next launch when it was interrupted.
 
@@ -119,9 +150,9 @@ A relay that leaves the list keeps what it has.
 
 ### A relay refuses the data key
 
-The list belongs to the identity, so a relay that filters by pubkey may know the identity and not the data key. iolite never falls back to the identity. The main screen says that the copy of the messages is incomplete, without a word about relays, and offers two ways out. The other relays work meanwhile.
+A relay that filters by pubkey may know the identity and not the data key. iolite never falls back to the identity. The main screen says that the copy of the messages is incomplete, without a word about relays, and offers two ways out. The other relays work meanwhile.
 
-- "Repair" takes the relay off the list and puts a recommended one in its place, for one identity encryption and one signature. The relays that iolite offers behind the recommended ones are tried only when fewer than two would be left, so that they hear nothing from the device before. A relay taken off does not come back until iolite starts again.
+- "Repair" takes the relay off the list and puts a recommended one in its place, for one signature of each data key and none of the identity. The relays that iolite offers behind the recommended ones are tried only when fewer than two would be left, so that they hear nothing from the device before. A relay taken off does not come back until iolite starts again.
 - "Details" shows the relay and its answer, whether it refused an event or a subscription. The user copies the npub of the data key to authorize it there and tries again, or takes the relay off the list. The relay then gets everything it refused.
 
 "Repair" only asks again when a new try may be enough: the relay failed this once, or it did not learn who asks and the data key is in a signer, which may not have answered. It is not offered when every data relay refuses: the only copy of some messages may be there, so the user decides.
@@ -132,7 +163,7 @@ A relay that does not answer refuses nothing: the publish queue tries again, unt
 
 ### A relay loses the data
 
-A relay may lose events after it took them: it purges some kinds, its operator starts again from an empty database, or it limits the size of an account. So iolite asks each private relay, once a week, for up to 50 of the events of the data keys that this device keeps: the 20 oldest, which a purge takes first, and others at random. It asks once the relays gave what they hold, so that what another device replaced or deleted does not seem lost. The events that expire are left out, and so is what the relay has yet to take. The data keys do this: the identity is asked nothing.
+A relay may lose events after it took them: it purges some kinds, its operator starts again from an empty database, or it limits the size of an account. So iolite asks each data relay, once a week, for up to 50 of the events of the data keys that this device keeps: the 20 oldest, which a purge takes first, and others at random. It asks once the relays gave what they hold, so that what another device replaced or deleted does not seem lost. The events that expire are left out, and so is what the relay has yet to take. The data keys do this: the identity is asked nothing.
 
 A relay that lacks one of them is sent again all this device keeps, as they were signed. Another device may simply not have sent it there yet, so this counts as a loss only for an event the relay took from this device or gave at the last check.
 
@@ -144,7 +175,7 @@ A relay may shut down for good, and what is sent to it alone is lost. iolite can
 
 Only a failure while another relay is connected counts, or a device without a network would find them all gone. A relay of a private network or of Tor never counts, on either side: it may answer another device of the user, and it does not show that this one is online. In a browser, the same goes for a relay without TLS.
 
-iolite treats a relay that is gone as one that refuses for good, among the message relays as among the private ones: the main screen says so, and "Repair" replaces it. When none of the private relays is left, the user decides. A relay that answers again is not gone any more.
+iolite treats a relay that is gone as one that refuses for good, among the message relays as among the data relays: the main screen says so, and "Repair" replaces it. When none of the data relays is left, the user decides. A relay that answers again is not gone any more.
 
 ## What iolite stores under a data key
 
@@ -282,7 +313,7 @@ The timer is state of the data keys: it follows the user to their other devices 
 
 On the way in, a wrap whose `expiration` has passed is not opened, which spares the identity its two decryptions. A message is kept with the earliest expiration of its wrap and its seal. When the time comes the client takes it off the screen and out of its local store, and relays that support NIP-40 drop the wraps on their own, and the copies within a day.
 
-A private relay that does not support it gives the copies back when iolite reads it. Their data key then deletes them with a kind 5, once each. It waits for the time of the tag, the end of the day: a deletion at the second the message left would tell the others, who know that second, which data key is the one of the user.
+A data relay that does not support it gives the copies back when iolite reads it. Their data key then deletes them with a kind 5, once each. It waits for the time of the tag, the end of the day: a deletion at the second the message left would tell the others, who know that second, which data key is the one of the user.
 
 A message that only names a group is sent without the tag, or the name would go with it. A rotation writes the copies again with the expiration they had.
 
@@ -428,7 +459,7 @@ When iolite cannot reach an active key on this device, it says which one and how
 One tap, for a user who has no Nostr key. Nothing is typed and no relay is waited for.
 
 1. iolite generates two keys, the identity and a data key. Neither is derived from the other.
-2. The identity signs its relay list (kind 10002) and its DM relay list (kind 10050), both with the default relays, its Blossom servers (kind 10063), `nostr.download` and `blossom.ditto.pub`, and its inbox servers (kind 11708), `inbox.iolite.uid.ovh`, then the data key list and the private relay list (kind 10013), with the recommended data relays. The publish queue sends them.
+2. The identity signs its relay list (kind 10002) and its DM relay list (kind 10050), both with the default relays, its Blossom servers (kind 10063), `nostr.download` and `blossom.ditto.pub`, and its inbox servers (kind 11708), `inbox.iolite.uid.ovh`, then the data key list. The data key signs its own relay list (kind 10002), with the recommended data relays. The publish queue sends them.
 3. The messages open. The name, the picture and the relays are changed from there. As long as the identity has no name, the empty conversation list and the conversations offer to add one, since the others would only see an npub. In the conversations, the user can decline for good.
 
 The keys are on this device only, and nobody can give them back. From the first message on, the conversation list asks the user to back the account up, until they say they did. Where iolite can notify new messages, it offers that first, and asks for the backup once the user accepted or declined. Logging out before that asks for a confirmation. The reminder is kept on the device. An identity that iolite did not make gets it only for the data key that iolite made for it (see below), and is not told that its account is on this device alone.
@@ -442,7 +473,7 @@ The backup is one text with the nsec of the identity on its first line, then one
 1. Log in with the identity.
 2. Fetch and decrypt the list: one identity decryption.
 3. No list, or no `dm` key: iolite makes a data key on this device, or takes the ones that came with a pasted backup. It asks nothing when it holds the nsec of the identity and every write relay of the identity answered. Otherwise a screen comes first, with one button, which says that the signer will ask for approvals and names the relays that did not answer. The user may also bring a data key they already have, of any signer type.
-4. Fetch the data key list once more, then fetch and decrypt the private relays: one identity decryption, which waits for that button, so that the signer asks nothing the user did not start. No list: iolite publishes the recommended relays, before the data key list so that no screen asks for them. One identity encryption and one signature.
+4. Fetch the data key list once more. A data key that iolite just made then signs its relay list, with the recommended relays, so the identity is asked for nothing here. One that the user brought keeps the relays its list names. When it has no list, iolite looks for the [private relays of the identity](#from-the-private-relays-of-the-identity): one identity decryption if there are some, which waits for that button, so that the signer asks nothing the user did not start.
 5. Publish the data key list: one identity encryption and one signature. A key that iolite made is to be backed up, as for a new account. Logging out asks nothing, since the data keys stay on the device. A key the signer refuses to announce is not kept.
 6. No kind 10050: the identity signs one with the default message relays, in the same go, so that others can write to it. See [Where the identity receives its messages](#where-the-identity-receives-its-messages).
 7. From here the data keys work alone.
@@ -460,13 +491,13 @@ An identity that comes from another app may have no DM relay list (kind 10050). 
 
 ### Later launches
 
-Both decrypted lists are cached locally. The identity is asked again only when a newer event of one of them appears, at launch or while iolite is open.
+The decrypted data key list and the relay lists of the data keys are cached locally. The identity is asked again only when a newer data key list appears, at launch or while iolite is open.
 
 ### Reading the relays
 
 The gift wraps of the identity are read on its message relays (kind 10050) and on every relay of its relay list (kind 10002), read and write alike. NIP-17 has senders write to the first, but other clients also sent there, or to their own relays when the recipient had no kind 10050, and kept the copy of the sender on the relays of its relay list. A user who comes from such a client finds their history there, with a kind 10050 or without one. The relays of the relay list are only read: nothing announces them, what they refuse is not shown, and they do not wake a device. A wrap another client left only on relays of the sender that the user does not list stays out of reach.
 
-Those relays are read the same way, and the private relays too, with the events of each data key. For each relay:
+Those relays are read the same way, and the data relays too, with the events of each data key. For each relay:
 
 1. A subscription gives what is new. It has no `since`: a wrap is dated up to two days before it is sent, and the copy of a device that was offline may be older.
 2. What was already there is read back in time, 500 events at once, each page with the date of the oldest event of the one before as its `until`.
@@ -504,9 +535,9 @@ The publish queue goes on asking the relays that did not refuse for good. When o
 
 ### Rotation
 
-1. Add the new key as active and mark the old one `retiring`. One identity encryption and one signature.
+1. Have the new key sign its relay list, with the relays of the old one. Then add it as active and mark the old one `retiring`. One identity encryption and one signature.
 2. Encrypt the data for the new key and publish it.
-3. Have the old key send a NIP-62 request to vanish to the data relays, and [deletions](#relays-that-ignore-a-request-to-vanish) to those that ignore it.
+3. Have the old key send a NIP-62 request to vanish to the data relays, and [deletions](#relays-that-ignore-a-request-to-vanish) to those that ignore it. A home of its relay list that has no data gets a request of its own, which names that list alone.
 4. Remove the old key from the list.
 
 Rotation protects what comes next. Someone who held the old key keeps what they already downloaded.
@@ -522,7 +553,7 @@ From Nostr too, with NIP-62, before the device forgets the keys:
 1. The identity signs one request for `ALL_RELAYS`. It goes to its relay list (kind 10002), its message relays (kind 10050), the indexers and the default relays. The relays delete all it ever published, in every app, and the gift wraps addressed to it.
 2. If no relay accepts it, nothing else happens and the account stays.
 3. The relays that ignore NIP-62 get [deletions](#relays-that-ignore-a-request-to-vanish) from the identity.
-4. Each data key this device holds signs its own request, which names the private relays alone, and its own deletions. No relay gets an event that names both the identity and a data key.
+4. Each data key this device holds signs its own request, which names the data relays alone, and its own deletions, then the same for the homes of its relay list that have no data. No relay gets an event that names both the identity and a data key.
 
 The messages still held by schedulers are cancelled, with the key of each request. The files of the notes to oneself and the copies of the others are deleted from their servers, by the keys that uploaded them, in 20 seconds at most: nobody else opens them. The files of the other messages stay, since the others still open them.
 
@@ -584,7 +615,7 @@ The same goes for all that the web version runs: the drawing engine of Flutter, 
 ## Not built yet
 
 - **Divergence between keys.** Copies under several keys are merged, but two keys that disagree raise no warning and no majority vote.
-- **Data written in gift wraps.** iolite first kept everything in gift wraps p-tagged to the data key. It no longer reads them. A device that already opened them still has their data, and writes all of it again as NIP-78 events the first time it knows the private relays. The old wraps stay on their relays, and a rotation asks only the current ones to forget the old key.
+- **Data written in gift wraps.** iolite first kept everything in gift wraps p-tagged to the data key. It no longer reads them. A device that already opened them still has their data, and writes all of it again as NIP-78 events the first time it knows the data relays. The old wraps stay on their relays, and a rotation asks only the current ones to forget the old key.
 - **Relays that left the list.** Nothing erases the data there. A relay that joins gets what this device holds: what only the relays that left have, and no device read, is not copied.
 - **Reactions, past the first version.** A reaction does not count as unread and does not move its conversation up the list. One whose message never comes stays in the local store.
 - **Deletion and edit, past the first version.** A file is deleted but not edited. When iolite follows the deletion of a sender, it leaves the wrap on the message relays, though the recipient may delete it there as they do for what they remove: that would cost the identity one signature. A wrap that was opened before iolite kept which message each one holds may stay there too when its message is removed. A client that does not read the wrapped kind 5 keeps the message.
@@ -593,5 +624,5 @@ The same goes for all that the web version runs: the drawing engine of Flutter, 
 - **Scheduled messages, past the first version.** A server may drop the blob of a file before the message goes out, and nothing checks it. A scheduler that was down when a message was scheduled does not get it later. When no scheduler sends a message, no device of the user does it in their place: the user has to send it again. A recipient who changes their message relays before the time gets the message on the old ones. A member of a group who says nowhere how to reach them is only shown as missed once the message is out. What the scheduler says is kept 30 days: a device that was away longer takes the message as sent.
 - **Profile, past the first version.** Only the name and the picture are edited. The user does not choose which part of an image is kept. A picture that was replaced or removed stays on its Blossom servers: deleting it would cost the identity one signature more. An upload that fails is not retried.
 - **Requests, past the first version.** Nothing filters spam: each request is a conversation the user reads or deletes, alone or with all the others.
-- **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself and the copies that a server did not delete in time, and the picture of the profile. A data key that another device holds alone asks nothing. When the private relays could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.
+- **Deleting the account, past the first version.** What is on Blossom stays there: the files of the messages, which the others still open, those of the notes to oneself and the copies that a server did not delete in time, and the picture of the profile. A data key that another device holds alone asks nothing. When the relay lists of the data keys could not be read, their data stays. An account the user logged out of keeps its messages and its data keys on the device, until it is opened again and deleted.
 - **Links, past the first version.** Windows, Linux and the web do not give iolite the `nostr:` links.

@@ -57,7 +57,9 @@ class SelfList<T> {
 
   /// Throws a [FormatException] when the plaintext is not such a list.
   final T Function(String plaintext) parse;
-  final String Function(T list) write;
+
+  /// Null for a list that is only read.
+  final String Function(T list)? write;
 
   static const _current = 'current';
 
@@ -73,7 +75,7 @@ class SelfList<T> {
     required this.events,
     required this.fallbacks,
     required this.parse,
-    required this.write,
+    this.write,
   });
 
   /// Finds the [kind] of an identity on its write relays, and on [relays],
@@ -201,7 +203,7 @@ class SelfList<T> {
   Future<void> publish(T list) async {
     final previous = await _cached();
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final plaintext = write(list);
+    final plaintext = write!(list);
     final event = await identity.sign(
       Nip01Event(
         pubkey: identity.publicKey,

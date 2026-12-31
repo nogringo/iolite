@@ -77,8 +77,8 @@ const otherMessageRelays = [
 ///
 /// Checked on 2026-12-21: the last two take the kinds 78 and 30078 of unknown
 /// keys and still serve those of 200 days ago. The first takes them once it runs
-/// a version of iolite-server newer than 0.2.0. relay.primal.net drops a kind 78
-/// within three weeks. relay.satlantis.io accepts a NIP-62 request and erases
+/// a version of iolite-server newer than 0.2.0. relay.primal.net drops nearly
+/// every kind 78 within two months. relay.satlantis.io accepts a NIP-62 request and erases
 /// nothing, but takes a NIP-09 deletion. No relay found outside Ditto has NIP-62
 /// and is known to keep a kind 78 that long.
 const recommendedDataRelays = [
@@ -86,6 +86,14 @@ const recommendedDataRelays = [
   'wss://relay.ditto.pub',
   'wss://relay.satlantis.io',
 ];
+
+/// Where the relay list of each data key is published and looked for, whatever
+/// relays it names. The two others of [defaultIndexerRelays] are left out: they
+/// have no data, and hear of the identity.
+///
+/// Checked on 2026-12-31: both take the list of an unknown key, dated two days
+/// back, and delete it when asked by id.
+const dataKeyHomeRelays = ['wss://relay.ditto.pub', 'wss://relay.satlantis.io'];
 
 /// Offered to who wants other ones: those found on 2026-12-21, among some 1400
 /// relays that answered, that pass the check of those above, one address per

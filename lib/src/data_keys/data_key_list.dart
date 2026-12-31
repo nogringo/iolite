@@ -78,7 +78,7 @@ class DataKeyList {
             remotePubkey: remote,
             relays: bunkerRelays,
           );
-        // where iolite kept the data before it used the private relays
+        // where iolite kept the data at first
         case ['relay', _]:
           break;
         default:

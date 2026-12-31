@@ -67,6 +67,13 @@ class _Session extends Session {
     saved.add(relays);
     if (status == SessionStatus.ready) chat!.setDataRelays(relays);
   }
+
+  @override
+  Future<void> confirmDataRelays() async {
+    if (failure case final failure?) throw failure;
+    relaysToConfirm = const [];
+    notifyListeners();
+  }
 }
 
 void main() {
@@ -121,7 +128,7 @@ void main() {
     await letSocketsClose(tester);
   }
 
-  testWidgets('without private relays the user takes the recommended ones '
+  testWidgets('without data relays the user takes the recommended ones '
       'at once', (tester) async {
     await show(tester, () => DataRelaysScreen(session: session));
     for (final relay in recommendedDataRelays) {
@@ -201,6 +208,79 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pump(const Duration(seconds: 1));
+    await close(tester);
+  });
+
+  testWidgets('the user agrees before the address of their own relay is '
+      'public, or picks others', (tester) async {
+    await show(
+      tester,
+      () => ListenableBuilder(
+        listenable: session,
+        builder: (_, _) => HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    final notice = find.textContaining('iolite needs your permission');
+    expect(notice, findsNothing);
+    other.rejectEventsWith = 'restricted: not a member';
+    chat.setDataRelays([relay.url, other.url]);
+    await tester.runAsync(() async {
+      await chat.start();
+      chat.setDraft('any', 'a draft');
+    });
+    await until(tester, () => chat.dataRelayRefusals.isNotEmpty);
+    session
+      ..relaysToConfirm = [relay.url]
+      ..notifyListeners();
+    await tester.pump();
+    expect(notice, findsOneWidget);
+    // it would publish the address
+    expect(find.text('Repair'), findsNothing);
+
+    Future<void> openDetails() async {
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    final dialog = find.text('Make these addresses public?');
+    await openDetails();
+    expect(dialog, findsOneWidget);
+    expect(find.text(shownRelay(relay.url)), findsOneWidget);
+    expect(find.text(shownRelay(other.url)), findsNothing);
+    await tester.tap(find.text('Later'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(dialog, findsNothing);
+    expect(notice, findsOneWidget);
+
+    await openDetails();
+    await tester.tap(find.text('Choose others'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(dialog, findsNothing);
+    expect(find.byTooltip('Remove ${shownRelay(relay.url)}'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    await openDetails();
+    session.failure = Exception('the signer said no');
+    await tester.tap(find.text('Make public'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('the signer said no'), findsOneWidget);
+    expect(session.relaysToConfirm, isNotEmpty);
+
+    session.failure = null;
+    await tester.tap(find.text('Make public'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(dialog, findsNothing);
+    expect(notice, findsNothing);
+    expect(find.text('Repair'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await close(tester);
   });
 

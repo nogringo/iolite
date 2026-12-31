@@ -22,6 +22,7 @@ import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/data_keys/data_events.dart';
 import 'package:iolite/src/data_keys/data_key_list.dart';
+import 'package:iolite/src/data_keys/data_relay_lists.dart';
 import 'package:iolite/src/deletions.dart';
 import 'package:iolite/src/event_cache.dart';
 import 'package:iolite/src/private_relays.dart';
@@ -30,6 +31,7 @@ import 'package:iolite/src/relay_list_editor.dart';
 import 'package:iolite/src/self_list.dart';
 import 'package:iolite/src/services.dart';
 import 'package:iolite/src/signers/signer_codec.dart';
+import 'package:iolite/src/storage/local_store.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 import 'package:iolite/src/vanish.dart';
 
@@ -156,6 +158,9 @@ Future<void> _until(FutureOr<bool> Function() condition) async {
 
 void main() {
   late MockRelay relay, data, other;
+
+  /// Where the relay lists of the data keys are, apart from the identity.
+  late MockRelay home;
   late NostrSigner alice, aliceData;
   late _Kept store;
   final opened = <(Session, _Services)>[];
@@ -170,6 +175,8 @@ void main() {
     List<NostrSigner> dataKeys = const [],
     bool isNew = false,
     List<RelayUrl> fallbacks = const [],
+    List<RelayUrl>? homes,
+    List<RelayUrl>? offered,
   }) async {
     final services = _Services(relay.url);
     final session = Session(
@@ -180,6 +187,8 @@ void main() {
       delays: quickDelays,
       indexers: [relay.url],
       fallbacks: fallbacks,
+      dataKeyHomes: homes ?? [home.url],
+      offeredDataRelays: offered,
     );
     opened.add((session, services));
     await session.open(dataKeys: dataKeys, isNew: isNew);
@@ -192,20 +201,36 @@ void main() {
     await services.close();
   }
 
-  /// A kind 10013 of Alice, as another client writes it.
-  Future<Nip01Event> privateRelays(
-    List<List<String>> private, {
-    List<List<String>> public = const [],
-    int? createdAt,
-  }) async => alice.sign(
+  /// A kind 10013 of Alice, where iolite kept her data before.
+  Future<Nip01Event> privateRelays(List<RelayUrl> relays) async => alice.sign(
     Nip01Event(
       pubkey: alice.publicKey,
       kind: kPrivateRelaysKind,
-      tags: public,
+      tags: const [],
       content: await alice.encryptNip44(
-        plaintext: jsonEncode(private),
+        plaintext: jsonEncode([
+          for (final relay in relays) ['relay', relay],
+        ]),
         recipientPubkey: alice.publicKey,
       ),
+    ),
+  );
+
+  /// The relay list of a data key, as another device writes it.
+  Future<Nip01Event> relaysOf(
+    NostrSigner dataKey,
+    List<RelayUrl> relays, {
+    List<List<String>> besides = const [],
+    int? createdAt,
+  }) => dataKey.sign(
+    Nip01Event(
+      pubkey: dataKey.publicKey,
+      kind: kRelayListKind,
+      tags: [
+        for (final relay in relays) ['r', relay],
+        ...besides,
+      ],
+      content: '',
       createdAt: createdAt,
     ),
   );
@@ -231,11 +256,18 @@ void main() {
     Filter(kinds: [kDataKeyListKind], authors: [alice.publicKey]),
   );
 
-  Nip01Event? published() => relay
+  Nip01Event? listOf(NostrSigner dataKey, {MockRelay? on}) => (on ?? home)
       .matchingEvents(
-        Filter(kinds: [kPrivateRelaysKind], authors: [alice.publicKey]),
+        Filter(kinds: [kRelayListKind], authors: [dataKey.publicKey]),
       )
       .firstOrNull;
+
+  /// What the list of [dataKey] says at its home.
+  List<List<String>>? published(NostrSigner dataKey) => listOf(dataKey)?.tags;
+
+  List<List<String>> naming(List<String> relays) => [
+    for (final relay in relays) ['r', relay],
+  ];
 
   Future<Object?> contentOf(Nip01Event event) async => jsonDecode(
     await alice.decryptNip44(
@@ -262,6 +294,7 @@ void main() {
     relay = MockRelay();
     data = MockRelay();
     other = MockRelay();
+    home = MockRelay();
     await relay.start(
       events: [
         for (final (kind, name) in [(10002, 'r'), (10050, 'relay')])
@@ -279,6 +312,7 @@ void main() {
     );
     await data.start();
     await other.start();
+    await home.start();
   });
 
   tearDown(() async {
@@ -286,7 +320,7 @@ void main() {
       await closeLast();
     }
     await store.store.close();
-    for (final relay in [relay, data, other]) {
+    for (final relay in [relay, data, other, home]) {
       await relay.stop();
     }
   });
@@ -301,17 +335,30 @@ void main() {
     expect(session.status, SessionStatus.ready);
   });
 
-  test('a new identity publishes its lists, and its backup opens it '
-      'elsewhere', () async {
+  test('a new identity publishes its lists, its data key where it keeps its '
+      'data, and its backup opens it elsewhere', () async {
     await open(dataKeys: [aliceData], isNew: true);
-    await _until(() => published() != null && keyListsOn(relay).isNotEmpty);
-    expect(await contentOf(published()!), [
-      for (final relay in recommendedDataRelays) ['relay', relay],
-    ]);
+    await _until(
+      () => listOf(aliceData) != null && keyListsOn(relay).isNotEmpty,
+    );
+    expect(published(aliceData), naming(recommendedDataRelays));
     expect(await contentOf(keyListsOn(relay).single), [
       ['key', aliceData.publicKey, kDmScope],
     ]);
     await closeLast();
+
+    // neither place has something of both keys
+    expect({
+      for (final event in relay.events) event.pubkey,
+    }, isNot(contains(aliceData.publicKey)));
+    expect(
+      {for (final event in home.events) event.pubkey},
+      {aliceData.publicKey},
+    );
+    expect(
+      listOf(aliceData)!.createdAt,
+      lessThan(keyListsOn(relay).single.createdAt),
+    );
 
     await store.store.close();
     store = _Kept();
@@ -321,6 +368,7 @@ void main() {
     );
     await _until(() => elsewhere.status == SessionStatus.ready);
     expect(elsewhere.chat!.canWrite, isTrue);
+    expect(elsewhere.chat!.dataRelays, recommendedDataRelays);
     expect(elsewhere.backupDue, isFalse);
   });
 
@@ -598,11 +646,6 @@ void main() {
 
   test('a data key the signer refuses to announce is not kept', () async {
     final signer = MoodySigner(nsecOfAlice());
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ]),
-    );
     final session = await open(identity: signer);
     await _until(() => session.status == SessionStatus.needsDataKey);
     signer.refuses = true;
@@ -613,31 +656,35 @@ void main() {
     );
     expect(session.dataSigners!.all, isEmpty);
     expect(session.status, SessionStatus.needsDataKey);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(home.events, isEmpty);
 
     signer.refuses = false;
     await session.setUp();
     expect(session.status, SessionStatus.ready);
+    expect(session.relaysProblem, isNull);
     expect(session.list.keys.single.pubkey, isNot(aliceData.publicKey));
     expect(session.backupDue, isTrue);
   });
 
-  test('an identity without private relays is asked for them, and they '
-      'are published', () async {
-    final session = await open();
-    await _until(() => session.status == SessionStatus.needsDataKey);
-    await session.addDataKey(aliceData);
+  test('a data key whose relays nobody knows has the user asked for them, and '
+      'publishes them', () async {
+    relay.publish(await keyList(aliceData.publicKey));
+    final signer = MoodySigner(nsecOfAlice());
+    final session = await open(identity: signer, dataKeys: [aliceData]);
     await _until(() => session.status == SessionStatus.needsDataRelays);
     session.chat!.setDraft('any', 'a draft');
+    final asked = signer.asked;
 
     await session.setDataRelays([data.url]);
     expect(session.status, SessionStatus.ready);
-    await _until(() => published() != null);
-    expect(published()!.tags, isEmpty);
-    expect(await contentOf(published()!), [
-      ['relay', data.url],
-    ]);
+    await _until(() => listOf(aliceData) != null);
+    expect(published(aliceData), naming([data.url]));
     await _until(() => dataOn(data).isNotEmpty);
     expect(dataOn(relay), isEmpty);
+    expect(dataOn(home), isEmpty);
+    // the relays of the data are the affair of the data key
+    expect(signer.asked, asked);
   });
 
   test('a data key made here takes the recommended relays at once, and is '
@@ -653,52 +700,235 @@ void main() {
     expect(session.chat!.dataRelays, recommendedDataRelays);
     expect(session.backupDue, isTrue);
     expect(session.identityBackupDue, isFalse);
-    await _until(() => published() != null);
-    expect(await contentOf(published()!), [
-      for (final relay in recommendedDataRelays) ['relay', relay],
-    ]);
+    final made = session.dataSigners!.all.single;
+    await _until(() => listOf(made) != null);
+    expect(published(made), naming(recommendedDataRelays));
     await closeLast();
 
     expect((await open()).backupDue, isTrue);
   });
 
-  test('a data key brought along keeps the private relays already '
-      'there, and has no backup due', () async {
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ]),
-    );
-    final before = published()!.id;
+  test('a data key brought along stays on the relays its list names, and has '
+      'no backup due', () async {
+    final list = await relaysOf(aliceData, [data.url]);
+    home.publish(list);
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);
     await session.setUpDataKey(aliceData);
     expect(session.status, SessionStatus.ready);
     expect(session.chat!.dataRelays, [data.url]);
     expect(session.backupDue, isFalse);
-    expect(published()!.id, before);
+    expect(listOf(aliceData)!.id, list.id);
   });
 
-  test('the private relays another client published are used', () async {
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ]),
+  group('data kept on the private relays of the identity', () {
+    late Nip01Event before;
+
+    setUp(() async {
+      before = await privateRelays([data.url]);
+      relay
+        ..publish(before)
+        ..publish(await keyList(aliceData.publicKey));
+    });
+
+    List<Nip01Event> privateListsOn(MockRelay relay) => relay.matchingEvents(
+      Filter(kinds: [kPrivateRelaysKind], authors: [alice.publicKey]),
     );
-    final session = await open();
-    await _until(() => session.status == SessionStatus.needsDataKey);
-    await session.addDataKey(aliceData);
-    await _until(() => session.status == SessionStatus.ready);
-    expect(session.chat!.dataRelays, [data.url]);
+
+    test('stays there, and its data key says so, once', () async {
+      final signer = MoodySigner(nsecOfAlice());
+      final session = await open(
+        identity: signer,
+        dataKeys: [aliceData],
+        offered: [data.url],
+      );
+      await _until(() => session.status == SessionStatus.ready);
+      expect(session.chat!.dataRelays, [data.url]);
+      await _until(() => listOf(aliceData) != null);
+      expect(published(aliceData), naming([data.url]));
+      expect(privateListsOn(relay).single.id, before.id);
+      expect(signer.signed, isEmpty);
+      final list = listOf(aliceData)!.id;
+      await closeLast();
+
+      final asked = signer.asked;
+      final again = await open(identity: signer, offered: [data.url]);
+      await _until(() => again.status == SessionStatus.ready);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(again.chat!.dataRelays, [data.url]);
+      expect(listOf(aliceData)!.id, list);
+      expect(signer.asked, asked);
+    });
+
+    test('is found by a device that only gets its data key later', () async {
+      final session = await open(offered: [data.url]);
+      await _until(() => session.status == SessionStatus.ready);
+      expect(session.chat!.canWrite, isFalse);
+      expect(session.chat!.dataRelays, isEmpty);
+
+      await session.reachDataKey(aliceData);
+      expect(session.status, SessionStatus.ready);
+      expect(session.chat!.dataRelays, [data.url]);
+    });
+
+    test('goes on there while the home of the lists is silent, and no list is '
+        'published', () async {
+      final signer = MoodySigner(nsecOfAlice());
+      final session = await open(
+        identity: signer,
+        dataKeys: [aliceData],
+        offered: [data.url],
+      );
+      await _until(() => listOf(aliceData) != null);
+      await closeLast();
+      // as a device that has yet to give the key a list
+      await store.delete(Tables.privateRelays, ['list:${aliceData.publicKey}']);
+      await home.stop();
+      expect(session.chat!.dataRelays, [data.url]);
+
+      final again = await open(identity: signer, offered: [data.url]);
+      expect(again.status, SessionStatus.ready);
+      await again.refresh();
+      expect(again.status, SessionStatus.ready);
+      expect(again.relaysProblem, isNull);
+      expect(again.chat!.dataRelays, [data.url]);
+      await expectLater(
+        again.setDataRelays([other.url]),
+        throwsA(isA<RelayListNotReadException>()),
+      );
+    });
+
+    test('is not reached while the identity does not decrypt where it '
+        'is', () async {
+      final signer = MoodySigner(nsecOfAlice());
+      final session = await open(
+        identity: signer,
+        dataKeys: [aliceData],
+        offered: [data.url],
+      );
+      await _until(() => session.list.keys.isNotEmpty);
+      signer.refuses = true;
+      await store.delete(Tables.privateRelays, [
+        'current',
+        'list:${aliceData.publicKey}',
+      ]);
+      home.events.clear();
+      await closeLast();
+
+      final again = await open(identity: signer, offered: [data.url]);
+      await _until(() => again.relaysProblem != null);
+      expect(again.status, SessionStatus.ready);
+      expect(again.relaysProblem!.problem, SelfListProblem.notDecrypted);
+      expect(listOf(aliceData), isNull);
+    });
+
+    group('that iolite does not offer', () {
+      Future<Session> openAsked([NostrSigner? identity]) async {
+        final session = await open(identity: identity, dataKeys: [aliceData]);
+        await _until(() => session.relaysToConfirm.isNotEmpty);
+        return session;
+      }
+
+      test('goes on there, and no list names them before the user '
+          'agrees', () async {
+        final signer = MoodySigner(nsecOfAlice());
+        final session = await openAsked(signer);
+        expect(session.relaysToConfirm, [data.url]);
+        expect(session.status, SessionStatus.ready);
+        expect(session.relaysProblem, isNull);
+        session.chat!.setDraft('any', 'a draft');
+        await _until(() => dataOn(data).isNotEmpty);
+        await closeLast();
+        expect(listOf(aliceData), isNull);
+        expect(listOf(aliceData, on: data), isNull);
+
+        final asked = signer.asked;
+        final again = await openAsked(signer);
+        expect(signer.asked, asked);
+        await again.confirmDataRelays();
+        expect(again.relaysToConfirm, isEmpty);
+        expect(again.chat!.dataRelays, [data.url]);
+        await _until(() => listOf(aliceData) != null);
+        expect(published(aliceData), naming([data.url]));
+        expect(signer.asked, asked);
+        await closeLast();
+
+        final last = await open(identity: signer);
+        await last.refresh();
+        expect(last.relaysToConfirm, isEmpty);
+        expect(last.chat!.dataRelays, [data.url]);
+      });
+
+      test('asks about those only, and may move elsewhere instead', () async {
+        relay.publish(
+          await privateRelays([
+            data.url,
+            RelayUrl.parse(recommendedDataRelays.last),
+          ]),
+        );
+        final session = await openAsked();
+        expect(session.relaysToConfirm, [data.url]);
+
+        await session.setDataRelays([other.url]);
+        expect(session.relaysToConfirm, isEmpty);
+        await _until(() => listOf(aliceData) != null);
+        expect(published(aliceData), naming([other.url]));
+      });
+
+      test('asks nothing more once another device answered', () async {
+        final session = await openAsked();
+        final list = await relaysOf(aliceData, [other.url]);
+        home.publish(list);
+        await _until(() => session.relaysToConfirm.isEmpty);
+        expect(session.chat!.dataRelays, [other.url]);
+        await session.confirmDataRelays();
+        expect(session.chat!.dataRelays, [other.url]);
+        expect(listOf(aliceData)!.id, list.id);
+      });
+
+      test('asks nothing while a silent home may have a list', () async {
+        await openAsked();
+        await closeLast();
+        await home.stop();
+        final session = await open();
+        await session.refresh();
+        expect(session.status, SessionStatus.ready);
+        expect(session.relaysToConfirm, isEmpty);
+        expect(session.chat!.dataRelays, [data.url]);
+      });
+
+      test('asks for a key that replaces another too', () async {
+        final session = await openAsked();
+        final next = _factory.createWithNewKeyPair();
+        await session.rotate(aliceData.publicKey, next, isNew: true);
+        expect(session.relaysToConfirm, [data.url]);
+        expect(session.chat!.dataRelays, [data.url]);
+        await session.refresh();
+        expect(listOf(next), isNull);
+
+        await session.confirmDataRelays();
+        await _until(() => listOf(next) != null);
+        expect(published(next), naming([data.url]));
+        expect(listOf(aliceData), isNull);
+      });
+
+      test('asks for a key the user brings too', () async {
+        relay.events.removeWhere((event) => event.kind == kDataKeyListKind);
+        final session = await open();
+        await _until(() => session.status == SessionStatus.needsDataKey);
+        await session.setUpDataKey(aliceData);
+        expect(session.status, SessionStatus.ready);
+        expect(session.relaysToConfirm, [data.url]);
+        expect(session.chat!.dataRelays, [data.url]);
+        await session.refresh();
+        expect(listOf(aliceData), isNull);
+      });
+    });
   });
 
-  test('a list another client changed moves the data', () async {
+  test('a list another device changed moves the data', () async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ], createdAt: now - 10),
-    );
+    home.publish(await relaysOf(aliceData, [data.url], createdAt: now - 10));
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);
     await session.addDataKey(aliceData);
@@ -707,24 +937,16 @@ void main() {
     await _until(() => dataOn(data).isNotEmpty);
     await closeLast();
 
-    relay.publish(
-      await privateRelays([
-        ['relay', other.url],
-      ], createdAt: now),
-    );
+    home.publish(await relaysOf(aliceData, [other.url], createdAt: now));
     final again = await open();
     await _until(() => dataOn(other).isNotEmpty);
     expect(dataOn(other).single.id, dataOn(data).single.id);
     expect(again.chat!.dataRelays, [other.url]);
   });
 
-  test('a list another client changes meanwhile moves the data', () async {
+  test('a list another device changes meanwhile moves the data', () async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ], createdAt: now - 10),
-    );
+    home.publish(await relaysOf(aliceData, [data.url], createdAt: now - 10));
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);
     await session.addDataKey(aliceData);
@@ -732,23 +954,56 @@ void main() {
     session.chat!.setDraft('any', 'a draft');
     await _until(() => dataOn(data).isNotEmpty);
 
-    relay.publish(
-      await privateRelays([
-        ['relay', other.url],
-      ], createdAt: now),
-    );
+    home.publish(await relaysOf(aliceData, [other.url], createdAt: now));
     await _until(() => dataOn(other).isNotEmpty);
     expect(dataOn(other).single.id, dataOn(data).single.id);
     expect(session.chat!.dataRelays, [other.url]);
+  });
 
-    // one older than what this device knows says nothing
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ], createdAt: now - 5),
+  test('a home that lost a list gets it again, as it was signed', () async {
+    final session = await open();
+    await _until(() => session.status == SessionStatus.needsDataKey);
+    await session.setUp();
+    final made = session.dataSigners!.all.single;
+    await _until(() => listOf(made) != null);
+    final list = listOf(made)!.id;
+    home.events.clear();
+
+    // the queue may not know yet that the home took it
+    await _until(() async {
+      await session.refresh();
+      return listOf(made) != null;
+    });
+    expect(listOf(made)!.id, list);
+  });
+
+  test('a list that a silent home may hold is not replaced', () async {
+    final gone = MockRelay();
+    relay.publish(await keyList(aliceData.publicKey));
+    final session = await open(
+      dataKeys: [aliceData],
+      homes: [home.url, gone.url],
     );
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(session.chat!.dataRelays, [other.url]);
+    await _until(() => session.relaysProblem != null);
+    expect(session.relaysProblem!.detail, contains(gone.url));
+    expect(session.status, SessionStatus.ready);
+    await expectLater(
+      session.setDataRelays([other.url]),
+      throwsA(isA<RelayListNotReadException>()),
+    );
+    expect(listOf(aliceData), isNull);
+
+    final list = await relaysOf(aliceData, [data.url]);
+    await gone.start(events: [list]);
+    addTearDown(gone.stop);
+    await _until(() async {
+      await session.services.relayManager.reconnectClosedConnections();
+      await session.refresh();
+      return session.relaysProblem == null;
+    });
+    expect(session.chat!.dataRelays, [data.url]);
+    // the home that did not have it does now
+    await _until(() => listOf(aliceData)?.id == list.id);
   });
 
   test('an identity that did not decrypt a list is not asked again while the '
@@ -770,11 +1025,7 @@ void main() {
     final signer = MoodySigner(
       _factory.create((alice as Bip340Signer).privateKey!),
     );
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ]),
-    );
+    relay.publish(await privateRelays([data.url]));
     final session = await open(identity: signer);
     await _until(() => session.status == SessionStatus.needsDataKey);
     await Future<void>.delayed(const Duration(seconds: 1));
@@ -787,11 +1038,7 @@ void main() {
 
   test('a first data key another device names meanwhile opens iolite '
       'here', () async {
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ]),
-    );
+    home.publish(await relaysOf(aliceData, [data.url]));
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);
 
@@ -803,11 +1050,7 @@ void main() {
   test('a data key another device replaces meanwhile is not written to any '
       'more', () async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ]),
-    );
+    home.publish(await relaysOf(aliceData, [data.url]));
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);
     await session.addDataKey(aliceData);
@@ -821,90 +1064,56 @@ void main() {
 
     await session.reachDataKey(next);
     expect(session.chat!.canWrite, isTrue);
+    // the data stays where it was
+    await _until(() => listOf(next) != null);
+    expect(published(next), naming([data.url]));
   });
 
-  test('a change keeps what the list says besides', () async {
-    relay.publish(
-      await privateRelays(
-        [
-          ['relay', data.url],
-          ['future', 'x'],
-        ],
-        public: [
-          ['client', 'other'],
-        ],
-        createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 - 10,
-      ),
+  test('a change keeps what the list says besides, and replaces the list '
+      'everywhere', () async {
+    final before = await relaysOf(
+      aliceData,
+      [data.url],
+      besides: [
+        ['client', 'other'],
+      ],
+      createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 - 10,
     );
+    home.publish(before);
+    data.publish(before);
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);
     await session.addDataKey(aliceData);
     await _until(() => session.status == SessionStatus.ready);
-    final before = published()!.id;
-    await session.setDataRelays([data.url, other.url]);
-    await _until(() => published()!.id != before);
-    expect(published()!.tags, [
+
+    await session.setDataRelays([other.url]);
+    await _until(() => listOf(aliceData)!.id != before.id);
+    expect(published(aliceData), [
+      ['r', other.url],
       ['client', 'other'],
     ]);
-    expect(await contentOf(published()!), [
-      ['relay', data.url],
-      ['relay', other.url],
-      ['future', 'x'],
-    ]);
+    final after = listOf(aliceData)!.id;
+    // where the data goes, and where it was
+    await _until(() => listOf(aliceData, on: other)?.id == after);
+    await _until(() => listOf(aliceData, on: data)?.id == after);
   });
 
-  test('a change made meanwhile by another client is kept', () async {
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ], createdAt: now - 10),
-    );
-    final session = await open();
-    await _until(() => session.status == SessionStatus.needsDataKey);
-    await session.addDataKey(aliceData);
-    await _until(() => session.status == SessionStatus.ready);
-
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-        ['future', 'x'],
-      ], createdAt: now - 5),
-    );
-    final before = published()!.id;
-    await session.setDataRelays([other.url]);
-    await _until(() => published()!.id != before);
-    expect(await contentOf(published()!), [
-      ['relay', other.url],
-      ['future', 'x'],
-    ]);
-  });
-
-  test('a list that was not read is not rewritten, and the app '
+  test('a relay list that was not read is not rewritten, and the app '
       'opens', () async {
-    final session = await open();
-    await _until(() => session.status == SessionStatus.needsDataKey);
-    await session.addDataKey(aliceData);
-    await _until(() => session.status == SessionStatus.needsDataRelays);
-    await closeLast();
-
-    await relay.stop();
-    final again = await open();
-    await _until(() => again.relaysProblem != null);
-    expect(again.status, SessionStatus.ready);
+    relay.publish(await keyList(aliceData.publicKey));
+    await home.stop();
+    final session = await open(dataKeys: [aliceData]);
+    await _until(() => session.relaysProblem != null);
+    expect(session.status, SessionStatus.ready);
     await expectLater(
-      again.setDataRelays([data.url]),
+      session.setDataRelays([data.url]),
       throwsA(isA<RelayListNotReadException>()),
     );
   });
 
   test('a data key that is replaced leaves nothing on a relay that ignores '
       'its request to vanish', () async {
-    relay.publish(
-      await privateRelays([
-        ['relay', data.url],
-      ]),
-    );
+    home.publish(await relaysOf(aliceData, [data.url]));
     final session = await open();
     await _until(() => session.status == SessionStatus.needsDataKey);
     await session.addDataKey(aliceData);
@@ -925,8 +1134,20 @@ void main() {
         ))
           event.kind,
       },
-      {kDataRecordKind, kDataStateKind},
+      {kDataRecordKind, kDataStateKind, kRelayListKind},
     );
+
+    await _until(() => listOf(aliceData) == null && listOf(next) != null);
+    expect(published(next), naming([data.url]));
+    // its home learns nothing of the data
+    final asked = home.matchingEvents(
+      Filter(kinds: [5, kVanishKind], authors: [aliceData.publicKey]),
+    );
+    expect(asked, hasLength(2));
+    for (final request in asked) {
+      expect(request.toJsonString(), isNot(contains(data.url)));
+      expect(request.getTags('k'), anyOf(isEmpty, ['$kRelayListKind']));
+    }
   });
 
   test('one deletion names no more than a relay takes', () async {
@@ -946,11 +1167,7 @@ void main() {
 
   group('an account that is deleted', () {
     Future<Session> ready({List<RelayUrl> fallbacks = const []}) async {
-      relay.publish(
-        await privateRelays([
-          ['relay', data.url],
-        ]),
-      );
+      home.publish(await relaysOf(aliceData, [data.url]));
       final session = await open(fallbacks: fallbacks);
       await _until(() => session.status == SessionStatus.needsDataKey);
       await session.addDataKey(aliceData);
@@ -1005,6 +1222,10 @@ void main() {
       expect(ofData.tags, [
         ['relay', data.url],
       ]);
+      expect(requestsOn(home).single.tags, [
+        ['relay', home.url],
+      ]);
+      expect(listOf(aliceData), isNull);
 
       session.chat!.setDraft('any', 'written after the request');
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -1105,10 +1326,12 @@ void main() {
       await data.stop();
       await session.vanish(requests);
       await services.queue.clearLocalAccountData(account: alice.publicKey);
-      final again = (await services.queue.listAll()).single;
-      expect(again.event.pubkey, aliceData.publicKey);
-      expect(again.event.kind, kVanishKind);
-      expect(again.relays, [data.url]);
+      final again = await services.queue.listAll();
+      expect(again.map((queued) => queued.event.kind), {kVanishKind, 5});
+      for (final queued in again) {
+        expect(queued.event.pubkey, aliceData.publicKey);
+        expect(queued.relays, [data.url]);
+      }
     });
 
     test('has the files of its notes dropped, and not those the others '

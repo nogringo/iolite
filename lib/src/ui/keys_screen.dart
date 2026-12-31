@@ -20,6 +20,7 @@ import 'backup_dialog.dart';
 import 'centered_scroll.dart';
 import 'copy_button.dart';
 import 'data_key_dialog.dart';
+import 'data_relays_dialog.dart';
 import 'file_servers_dialog.dart';
 import 'form_widgets.dart';
 import 'l10n.dart';
@@ -147,6 +148,7 @@ class KeysScreen extends StatelessWidget {
                       key.pubkey,
                       next.signer,
                       bunker: next.bunker,
+                      isNew: next.isNew,
                     ),
                   ),
                 ),
@@ -159,8 +161,11 @@ class KeysScreen extends StatelessWidget {
                     session,
                     title: l10n.addDataKey,
                     body: l10n.addDataKeyBody,
-                    onKey: (key) =>
-                        session.addDataKey(key.signer, bunker: key.bunker),
+                    onKey: (key) => session.addDataKey(
+                      key.signer,
+                      bunker: key.bunker,
+                      isNew: key.isNew,
+                    ),
                   ),
                 ),
               ]),
@@ -1032,7 +1037,7 @@ class _ProfileRelaysState extends State<_ProfileRelays>
   );
 }
 
-/// Where the data keys keep what they write (NIP-37), each relay checked when
+/// Where the data keys keep what they write (NIP-65), each relay checked when
 /// the screen opens.
 class _DataRelays extends StatefulWidget {
   final Session session;
@@ -1071,33 +1076,22 @@ class _DataRelaysState extends State<_DataRelays>
     final chat = _session.chat;
     final notRead = _session.relaysProblem?.detail;
     final relays = _relays;
-    final messageRelays = chat?.identityRelays ?? const <RelayUrl>[];
     final refusals = chat?.dataRelayRefusals ?? const {};
     final forgetful = chat?.forgetfulDataRelays ?? const {};
     final active = [
       for (final key in widget.keys)
         if (key.isActive) key,
     ];
-    Future<void> edit({RelayUrl? replacing}) => showRelaysDialog(
-      context,
-      services: _services,
-      title: l10n.dataRelays,
-      helper: l10n.dataRelaysHelper,
-      initial: relays,
-      offered: {
-        l10n.recommendedRelays: apartFrom(messageRelays, recommendedDataRelays),
-      },
-      folded: {l10n.otherDataRelays: apartFrom(messageRelays, otherDataRelays)},
-      replacing: replacing,
-      check: (relay) => noteIfSilent(_services.relayManager, relay, l10n),
-      onSave: _session.setDataRelays,
-    );
+    Future<void> edit({RelayUrl? replacing}) =>
+        showDataRelaysDialog(context, _session, replacing: replacing);
     return _RelaysSection(
       services: _services,
       axis: KeyAxis.data,
       icon: Icons.storage_outlined,
       title: l10n.dataRelays,
-      body: l10n.dataRelaysBody,
+      body: _session.relaysToConfirm.isEmpty
+          ? l10n.dataRelaysBody
+          : l10n.publishRelaysNotice,
       relays: relays,
       notes: {
         for (final relay in relays)

@@ -32,7 +32,7 @@ void main() {
     final list = DataKeyList.fromJsonString(
       jsonEncode([
         ...tags,
-        // iolite wrote these before it used the private relays
+        // iolite kept the data there at first
         ['relay', 'wss://data'],
       ]),
     );

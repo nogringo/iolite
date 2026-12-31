@@ -78,8 +78,7 @@ class RelayRepair {
     );
   }
 
-  /// One identity encryption and one signature, or none when it is enough to
-  /// ask again.
+  /// One signature of each data key, or none when it is enough to ask again.
   Future<void> repairData() async {
     final failing = {
       ..._refusingForGood(_chat.dataRelayRefusals, _chat.writableKeys),

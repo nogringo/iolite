@@ -109,8 +109,8 @@ class ChatService extends ChangeNotifier {
   );
   final ChatStore store;
 
-  /// Where the data keys keep what they sign: the private relays of the
-  /// identity (NIP-37).
+  /// Where the data keys keep what they sign: the relays that their own relay
+  /// lists name (NIP-65).
   late final outbox = DataOutbox(
     store: store.store,
     queue: queue,
@@ -467,8 +467,8 @@ class ChatService extends ChangeNotifier {
 
   bool servesIdentity(RelayUrl relay) => _histories.serves(relay);
 
-  /// The private relays of the identity. Empty while they are not known: what
-  /// the data keys sign then waits on this device.
+  /// Where the data is kept. Empty while it is not known: what the data keys
+  /// sign then waits on this device.
   List<RelayUrl> get dataRelays => outbox.relays;
 
   /// What each data relay that refuses a data key said.
