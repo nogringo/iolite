@@ -64,7 +64,7 @@ dependencies:
   collection: ^1.19.1
   app_links: ^7.2.2
   flutter_zxing: ^4.2.0
-  camera_desktop: ^2.5.0
+  camera_desktop: ^3.1.0
   unifiedpush_android: ^3.5.1
   unifiedpush_platform_interface: ^4.1.0
   flutter_local_notifications: ^23.2.0
@@ -73,7 +73,8 @@ dependencies:
   window_manager: ^0.7.2
   launch_at_startup: ^0.6.0
   flutter_webrtc: ^1.8.0
-  desktop_drop: ^0.8.0
+  # 0.8.1 holds dbus back to 0.7, and 0.9 needs a cross_file image_picker refuses
+  desktop_drop: 0.8.0
   image_picker: ^1.2.4
   cbor: ^6.5.7
 

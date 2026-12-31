@@ -75,13 +75,19 @@ class _Bunkers implements Bunkers {
     ]);
   }
 
+  var gaveUpOnSigner = false;
+
   @override
   Future<Nip46Signer> createSigner(
     BunkerConnection connection, {
     void Function(String url)? authCallback,
     EventVerifier? verifier,
-    Duration timeout = Nip46Signer.defaultConnectTimeout,
-  }) => signer.future;
+    Duration? timeout,
+    Future<void>? cancel,
+  }) {
+    cancel!.then((_) => gaveUpOnSigner = true);
+    return signer.future;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -211,7 +217,9 @@ void main() {
     await open(tester);
     services.bunkers.accepted.complete(_connection);
     await askBunker(tester);
+    expect(services.bunkers.gaveUpOnSigner, isFalse);
     await goBack(tester);
+    expect(services.bunkers.gaveUpOnSigner, isTrue);
 
     final late = _Signer();
     services.bunkers.signer.complete(late);

@@ -254,30 +254,35 @@ class _SignerFormState extends State<SignerForm> {
   }
 
   Future<PickedSigner> _extension() async =>
-      _picked(await Nip07Signer.connect());
+      _picked(await Nip07Signer.connect(cancel: _cancel!.future));
 
   Future<PickedSigner> _bunker(String url) async {
     final problem = context.l10n.notABunkerAddress;
+    final cancel = _cancel!.future;
     final BunkerConnection connection;
     try {
       connection = await widget.services.bunkers.connectWithBunkerUrl(
         url.trim(),
         authCallback: widget.services.addBunkerAuthUrl,
         clientMetadata: _client,
-        cancel: _cancel!.future,
+        cancel: cancel,
       );
     } on ArgumentError {
       throw FormatException(problem);
     } on FormatException {
       throw FormatException(problem);
     }
-    return _signerOf(connection);
+    return _signerOf(connection, cancel);
   }
 
-  Future<PickedSigner> _signerOf(BunkerConnection connection) async => _picked(
+  Future<PickedSigner> _signerOf(
+    BunkerConnection connection,
+    Future<void> cancel,
+  ) async => _picked(
     await widget.services.bunkers.createSigner(
       connection,
       authCallback: widget.services.addBunkerAuthUrl,
+      cancel: cancel,
     ),
     bunker: BunkerPointer(
       remotePubkey: connection.remotePubkey,
@@ -306,14 +311,13 @@ class _SignerFormState extends State<SignerForm> {
       _mode = open ? _Mode.openSigner : _Mode.nostrConnect;
     });
     if (open) _openSigner();
-    _run(
-      () async => _signerOf(
-        await bunkers.connectWithNostrConnect(
-          invitation,
-          cancel: _cancel!.future,
-        ),
-      ),
-    );
+    _run(() async {
+      final cancel = _cancel!.future;
+      return _signerOf(
+        await bunkers.connectWithNostrConnect(invitation, cancel: cancel),
+        cancel,
+      );
+    });
   }
 
   Future<void> _openSigner() async {
