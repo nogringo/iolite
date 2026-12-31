@@ -25,11 +25,14 @@ class _Delivery {
   /// Whether it is one of the copies of a note: a single one is enough.
   final bool isCopy;
   DeliveryState state;
-  Map<RelayUrl, String?>? rejection;
+  Map<RelayUrl, String?>? answers;
   Timer? patience;
   StreamSubscription<QueuedPublish?>? watch;
 
   _Delivery(this.wrapId, this.state, {required this.isCopy});
+
+  /// Whether the queue still tries a relay that does not answer.
+  bool get isUnanswered => !isCopy && (answers?.containsValue(null) ?? false);
 
   void stop() {
     patience?.cancel();
@@ -50,6 +53,9 @@ class Deliveries {
   /// [of] changed.
   final void Function() onChanged;
 
+  /// One more message is [unanswered].
+  final void Function() onUnanswered;
+
   /// By message id, then by recipient, who leaves once a relay of theirs took
   /// it. Empty for a message that reached everyone.
   final _deliveries = <String, Map<String, _Delivery>>{};
@@ -64,6 +70,7 @@ class Deliveries {
     required this.account,
     required this.patience,
     required this.onChanged,
+    required this.onUnanswered,
   });
 
   /// Those the message [messageId] did not reach yet. Empty for one that
@@ -83,10 +90,25 @@ class Deliveries {
   String? wrapOf(String messageId, String recipient) =>
       _deliveries[messageId]?[recipient]?.wrapId;
 
-  /// What the relays of [recipient] answered when they refused [messageId], see
-  /// [rejectionOf]. Null when that is not why it did not reach them.
-  Map<RelayUrl, String?>? refusalsOf(String messageId, String recipient) =>
-      _deliveries[messageId]?[recipient]?.rejection;
+  /// What the relays of [recipient] answered to [messageId], see [answersIn].
+  /// Null when that is not why it did not reach them.
+  Map<RelayUrl, String?>? answersOf(String messageId, String recipient) =>
+      _deliveries[messageId]?[recipient]?.answers;
+
+  /// The gift wraps that a relay of their recipient does not answer to.
+  List<({String messageId, String recipient, String wrapId})> get unanswered =>
+      [
+        for (final MapEntry(key: messageId, value: deliveries)
+            in _deliveries.entries)
+          for (final MapEntry(key: recipient, value: delivery)
+              in deliveries.entries)
+            if (delivery.isUnanswered)
+              (
+                messageId: messageId,
+                recipient: recipient,
+                wrapId: delivery.wrapId,
+              ),
+      ];
 
   /// Follows again what was on its way when the app closed, for the messages
   /// that [isKept] knows. Of the notes and of what arrived, only [last] stay.
@@ -141,7 +163,7 @@ class Deliveries {
       );
       delivery.patience = Timer(
         patience,
-        () => _setState(delivery, DeliveryState.waiting),
+        () => _setState(delivery, DeliveryState.waiting, null),
       );
       _follow(messageId, recipient, delivery);
     });
@@ -170,12 +192,13 @@ class Deliveries {
       if (record != null && record.ackedRelays.isNotEmpty) {
         return _onArrived(messageId, recipient, delivery);
       }
-      final rejection = record == null ? null : rejectionOf(record);
+      final answers = record == null ? null : answersIn(record);
+      final isRefused = answers?.values.nonNulls.isNotEmpty ?? false;
       // without a record too: the queue drops those it gave up on long ago
-      if (record?.status != QueuedPublishStatus.pending || rejection != null) {
-        _setState(delivery, DeliveryState.failed, rejection);
-      } else if (delivery.state == DeliveryState.failed) {
-        _setState(delivery, DeliveryState.waiting);
+      if (record?.status != QueuedPublishStatus.pending || isRefused) {
+        _setState(delivery, DeliveryState.failed, answers);
+      } else if (answers != null || delivery.state != DeliveryState.sending) {
+        _setState(delivery, DeliveryState.waiting, answers);
       }
     });
   }
@@ -197,18 +220,20 @@ class Deliveries {
 
   void _setState(
     _Delivery delivery,
-    DeliveryState state, [
-    Map<RelayUrl, String?>? rejection,
-  ]) {
+    DeliveryState state,
+    Map<RelayUrl, String?>? answers,
+  ) {
     if (_closed ||
-        delivery.state == state && mapEquals(delivery.rejection, rejection)) {
+        delivery.state == state && mapEquals(delivery.answers, answers)) {
       return;
     }
+    final wasUnanswered = delivery.isUnanswered;
     delivery
       ..state = state
-      ..rejection = rejection;
-    if (state == DeliveryState.failed) delivery.patience?.cancel();
+      ..answers = answers;
+    delivery.patience?.cancel();
     onChanged();
+    if (delivery.isUnanswered && !wasUnanswered) onUnanswered();
   }
 
   Future<void> _save(String messageId) {

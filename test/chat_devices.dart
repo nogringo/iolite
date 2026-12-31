@@ -154,6 +154,7 @@ Future<Device> open({
   Delays delays = quickDelays,
   int wrapWork = 0,
   LocalStore? outgoing,
+  bool retriesQuickly = false,
 }) async {
   outgoing ??= SqliteLocalStore.inMemory();
   final relayManager = RelayManager(
@@ -201,7 +202,11 @@ Future<Device> open({
   final queue = PublishQueue.withDostr(
     relayManager,
     store: LocalPublishQueueStore(outgoing),
-    publishTimeout: quickPublish,
+    publishTimeout: retriesQuickly ? quickRetry * 5 : quickPublish,
+    tickInterval: retriesQuickly ? quickRetry : const Duration(seconds: 30),
+    initialBackoff: retriesQuickly ? quickRetry : const Duration(seconds: 5),
+    maxBackoff: retriesQuickly ? quickRetry : const Duration(minutes: 30),
+    onlineSignal: retriesQuickly ? Stream.value(true) : null,
     relayListFn: withMessageRelayFallback(
       fetcherUrlListFn(
         nip65: nip65,

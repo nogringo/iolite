@@ -14,10 +14,10 @@ String? refusalIn(QueuedPublish record, RelayUrl relay) {
   return error == RelayFailureKind.authenticationFailed.name ? '' : error;
 }
 
-/// What each relay of [record] answered once no more is to be expected of them:
-/// some refused the event, and the others, null here, do not answer. Null while
-/// one may still take it. The queue goes on asking either way.
-Map<RelayUrl, String?>? rejectionOf(QueuedPublish record) {
+/// What each relay of [record] answered once none is expected to take it soon:
+/// those that refused the event, and with null those that do not answer. Null
+/// while one may still take it. The queue goes on asking either way.
+Map<RelayUrl, String?>? answersIn(QueuedPublish record) {
   if (record.pendingRelaySet != null) return null;
   final answers = <RelayUrl, String?>{};
   for (final relay in record.relays) {
@@ -28,7 +28,7 @@ Map<RelayUrl, String?>? rejectionOf(QueuedPublish record) {
     if (refusal == null && rounds < _silentRounds) return null;
     answers[relay] = refusal;
   }
-  return answers.values.nonNulls.isEmpty ? null : answers;
+  return answers.isEmpty ? null : answers;
 }
 
 /// About a minute, with the backoff of the queue.

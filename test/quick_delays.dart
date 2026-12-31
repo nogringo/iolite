@@ -15,7 +15,12 @@ const quickDelays = Delays(
   fileCopy: Duration(seconds: 2),
   silentRelay: Duration.zero,
   silentRelays: Duration.zero,
+  newRelays: Duration(milliseconds: 500),
 );
 
 /// How long a publish queue waits for a relay that says nothing.
 const quickPublish = Duration(seconds: 2);
+
+/// How long it waits before it tries again, in the tests of a relay that is
+/// gone.
+const quickRetry = Duration(milliseconds: 100);

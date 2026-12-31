@@ -389,6 +389,17 @@
       "names": {"type": "String"}
     }
   },
+  "messageNotSentUnanswered": "Not sent: this person's servers do not answer",
+  "@messageNotSentUnanswered": {
+    "description": "Under a message that no relay of its recipient took, since they do not answer, next to a button that shows which ones. For someone who does not know what a relay is"
+  },
+  "messageNotSentUnansweredFor": "Not sent to {names}: their servers do not answer",
+  "@messageNotSentUnansweredFor": {
+    "description": "The same in a group, for one or several of its members",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
   "messageWaiting": "Waiting to be sent",
   "@messageWaiting": {
     "description": "Under a message that no relay took yet"
@@ -399,6 +410,21 @@
     "placeholders": {
       "names": {"type": "String"}
     }
+  },
+  "messageWaitingUnanswered": "Waiting to be sent: this person's servers do not answer",
+  "@messageWaitingUnanswered": {
+    "description": "The same as messageNotSentUnanswered, while iolite still tries often"
+  },
+  "messageWaitingUnansweredFor": "Waiting to be sent to {names}: their servers do not answer",
+  "@messageWaitingUnansweredFor": {
+    "description": "The same in a group, for one or several of its members",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "unansweredHelp": "iolite keeps trying, and looks for new servers. If this lasts, contact this person some other way: only they can change their servers.",
+  "@unansweredHelp": {
+    "description": "Under the relays of someone that do not answer, in the details of a message that waits for them"
   },
   "cannotWriteToPerson": "You cannot write to this person for now.",
   "@cannotWriteToPerson": {

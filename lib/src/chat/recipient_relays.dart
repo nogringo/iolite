@@ -76,7 +76,12 @@ class RecipientRelays {
 
   /// Finds out where [pubkeys] receive messages, and which of them say it.
   /// With [refresh], the relays are asked again even if they just answered.
-  Future<void> find(Set<String> pubkeys, {bool refresh = false}) async {
+  /// Gives the relays of those it found out about.
+  Future<Map<String, List<RelayUrl>>> find(
+    Set<String> pubkeys, {
+    bool refresh = false,
+  }) async {
+    final relaysOf = <String, List<RelayUrl>>{};
     final strangers = pubkeys.where(isStranger).toSet();
     final (known, indexed) = await (
       lookUpMessageRelays(
@@ -93,6 +98,7 @@ class RecipientRelays {
       final (:relays, :isAnnounced) = found;
       // their own relays may have a kind 10050
       if (!isAnnounced && strangers.contains(pubkey)) continue;
+      relaysOf[pubkey] = relays;
       _unreachable.remove(pubkey);
       _unannounced.remove(pubkey);
       if (relays.isEmpty) {
@@ -102,5 +108,6 @@ class RecipientRelays {
       }
     }
     onChanged();
+    return relaysOf;
   }
 }

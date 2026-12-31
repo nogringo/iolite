@@ -39,6 +39,7 @@ import 'identity_relays.dart';
 import 'message_index.dart';
 import 'message_relays.dart';
 import 'models.dart';
+import 'new_recipient_relays.dart';
 import 'pending_file.dart';
 import 'pending_files.dart';
 import 'picked_schedulers.dart';
@@ -145,6 +146,19 @@ class ChatService extends ChangeNotifier {
     account: me,
     patience: delays.delivery,
     onChanged: _changed,
+    onUnanswered: () => _newRelays.look(),
+  );
+
+  late final NewRecipientRelays _newRelays = NewRecipientRelays(
+    deliveries: deliveries,
+    queue: queue,
+    wrapKeys: wrapKeys,
+    account: me,
+    find: (pubkeys) => _recipients.find(pubkeys, refresh: true),
+    every: delays.newRelays,
+    closed: _closeAsked.future,
+    isClosing: () => _closing,
+    writing: _writing,
   );
 
   late final _fileCopies = FileCopies(
@@ -1273,6 +1287,7 @@ class ChatService extends ChangeNotifier {
     _histories.retryNow();
     scheduled.retryNow();
     _relays.retryNow();
+    _newRelays.look();
     unawaited(_pendingFiles.sendWaiting());
   }
 
@@ -3332,6 +3347,7 @@ class ChatService extends ChangeNotifier {
     _pendingFiles.cancelTimer();
     _copyTimer?.cancel();
     _relays.cancel();
+    _newRelays.cancel();
     await _followsFound?.cancel();
     await _histories.close();
     await scheduled.close();

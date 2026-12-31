@@ -156,29 +156,50 @@ class DeliveryNote extends StatelessWidget {
     }
 
     final failed = missedAs(DeliveryState.failed);
-    final refusals = {
+    final waiting = missedAs(DeliveryState.waiting);
+    final answers = {
       if (!isNote)
-        for (final recipient in failed)
-          recipient: ?chat.deliveries.refusalsOf(message.id, recipient),
+        for (final recipient in failed.followedBy(waiting))
+          recipient: ?chat.deliveries.answersOf(message.id, recipient),
     };
+    bool isUnanswered(String recipient) =>
+        answers[recipient]?.values.nonNulls.isEmpty ?? false;
+    bool isUnexplained(String recipient) => !answers.containsKey(recipient);
     final problems = [
       if (!isNote) ...[
         ?problem(
-          refusals.keys,
+          failed.where(
+            (recipient) =>
+                !isUnexplained(recipient) && !isUnanswered(recipient),
+          ),
           toAll: recipients == 1 ? l10n.messageRefused : null,
           toSome: l10n.messageRefusedFor,
           icon: Icons.error_outline,
           color: scheme.error,
         ),
         ?problem(
-          failed.where((recipient) => !refusals.containsKey(recipient)),
+          failed.where(isUnanswered),
+          toAll: recipients == 1 ? l10n.messageNotSentUnanswered : null,
+          toSome: l10n.messageNotSentUnansweredFor,
+          icon: Icons.error_outline,
+          color: scheme.error,
+        ),
+        ?problem(
+          failed.where(isUnexplained),
           toAll: l10n.messageNotSent,
           toSome: l10n.messageNotSentTo,
           icon: Icons.error_outline,
           color: scheme.error,
         ),
         ?problem(
-          missedAs(DeliveryState.waiting),
+          waiting.where(isUnanswered),
+          toAll: recipients == 1 ? l10n.messageWaitingUnanswered : null,
+          toSome: l10n.messageWaitingUnansweredFor,
+          icon: Icons.schedule,
+          color: scheme.onSurfaceVariant,
+        ),
+        ?problem(
+          waiting.where(isUnexplained),
           toAll: l10n.messageWaiting,
           toSome: l10n.messageWaitingFor,
           icon: Icons.schedule,
@@ -189,12 +210,13 @@ class DeliveryNote extends StatelessWidget {
     final notes = [
       ...problems,
       if (problems.isEmpty && isLast) ?progress(),
-      if (refusals.isNotEmpty)
+      if (answers.isNotEmpty)
         TextButton(
           onPressed: () => showDialog<void>(
             context: context,
-            builder: (_) => _RefusalsDialog(
-              refusals: refusals,
+            builder: (_) => _AnswersDialog(
+              title: failed.isEmpty ? l10n.messageWaiting : l10n.messageNotSent,
+              answers: answers,
               profiles: profiles,
               isGroup: recipients > 1,
             ),
@@ -214,14 +236,16 @@ class DeliveryNote extends StatelessWidget {
   }
 }
 
-/// What the relays of each recipient answered to a message they refused.
-class _RefusalsDialog extends StatelessWidget {
-  final Map<String, Map<RelayUrl, String?>> refusals;
+/// What the relays of each recipient answered to a message none of them took.
+class _AnswersDialog extends StatelessWidget {
+  final String title;
+  final Map<String, Map<RelayUrl, String?>> answers;
   final Profiles profiles;
   final bool isGroup;
 
-  const _RefusalsDialog({
-    required this.refusals,
+  const _AnswersDialog({
+    required this.title,
+    required this.answers,
     required this.profiles,
     required this.isGroup,
   });
@@ -230,7 +254,7 @@ class _RefusalsDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return AlertDialog(
-      title: Text(l10n.messageNotSent),
+      title: Text(title),
       scrollable: true,
       content: SizedBox(
         width: 420,
@@ -239,7 +263,7 @@ class _RefusalsDialog extends StatelessWidget {
           spacing: 12,
           children: [
             for (final MapEntry(key: recipient, value: answers)
-                in refusals.entries) ...[
+                in answers.entries) ...[
               if (isGroup)
                 Names(
                   profiles: profiles,
@@ -264,6 +288,7 @@ class _RefusalsDialog extends StatelessWidget {
                     )),
                   ],
                 ),
+              if (answers.values.nonNulls.isEmpty) Text(l10n.unansweredHelp),
             ],
           ],
         ),

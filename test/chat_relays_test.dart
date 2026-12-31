@@ -1133,6 +1133,109 @@ void main() {
       expect(wrapsFor(hers, carol.publicKey), hasLength(1));
     });
 
+    group('to a relay that is gone', () {
+      late MockRelay picked;
+      late int listedAt;
+
+      Future<void> carolPicks(MockRelay hers) async => relay.publish(
+        await carol.sign(
+          Nip01Event(
+            pubkey: carol.publicKey,
+            kind: 10050,
+            tags: [
+              ['relay', hers.url],
+            ],
+            content: '',
+            createdAt: listedAt++,
+          ),
+        ),
+      );
+
+      setUp(() async {
+        listedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        picked = MockRelay();
+        await picked.start();
+        await carolPicks(hers);
+      });
+
+      tearDown(() => picked.stop());
+
+      Future<ChatMessage> sendInVain(Device device) async {
+        await device.chat.send({carol.publicKey}, 'hello');
+        final sent = device.chat.conversations.single.last!;
+        await until(
+          () => mapEquals(
+            device.chat.deliveries.answersOf(sent.id, carol.publicKey),
+            {hers.url: null},
+          ),
+        );
+        return sent;
+      }
+
+      test('a message leaves for the one its recipient picks, as it was, and '
+          'the identity is not asked', () async {
+        final identity = MoodySigner(alice);
+        final a = await open(
+          identity: identity,
+          dataKeys: [aliceData],
+          retriesQuickly: true,
+        );
+        final sent = await sendInVain(a);
+        final wrapId = a.chat.deliveries.wrapOf(sent.id, carol.publicKey);
+        final asked = identity.asked;
+
+        await carolPicks(picked);
+        await until(() => a.chat.hasArrived(sent));
+        expect(wrapsFor(picked, carol.publicKey).single.id, wrapId);
+        expect(identity.asked, asked);
+      });
+
+      test('a message leaves at the next launch for the one picked '
+          'meanwhile', () async {
+        final store = newStore();
+        final outgoing = newStore();
+        final first = await open(
+          identity: alice,
+          dataKeys: [aliceData],
+          store: store,
+          outgoing: outgoing,
+          retriesQuickly: true,
+        );
+        final sent = await sendInVain(first);
+        devices.remove(first);
+        await first.close();
+
+        await carolPicks(picked);
+        final second = await open(
+          identity: alice,
+          dataKeys: [aliceData],
+          store: store,
+          outgoing: outgoing,
+          retriesQuickly: true,
+        );
+        await until(() => second.chat.hasArrived(sent));
+        expect(wrapsFor(picked, carol.publicKey), hasLength(1));
+      });
+
+      test('a deleted message leaves for no other', () async {
+        final a = await open(
+          identity: alice,
+          dataKeys: [aliceData],
+          retriesQuickly: true,
+        );
+        final sent = await sendInVain(a);
+        final wrapId = a.chat.deliveries.wrapOf(sent.id, carol.publicKey);
+        await a.chat.deleteMessage(sent);
+        await carolPicks(picked);
+        await a.chat.findMessageRelays({carol.publicKey}, refresh: true);
+        await Future<void>.delayed(quickDelays.newRelays * 3);
+        expect(
+          wrapsFor(picked, carol.publicKey).map((wrap) => wrap.id),
+          isNot(contains(wrapId)),
+        );
+      });
+    });
+
     test('someone stays reachable while no relay tells', () async {
       final a = await open(identity: alice, dataKeys: [aliceData]);
       relay.answerRequests = false;

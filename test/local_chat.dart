@@ -76,6 +76,7 @@ Future<(ChatService, Future<void> Function())> openChat(
   LocalStore? store,
   Scheduler? scheduler,
   String? fileServer,
+  bool retriesQuickly = false,
 }) async {
   identity ??= _factory.createWithNewKeyPair();
   dataKey ??= _factory.createWithNewKeyPair();
@@ -121,7 +122,11 @@ Future<(ChatService, Future<void> Function())> openChat(
   final queue = PublishQueue.withDostr(
     relayManager,
     store: MemoryPublishQueueStore(),
-    publishTimeout: quickPublish,
+    publishTimeout: retriesQuickly ? quickRetry * 5 : quickPublish,
+    tickInterval: retriesQuickly ? quickRetry : const Duration(seconds: 30),
+    initialBackoff: retriesQuickly ? quickRetry : const Duration(seconds: 5),
+    maxBackoff: retriesQuickly ? quickRetry : const Duration(minutes: 30),
+    onlineSignal: retriesQuickly ? Stream.value(true) : null,
     relayListFn: withMessageRelayFallback(
       fetcherUrlListFn(
         nip65: nip65,

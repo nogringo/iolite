@@ -529,9 +529,15 @@ The work takes a fraction of a second on a computer, longer for a long text, and
 
 ### A message the relays refuse
 
-A message reads as not sent as soon as nothing more is to be expected of the relays of its recipient: at least one refused it, and each of the others refused it too or did not answer three tries in a row, which takes about a minute. The user reads that the servers of this person refuse it, and "Details" shows each relay with its answer. A relay that asks to slow down, or that failed this once, may still take it: the message then waits, and so it does while no relay answers.
+A message reads as not sent as soon as nothing more is to be expected of the relays of its recipient: at least one refused it, and each of the others refused it too or did not answer three tries in a row, which takes about a minute. The user reads that the servers of this person refuse it, and "Details" shows each relay with its answer. A relay that asks to slow down, or that failed this once, may still take it: the message then waits.
 
 The publish queue goes on asking the relays that did not refuse for good. When one of them takes the message in the end, it reads as sent.
+
+### A message the relays do not answer to
+
+When none of the relays of a recipient answers three tries in a row, the message still waits, and the user reads that the servers of this person do not answer. "Details" shows them, and says that only this person can change their servers. After 12 tries, which take about an hour, the message reads as not sent, for the same reason. The publish queue then tries every 30 minutes, for 30 days. A try only counts while the device is online.
+
+The queue knows the relays the recipient had when the message left. So as long as one of them does not answer, iolite asks the indexers and the relays of the recipient for their list again: at once, every 30 minutes, at each launch and when the app comes back in front. The message goes to the relays the list has since, in the same gift wrap, and the identity is not asked. Only a message that disappears is left to "Try again" once it reads as not sent, since iolite drops the key of its wrap then.
 
 ### Rotation
 

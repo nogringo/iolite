@@ -901,6 +901,87 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('a message to relays that do not answer says so, and what the '
+      'user can do', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    final gone = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(
+      () => openChat(relay, retriesQuickly: true),
+    ))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 400 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done(), isTrue);
+    }
+
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    relay.publish(
+      (await tester.runAsync(
+        () => bob.sign(
+          Nip01Event(
+            pubkey: bob.publicKey,
+            kind: 10050,
+            tags: [
+              ['relay', gone.url],
+            ],
+            content: '',
+          ),
+        ),
+      ))!,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: chat.conversationWith({bob.publicKey}),
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    final unanswered = find.text(
+      "Waiting to be sent: this person's servers do not answer",
+    );
+    await until(() => unanswered.evaluate().isNotEmpty);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting to be sent'), findsOneWidget);
+    expect(find.text(gone.url), findsOneWidget);
+    expect(find.text('Does not answer'), findsOneWidget);
+    expect(
+      find.textContaining('contact this person some other way'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('a group names those whose relays refuse a message', (
     tester,
   ) async {

@@ -39,6 +39,9 @@ class Delays {
   /// The same when no relay of the list answers.
   final Duration silentRelays;
 
+  /// For someone whose relays do not answer to be looked up again.
+  final Duration newRelays;
+
   const Delays({
     this.state = const Duration(seconds: 2),
     this.deletion = const Duration(seconds: 5),
@@ -52,5 +55,6 @@ class Delays {
     this.fileCopy = const Duration(seconds: 10),
     this.silentRelay = const Duration(days: 3),
     this.silentRelays = const Duration(days: 1),
+    this.newRelays = const Duration(minutes: 30),
   });
 }

@@ -22,10 +22,12 @@ void main() {
   late PublishQueue queue;
   late Deliveries deliveries;
   late List<DeliveryState?> states;
+  late int timesUnanswered;
 
-  setUp(() {
+  void open({int maxUnreachableRounds = 1000}) {
     asked = {};
     states = [];
+    timesUnanswered = 0;
     queue = PublishQueue(
       publishFn: (event, relays, {account}) async => {
         for (final relay in relays)
@@ -38,7 +40,7 @@ void main() {
       tickInterval: const Duration(milliseconds: 20),
       initialBackoff: const Duration(milliseconds: 5),
       maxBackoff: const Duration(milliseconds: 5),
-      maxUnreachableRounds: 1000,
+      maxUnreachableRounds: maxUnreachableRounds,
       onlineSignal: Stream.value(true),
     )..start();
     deliveries = Deliveries(
@@ -47,13 +49,17 @@ void main() {
       account: alice.publicKey,
       patience: Duration.zero,
       onChanged: () => states.add(deliveries.of('message')['bob']),
+      onUnanswered: () => timesUnanswered++,
     );
-  });
+  }
 
-  tearDown(() async {
+  Future<void> close() async {
     deliveries.close();
     await queue.dispose();
-  });
+  }
+
+  setUp(open);
+  tearDown(close);
 
   Future<void> send({int? expiration}) async {
     final wrap = await alice.sign(
@@ -82,7 +88,7 @@ void main() {
   }
 
   DeliveryState? state() => deliveries.of('message')['bob'];
-  Map<RelayUrl, String?>? refusals() => deliveries.refusalsOf('message', 'bob');
+  Map<RelayUrl, String?>? answers() => deliveries.answersOf('message', 'bob');
 
   test('a message is not sent once a relay refuses it and the other stays '
       'silent, until that one takes it', () async {
@@ -90,13 +96,13 @@ void main() {
     await send();
     await until(() => state() == DeliveryState.failed);
     expect(states, [DeliveryState.waiting, DeliveryState.failed]);
-    expect(refusals(), {one: 'pow: 28 bits needed', two: null});
+    expect(answers(), {one: 'pow: 28 bits needed', two: null});
     expect(asked[one], 1);
     expect(asked[two], greaterThanOrEqualTo(3));
 
     outcomes[two] = const RelayPublishOutcome.accepted();
     await until(() => deliveries.hasArrived('message'));
-    expect(refusals(), isNull);
+    expect(answers(), isNull);
   });
 
   test('a refusal the queue does not take for final is one too', () async {
@@ -106,7 +112,8 @@ void main() {
     };
     await send();
     await until(() => state() == DeliveryState.failed);
-    expect(refusals(), {one: 'pow: 28 bits needed', two: 'not on the list'});
+    expect(answers(), {one: 'pow: 28 bits needed', two: 'not on the list'});
+    expect(timesUnanswered, 0);
 
     outcomes[two] = const RelayPublishOutcome.accepted();
     await until(() => deliveries.hasArrived('message'));
@@ -120,21 +127,49 @@ void main() {
     await send();
     await until(() => (asked[two] ?? 0) > 5);
     expect(state(), DeliveryState.waiting);
-    expect(refusals(), isNull);
+    expect(answers(), isNull);
   });
 
-  test('a message waits while no relay answers', () async {
+  test('a message waits while no relay answers, and says so after three '
+      'tries', () async {
     outcomes = {one: _isGone, two: _isGone};
     await send();
-    await until(() => (asked[two] ?? 0) > 5);
+    await until(() => state() == DeliveryState.waiting);
+    await until(() => answers() != null);
+    expect(asked[two], greaterThanOrEqualTo(3));
+    expect(answers(), {one: null, two: null});
+    await until(() => asked[two]! > 5);
     expect(state(), DeliveryState.waiting);
-    expect(refusals(), isNull);
+    expect(timesUnanswered, 1);
+    expect(deliveries.unanswered.single.recipient, 'bob');
+
+    outcomes[two] = const RelayPublishOutcome.refused('rate-limited: slowly');
+    await until(() => answers() == null);
+    expect(state(), DeliveryState.waiting);
+    expect(deliveries.unanswered, isEmpty);
+
+    outcomes[two] = const RelayPublishOutcome.accepted();
+    await until(() => deliveries.hasArrived('message'));
+  });
+
+  test('a message is not sent, and still says why, once the queue gives up on '
+      'relays that do not answer', () async {
+    await close();
+    open(maxUnreachableRounds: 5);
+    outcomes = {one: _isGone, two: _isGone};
+    await send();
+    await until(() => state() == DeliveryState.failed);
+    expect(answers(), {one: null, two: null});
+    expect(deliveries.unanswered, hasLength(1));
+
+    outcomes[one] = const RelayPublishOutcome.accepted();
+    await until(() => deliveries.hasArrived('message'));
   });
 
   test('a message that expired on its way was not refused', () async {
     outcomes = {one: _isGone, two: _isGone};
     await send(expiration: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 2);
     await until(() => state() == DeliveryState.failed);
-    expect(refusals(), isNull);
+    expect(answers(), isNull);
   });
 }
