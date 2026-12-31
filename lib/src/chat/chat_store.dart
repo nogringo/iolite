@@ -183,6 +183,13 @@ class ChatStore {
       if (value.isNotEmpty) key: value,
   };
 
+  /// The Cashu tokens that a mint said were claimed, see `CashuChecks`.
+  Future<Set<String>> claimedTokens() async =>
+      (await store.readAll(Tables.claimedTokens)).keys.toSet();
+
+  Future<void> putClaimedToken(String id) =>
+      store.write(Tables.claimedTokens, {id: ''});
+
   /// The gift wraps and the events of the data keys already opened, each with
   /// the id of the rumor it holds, empty for one that holds none worth it.
   Future<Map<String, String>> knownEvents() => store.readAll(Tables.wraps);

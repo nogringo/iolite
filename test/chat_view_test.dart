@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
@@ -9,6 +10,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:iolite/src/chat/models.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
@@ -1224,6 +1227,94 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
     expect(closed, isTrue);
+    await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('the menu of a Cashu token asks its mint whether it was claimed, '
+      'and the message says it from then on', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    var state = 'UNSPENT';
+    final asked = <Uri>[];
+    final (chat, close) = (await tester.runAsync(
+      () => openChat(
+        relay,
+        httpClient: MockClient((request) async {
+          asked.add(request.url);
+          final {'Ys': List<dynamic> points} =
+              jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'states': [
+                for (final point in points) {'Y': point, 'state': state},
+              ],
+            }),
+            200,
+          );
+        }),
+      ),
+    ))!;
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done(), isTrue);
+    }
+
+    // 1 sat of https://mint.example.com, for nobody to claim
+    const token =
+        'cashuBo2FteBhodHRwczovL21pbnQuZXhhbXBsZS5jb21hdWNzYXRhdIGiYWlCAAFhcIGi'
+        'YWEBYXNmc2VjcmV0';
+    await tester.runAsync(() => chat.send({chat.me}, 'coffee: $token'));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: chat.conversationWith({chat.me}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('1 sat'), findsOneWidget);
+    expect(asked, isEmpty);
+
+    await tester.tap(find.text('Check'));
+    await until(
+      () => find.textContaining('Not claimed yet at').evaluate().isNotEmpty,
+    );
+    expect(asked, [Uri.parse('https://mint.example.com/v1/checkstate')]);
+
+    state = 'SPENT';
+    await tester.longPress(find.text('coffee:'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check the token of 1 sat'));
+    await until(() => find.text('Already claimed').evaluate().isNotEmpty);
+    expect(find.text('Check'), findsNothing);
+    expect(
+      find.bySemanticsLabel(RegExp('Cashu token, 1 sat, Already claimed')),
+      findsOneWidget,
+    );
+    await tester.longPress(find.text('coffee:'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy the token of 1 sat'), findsOneWidget);
+    expect(find.text('Check the token of 1 sat'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
     await tester.runAsync(relay.stop);
   });
 

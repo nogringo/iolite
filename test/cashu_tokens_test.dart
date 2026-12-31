@@ -65,6 +65,25 @@ void main() {
     final v3 = CashuToken.tryParse(_v3)!;
     expect((v3.amount, v3.unit, v3.memo), (10, 'sat', 'Thank you.'));
     expect(v3.mint, Uri.parse('https://8333.space:3338'));
+    expect(v4.secrets, hasLength(3));
+    expect(v3.secrets, [
+      '407915bc212be61a77e3e6d2aeb4c727980bda51cd06a6afc29e2861768a7837',
+      'fe15109314e61d7756b0f8ee0f23a624acaa3f4e042f61433c728c7057b931be',
+    ]);
+  });
+
+  test('a token on the curve of the newer keysets shows, without what would '
+      'ask its mint', () {
+    // the example of NUT-00
+    const token =
+        'cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAIlRqsKLe6fYXCBpG'
+        'FhCGFzeEIwMjQwYzE4NmYzZTE5ZjZmOGNkMDBkYjgxYzUyNjZkNWM3NGRkY2E0OGZmOD'
+        'Q4ZWZkMGUzZTEyNWIyODQ2ZjMwZDlhY1gwoz3U3ibqlQBgrlxFvcQI1yqvUbqfTM3u5K'
+        'BA3wZ8qHx5mkBv7IjCoyi3WykOJ_e2YnNpoWFrWCCTDIitnchTHBR4YtTvnAmBIA_x9R'
+        'DAqeHAJNtyWh1Wxg';
+    final read = CashuToken.tryParse(token)!;
+    expect(read.amount, 8);
+    expect(read.secrets, isEmpty);
   });
 
   test('what does not read as a token stays text', () {
@@ -137,6 +156,8 @@ void main() {
           body: CashuCard(
             token: CashuToken.tryParse(token)!,
             foreground: Colors.black,
+            check: null,
+            onCheck: null,
           ),
         ),
       ),

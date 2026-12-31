@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cashu_tokens.dart';
+import '../chat/cashu_checks.dart';
 import '../chat/chat_service.dart';
 import '../chat/models.dart';
 import '../lightning_invoices.dart';
@@ -279,13 +280,22 @@ class MessageBubble extends StatelessWidget {
     if (message.file == null) ...[
       for (final (:token, start: _, end: _) in cashuTokensIn(
         chat.textOf(message),
-      ).take(3))
+      ).take(3)) ...[
+        if (_checkOf(token) case final onCheck?
+            when chat.cashuCheckOf(token)?.status != .claimed)
+          MenuItem(
+            value: onCheck,
+            child: Text(
+              context.l10n.checkCashuTokenOf(cashuAmount(context.l10n, token)),
+            ),
+          ),
         MenuItem(
           value: () => Clipboard.setData(ClipboardData(text: token.encoded)),
           child: Text(
             context.l10n.copyCashuTokenOf(cashuAmount(context.l10n, token)),
           ),
         ),
+      ],
       for (final (:invoice, start: _, end: _) in lightningInvoicesIn(
         chat.textOf(message),
       ).take(3))
@@ -315,6 +325,20 @@ class MessageBubble extends StatelessWidget {
         destroys: true,
         child: Text(context.l10n.delete),
       ),
+  ];
+
+  /// Asks the mint of [token] whether it was claimed, null when it cannot be.
+  VoidCallback? _checkOf(CashuToken token) => CashuChecks.canCheck(token)
+      ? () => unawaited(chat.checkCashu(token))
+      : null;
+
+  /// What the mints said of the tokens in the text.
+  List<CashuCheck> get _cashuChecks => [
+    if (message.file == null)
+      for (final (:token, start: _, end: _) in cashuTokensIn(
+        chat.textOf(message),
+      ))
+        ?chat.cashuCheckOf(token),
   ];
 
   List<MenuItem<VoidCallback>> _invoiceActions(
@@ -472,17 +496,21 @@ class MessageBubble extends StatelessWidget {
                 ? null
                 : excerptOf(l10n, chat, profiles, answered);
             final file = message.file;
+            final checks = _cashuChecks;
             return Semantics(
               container: true,
               // a file keeps the button that opens it
               excludeSemantics: file == null,
               // once the names are known, or it would be read twice
               liveRegion:
+                  // the user waits for what the mint says
+                  checks.any((check) => check.at != null) ||
                   announce &&
-                  areNamesRead &&
-                  sender.connectionState == ConnectionState.done &&
-                  (answered == null ||
-                      answeredSender.connectionState == ConnectionState.done),
+                      areNamesRead &&
+                      sender.connectionState == ConnectionState.done &&
+                      (answered == null ||
+                          answeredSender.connectionState ==
+                              ConnectionState.done),
               label: [
                 nameOf(message.sender),
                 if (excerpt != null)
@@ -491,6 +519,7 @@ class MessageBubble extends StatelessWidget {
                   l10n.answeredMessageUnavailable,
                 if (file == null)
                   wordsOf(l10n, chat.textOf(message), profiles.nameOf),
+                for (final check in checks) cashuStatus(context, check),
                 if (edited) l10n.edited,
                 hourOf(context, message.createdAt),
                 if (message.expiresAt != null) l10n.disappearingMessage,
@@ -610,7 +639,12 @@ class MessageBubble extends StatelessWidget {
         (
           start: start,
           end: end,
-          shown: CashuCard(token: token, foreground: foreground),
+          shown: CashuCard(
+            token: token,
+            foreground: foreground,
+            check: chat.cashuCheckOf(token),
+            onCheck: _checkOf(token),
+          ),
         ),
       for (final (:start, :end, :invoice) in lightningInvoicesIn(text))
         (

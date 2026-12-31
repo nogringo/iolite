@@ -1302,6 +1302,28 @@
       "amount": { "type": "String" }
     }
   },
+  "checkCashuToken": "Check",
+  "@checkCashuToken": {
+    "description": "A button that asks the mint of a Cashu token whether someone already claimed it"
+  },
+  "checkCashuTokenOf": "Check the token of {amount}",
+  "@checkCashuTokenOf": {
+    "placeholders": {
+      "amount": { "type": "String" }
+    }
+  },
+  "checkingCashuToken": "Checking",
+  "cashuTokenUnclaimedAt": "Not claimed yet at {hour}",
+  "@cashuTokenUnclaimedAt": {
+    "description": "What the mint said of a Cashu token, and when",
+    "placeholders": {
+      "hour": { "type": "String" }
+    }
+  },
+  "cashuTokenPartlyClaimed": "Claimed in part",
+  "cashuTokenPending": "A payment is under way",
+  "cashuTokenClaimed": "Already claimed",
+  "cashuMintUnanswered": "The mint did not answer",
   "lightningInvoice": "Lightning invoice",
   "lightningInvoiceOf": "Lightning invoice, {amount}",
   "@lightningInvoiceOf": {

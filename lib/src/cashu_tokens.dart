@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:cbor/cbor.dart';
 
-/// What a Cashu token (NUT-00) says of itself. Its mint is not asked anything:
-/// it would learn who reads the message, and only it knows whether the token
+typedef _Proof = ({int amount, Object? secret, bool isOnSecp256k1});
+
+/// What a Cashu token (NUT-00) says of itself. Only its mint knows whether it
 /// was already claimed.
 class CashuToken {
   /// What a wallet takes. Whoever has it can claim the money.
@@ -15,12 +16,17 @@ class CashuToken {
   final Uri mint;
   final String? memo;
 
+  /// By which the mint knows each proof. Empty when some are from a keyset of
+  /// the version 3, whose curve (BLS12-381) iolite does not have.
+  final List<String> secrets;
+
   const CashuToken({
     required this.encoded,
     required this.amount,
     required this.unit,
     required this.mint,
     this.memo,
+    this.secrets = const [],
   });
 
   /// Null when [encoded] is not a whole token, or holds several mints, which
@@ -45,10 +51,17 @@ class CashuToken {
       mint: {for (final entry in entries) entry['mint']! as String}.single,
       unit: json['unit'] as String? ?? 'sat',
       memo: json['memo'] as String?,
-      amounts: [
+      proofs: [
         for (final entry in entries)
-          for (final proof in entry['proofs']! as List)
-            (proof as Map)['amount'] as int,
+          for (final proof in (entry['proofs']! as List).cast<Map>())
+            (
+              amount: proof['amount'] as int,
+              secret: proof['secret'],
+              isOnSecp256k1: switch (proof['id']) {
+                final String id => _oldKeyset.hasMatch(id),
+                _ => false,
+              },
+            ),
       ],
     );
   }
@@ -59,10 +72,17 @@ class CashuToken {
         mint: map['m']! as String,
         unit: map['u']! as String,
         memo: map['d'] as String?,
-        amounts: [
-          for (final keyset in map['t']! as List)
-            for (final proof in (keyset as Map)['p'] as List)
-              (proof as Map)['a'] as int,
+        proofs: [
+          for (final keyset in (map['t']! as List).cast<Map>())
+            for (final proof in (keyset['p'] as List).cast<Map>())
+              (
+                amount: proof['a'] as int,
+                secret: proof['s'],
+                isOnSecp256k1: switch (keyset['i']) {
+                  [0 || 1, ...] => true,
+                  _ => false,
+                },
+              ),
         ],
       );
 
@@ -71,28 +91,36 @@ class CashuToken {
     required String mint,
     required String unit,
     required String? memo,
-    required List<int> amounts,
+    required List<_Proof> proofs,
   }) {
     final uri = Uri.parse(mint);
     if (!uri.isScheme('https') && !uri.isScheme('http')) return null;
     if (uri.host.isEmpty || !_unit.hasMatch(unit)) return null;
     var total = 0;
-    for (final amount in amounts) {
+    for (final (:amount, secret: _, isOnSecp256k1: _) in proofs) {
       if (amount < 0 || amount > _maxAmount - total) return null;
       total += amount;
     }
     if (total == 0) return null;
     final note = memo?.trim() ?? '';
+    final secrets = [
+      for (final (:secret, :isOnSecp256k1, amount: _) in proofs)
+        if (secret is String && isOnSecp256k1) secret,
+    ];
     return CashuToken(
       encoded: encoded,
       amount: total,
       unit: unit.toLowerCase(),
       mint: uri,
       memo: note.isEmpty ? null : note,
+      secrets: secrets.length == proofs.length ? secrets : const [],
     );
   }
 
   static final _unit = RegExp(r'^\w{1,16}$');
+
+  /// The id of a keyset before the version 3 (NUT-02).
+  static final _oldKeyset = RegExp(r'^0[01][0-9a-fA-F]+$');
 
   /// The largest integer the web counts without a mistake.
   static const _maxAmount = 9007199254740991;

@@ -64,6 +64,7 @@ abstract final class Tables {
   static const push = 'push';
   static const names = 'names';
   static const profiles = 'profiles';
+  static const claimedTokens = 'claimed_tokens';
 
   static const all = [
     messages,
@@ -93,6 +94,7 @@ abstract final class Tables {
     push,
     names,
     profiles,
+    claimedTokens,
   ];
 }
 

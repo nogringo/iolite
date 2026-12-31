@@ -15,6 +15,9 @@ class PaymentCard extends StatelessWidget {
   final List<Widget> actions;
   final Color foreground;
 
+  /// Whether the money is gone.
+  final bool isSpent;
+
   const PaymentCard({
     super.key,
     required this.amount,
@@ -22,6 +25,7 @@ class PaymentCard extends StatelessWidget {
     required this.memo,
     required this.actions,
     required this.foreground,
+    this.isSpent = false,
   });
 
   @override
@@ -47,7 +51,7 @@ class PaymentCard extends StatelessWidget {
                 Text(
                   amount,
                   style: TextStyle(
-                    color: foreground,
+                    color: isSpent ? faded : foreground,
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
                   ),
@@ -88,7 +92,7 @@ class PaymentButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color foreground;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   const PaymentButton({
     super.key,
@@ -102,6 +106,7 @@ class PaymentButton extends StatelessWidget {
   Widget build(BuildContext context) => TextButton.icon(
     style: TextButton.styleFrom(
       foregroundColor: foreground,
+      disabledForegroundColor: foreground.withValues(alpha: 0.6),
       padding: const EdgeInsets.symmetric(horizontal: 8),
     ),
     icon: Icon(icon, size: 16),

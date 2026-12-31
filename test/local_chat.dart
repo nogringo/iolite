@@ -7,6 +7,7 @@ import 'package:dostr_nip11/dostr_nip11.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
 import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 import 'package:iolite/src/chat/chat_service.dart';
 import 'package:iolite/src/chat/chat_store.dart';
 import 'package:iolite/src/chat/message_relays.dart';
@@ -76,6 +77,7 @@ Future<(ChatService, Future<void> Function())> openChat(
   LocalStore? store,
   Scheduler? scheduler,
   String? fileServer,
+  http.Client? httpClient,
   bool retriesQuickly = false,
 }) async {
   identity ??= _factory.createWithNewKeyPair();
@@ -163,7 +165,7 @@ Future<(ChatService, Future<void> Function())> openChat(
         if (server != fileServer) server,
     ],
     spareFileServers: const [],
-    httpClient: (blossom ?? FakeBlossom(const [])).client,
+    httpClient: httpClient ?? (blossom ?? FakeBlossom(const [])).client,
     store: ChatStore(store ?? SqliteLocalStore.inMemory()),
     list: DataKeyList(
       keys: [DataKey(pubkey: dataKey.publicKey, scope: kDmScope)],

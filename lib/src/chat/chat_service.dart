@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../blossom_uploads.dart';
+import '../cashu_tokens.dart';
 import '../config.dart';
 import '../data_keys/data_deletions.dart';
 import '../data_keys/data_events.dart';
@@ -25,6 +26,7 @@ import '../delays.dart';
 import '../deletions.dart';
 import '../storage/local_file.dart';
 import '../wrap_work.dart';
+import 'cashu_checks.dart';
 import 'chat_file_exception.dart';
 import 'chat_store.dart';
 import 'data_state.dart';
@@ -101,12 +103,17 @@ class ChatService extends ChangeNotifier {
   /// Where the copy of a file goes when too few of the others take it.
   final List<String> spareFileServers;
 
-  /// For what dostr_blossom does not ask a file server. Null to make one,
-  /// closed with this.
+  /// For the mints of Cashu, and for what dostr_blossom does not ask a file
+  /// server. Null to make one, closed with this.
   final http.Client? httpClient;
   http.Client? _ownHttpClient;
-  late final _fileRequests = FileServerRequests(
-    httpClient ?? (_ownHttpClient = http.Client()),
+  late final _client = httpClient ?? (_ownHttpClient = http.Client());
+  late final _fileRequests = FileServerRequests(_client);
+  late final _cashuChecks = CashuChecks(
+    client: _client,
+    store: store,
+    onChanged: _changed,
+    closed: _closeAsked.future,
   );
   final ChatStore store;
 
@@ -496,6 +503,13 @@ class ChatService extends ChangeNotifier {
 
   /// The data relays that stopped answering for good.
   Set<RelayUrl> get goneDataRelays => _silences.goneAmong(dataRelays);
+
+  /// What the mint of [token] said of it, null when it was not asked.
+  CashuCheck? cashuCheckOf(CashuToken token) => _cashuChecks.of(token);
+
+  /// Asks the mint of [token] whether it was claimed.
+  Future<void> checkCashu(CashuToken token) =>
+      _writing(_cashuChecks.check(token));
 
   /// The servers the identity lists that refuse the files it sends, since these
   /// are encrypted.
@@ -983,6 +997,7 @@ class ChatService extends ChangeNotifier {
     await _fileCopies.open();
     await _uploads.open();
     await _silences.open();
+    await _cashuChecks.open();
     for (final MapEntry(key: eventId, value: rumorId)
         in (await store.knownEvents()).entries) {
       _knownEvents.add(eventId);
