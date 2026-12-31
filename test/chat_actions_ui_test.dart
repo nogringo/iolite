@@ -50,13 +50,14 @@ class _Named implements MetadataFetcher {
   _Named(this.profileName, {this.picture});
 
   @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      Nip01Event(
-        pubkey: pubkey,
-        kind: 0,
-        tags: const [],
-        content: jsonEncode({'name': profileName, 'picture': ?picture}),
-      );
+  Stream<Nip01Event> watch(String pubkey) => Stream.value(
+    Nip01Event(
+      pubkey: pubkey,
+      kind: 0,
+      tags: const [],
+      content: jsonEncode({'name': profileName, 'picture': ?picture}),
+    ),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -90,7 +91,7 @@ class _FakeRecorder implements VoiceRecorder {
 /// Gives the names of [names], by pubkey, and keeps who was looked for.
 class _Directory implements MetadataFetcher {
   final Map<String, String> names;
-  final watched = <String>[], fetched = <String>[];
+  final watched = <String>[];
 
   _Directory(this.names);
 
@@ -108,12 +109,6 @@ class _Directory implements MetadataFetcher {
   Stream<Nip01Event> watch(String pubkey) {
     watched.add(pubkey);
     return Stream.fromIterable([?_profileOf(pubkey)]);
-  }
-
-  @override
-  Future<Nip01Event?> fetch(String pubkey) async {
-    fetched.add(pubkey);
-    return _profileOf(pubkey);
   }
 
   @override
@@ -453,9 +448,8 @@ void main() {
     expect(words, findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Bob, $shown, ')), findsOneWidget);
     expect(indexers.watched, unorderedEquals([carol, dave]));
-    expect(theirs.fetched, isNot(contains(carol)));
-    expect(theirs.fetched, isNot(contains(dave)));
-    expect(theirs.watched, isEmpty);
+    expect(theirs.watched, isNot(contains(carol)));
+    expect(theirs.watched, isNot(contains(dave)));
 
     await tester.tapOnText(find.textRange.ofSubstring('Carol'));
     await tester.pumpAndSettle();

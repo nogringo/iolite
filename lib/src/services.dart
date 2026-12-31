@@ -44,6 +44,8 @@ import 'deletions.dart';
 import 'event_cache.dart';
 import 'file_server_repair.dart';
 import 'identity_creation.dart';
+import 'kept_pictures.dart';
+import 'kept_profiles.dart';
 import 'language.dart';
 import 'link_previews.dart';
 import 'links.dart';
@@ -288,6 +290,17 @@ class Services {
     final hiddenAddress = await HiddenAddress.load(settings);
     final links = await NostrLinks.load(settings);
 
+    final kept = await KeptProfiles.open(
+      await openLocalStore('iolite_profiles'),
+    );
+    final pictures = await KeptPictures.open(http.Client());
+    unawaited(
+      pictures?.sweep({
+        for (final event in kept.events)
+          ?Profile.fromContent(event.content).picture,
+      }),
+    );
+
     late final Services services;
     final queueStore = await openLocalStore('iolite_queue');
     final queue = PublishQueue.withDostr(
@@ -336,6 +349,8 @@ class Services {
         MetadataFetcher(reqs: reqs, nip65Fetcher: nip65),
         indexed: MetadataFetcher(reqs: reqs),
         isStranger: (pubkey) => services._isStranger(pubkey),
+        kept: kept,
+        pictures: pictures,
       ),
       nip05: Nip05Resolver(),
       peopleSearch: searchRelay == ''
@@ -781,16 +796,17 @@ class Services {
   }
 
   /// Logs out, and deletes all this device keeps of the logged identity: its
-  /// data keys, its messages, and what still waits to be sent.
+  /// data keys, its messages, and what still waits to be sent. The profiles
+  /// leave too: they do not say which identity they were read for.
   Future<void> eraseAccount() async {
     final current = session.value;
     if (current == null) return;
     await _forgetPush(current.pubkey);
-    await _show(
-      await _saved.remove(current.pubkey),
-      endBunkerSession: true,
-      erases: true,
-    );
+    final next = await _saved.remove(current.pubkey);
+    await Future.wait([
+      _show(next, endBunkerSession: true, erases: true),
+      profiles.forget(),
+    ]);
   }
 
   Future<void> _forgetPush(String pubkey) async {

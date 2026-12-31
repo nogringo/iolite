@@ -51,7 +51,7 @@ class Avatar extends StatelessWidget {
         return AvatarCircle(
           pubkey: pubkey,
           name: profile?.name,
-          picture: picture == null ? null : NetworkImage(picture),
+          picture: picture == null ? null : profiles.pictureAt(picture),
           radius: radius,
         );
       },

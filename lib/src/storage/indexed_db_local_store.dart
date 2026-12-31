@@ -9,7 +9,7 @@ import 'local_store.dart';
 
 class IndexedDbLocalStore implements LocalStore {
   // to bump when [Tables.all] gets a table
-  static const _version = 12;
+  static const _version = 13;
 
   final web.IDBDatabase _db;
 

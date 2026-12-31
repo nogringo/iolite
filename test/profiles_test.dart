@@ -1,17 +1,35 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iolite/src/kept_profiles.dart';
 import 'package:iolite/src/profiles.dart';
+import 'package:iolite/src/storage/local_store.dart';
+import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 const _factory = Bip340SignerFactory();
 
 void main() {
   late MockRelay indexer, theirs;
   late RelayManager relayManager;
+  late RelayReqs reqs;
   late Profiles profiles;
   late Set<String> strangers;
+
+  Profiles launch([KeptProfiles? kept]) => Profiles(
+    MetadataFetcher(
+      reqs: reqs,
+      relays: [indexer.url],
+      nip65Fetcher: Nip65Fetcher(reqs: reqs, relays: [indexer.url]),
+    ),
+    indexed: MetadataFetcher(reqs: reqs, relays: [indexer.url]),
+    isStranger: (pubkey) => strangers.contains(pubkey),
+    kept: kept,
+  );
 
   setUp(() async {
     indexer = MockRelay();
@@ -21,20 +39,12 @@ void main() {
     relayManager = RelayManager(
       nostrTransportFactory: webSocketTransportFactory(),
     );
-    final reqs = RelayReqs(
+    reqs = RelayReqs(
       relayManager: relayManager,
       eventVerifier: Bip340EventVerifier(),
     );
     strangers = {};
-    profiles = Profiles(
-      MetadataFetcher(
-        reqs: reqs,
-        relays: [indexer.url],
-        nip65Fetcher: Nip65Fetcher(reqs: reqs, relays: [indexer.url]),
-      ),
-      indexed: MetadataFetcher(reqs: reqs, relays: [indexer.url]),
-      isStranger: (pubkey) => strangers.contains(pubkey),
-    );
+    profiles = launch();
   });
 
   tearDown(() async {
@@ -113,5 +123,97 @@ void main() {
     strangers.remove(carol);
     expect((await profiles.of(carol))?.name, 'Carol');
     expect(theirs.clients, isNotEmpty);
+  });
+
+  test(
+    'a profile shows as soon as a relay gives it, without the others',
+    () async {
+      final bob = await someone('Bob', on: indexer);
+      theirs.answerRequests = false;
+      final shown = Completer<String?>();
+      profiles.addListener(() => shown.complete(profiles.known(bob)?.name));
+      var isRead = false;
+      final reading = profiles.of(bob).whenComplete(() => isRead = true);
+      expect(await shown.future, 'Bob');
+      expect(isRead, isFalse);
+      expect((await reading)?.name, 'Bob');
+    },
+  );
+
+  group('from one launch to the next', () {
+    late LocalStore store;
+
+    setUp(() => store = SqliteLocalStore.inMemory());
+    tearDown(() => store.close());
+
+    Future<Profiles> next() async => launch(await KeptProfiles.open(store));
+
+    Future<Nip01Event> profileOf(
+      NostrSigner signer,
+      String name, {
+      required int at,
+    }) => signer.sign(
+      Nip01Event(
+        pubkey: signer.publicKey,
+        kind: 0,
+        tags: const [],
+        content: '{"name":"$name"}',
+        createdAt: at,
+      ),
+    );
+
+    test('a profile is known before a relay answers, and only a newer one '
+        'takes its place', () async {
+      final signer = _factory.createWithNewKeyPair();
+      final bob = signer.publicKey;
+      indexer.publish(await profileOf(signer, 'Bob', at: 2000));
+      expect((await (await next()).of(bob))?.name, 'Bob');
+
+      final second = await next();
+      expect(second.known(bob)?.name, 'Bob');
+      second.show(await profileOf(signer, 'Robert', at: 3000));
+
+      // the relay still has the first
+      final third = await next();
+      expect(third.known(bob)?.name, 'Robert');
+      expect((await third.of(bob))?.name, 'Robert');
+
+      indexer.publish(await profileOf(signer, 'Rob', at: 4000));
+      expect((await (await next()).of(bob))?.name, 'Rob');
+      expect((await next()).known(bob)?.name, 'Rob');
+    });
+
+    test('someone who no longer shows leaves after a month', () async {
+      final signer = _factory.createWithNewKeyPair();
+      final event = await profileOf(signer, 'Bob', at: 2000);
+      Future<void> readAgo(Duration age) => store.write(Tables.profiles, {
+        signer.publicKey: jsonEncode({
+          'at': DateTime.now().subtract(age).millisecondsSinceEpoch,
+          'event': event.toJson(),
+        }),
+      });
+      await readAgo(const Duration(days: 29));
+      expect((await next()).known(signer.publicKey)?.name, 'Bob');
+      await readAgo(const Duration(days: 31));
+      expect((await next()).known(signer.publicKey), isNull);
+      expect(await store.readAll(Tables.profiles), isEmpty);
+    });
+
+    test(
+      'nothing is kept once forgotten, a lookup under way included',
+      () async {
+        final bob = await someone('Bob', on: indexer);
+        final carol = await someone('Carol', on: indexer);
+        final profiles = await next();
+        await profiles.of(bob);
+        final reading = profiles.of(carol);
+        await profiles.forget();
+        await reading;
+        expect(await store.readAll(Tables.profiles), isEmpty);
+
+        expect((await profiles.of(bob))?.name, 'Bob');
+        expect(await store.readAll(Tables.profiles), {bob: anything});
+      },
+    );
   });
 }

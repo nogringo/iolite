@@ -1,5 +1,6 @@
 import 'package:dostr_core/dostr_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import 'profiles.dart';
 
@@ -33,6 +34,12 @@ class NamedProfiles extends ChangeNotifier implements Profiles {
         ? reading.then((profile) => _named(pubkey, profile))
         : SynchronousFuture(known(pubkey));
   }
+
+  @override
+  ImageProvider pictureAt(String url) => _profiles.pictureAt(url);
+
+  @override
+  Future<void> forget() => _profiles.forget();
 
   @override
   void show(Nip01Event event) => _profiles.show(event);

@@ -42,16 +42,14 @@ class _Named implements MetadataFetcher {
   _Named(this.profileName);
 
   @override
-  Stream<Nip01Event> watch(String pubkey) => fetch(pubkey).asStream().cast();
-
-  @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      Nip01Event(
-        pubkey: pubkey,
-        kind: 0,
-        tags: const [],
-        content: jsonEncode({'name': profileName}),
-      );
+  Stream<Nip01Event> watch(String pubkey) => Stream.value(
+    Nip01Event(
+      pubkey: pubkey,
+      kind: 0,
+      tags: const [],
+      content: jsonEncode({'name': profileName}),
+    ),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -62,13 +60,14 @@ class _Pictured implements MetadataFetcher {
   static String urlOf(String pubkey) => 'https://pictures.test/$pubkey.png';
 
   @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      Nip01Event(
-        pubkey: pubkey,
-        kind: 0,
-        tags: const [],
-        content: jsonEncode({'picture': urlOf(pubkey)}),
-      );
+  Stream<Nip01Event> watch(String pubkey) => Stream.value(
+    Nip01Event(
+      pubkey: pubkey,
+      kind: 0,
+      tags: const [],
+      content: jsonEncode({'picture': urlOf(pubkey)}),
+    ),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

@@ -29,13 +29,14 @@ class _Names implements MetadataFetcher {
   _Names(this.names);
 
   @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      Nip01Event(
-        pubkey: pubkey,
-        kind: 0,
-        tags: const [],
-        content: jsonEncode({'name': names[pubkey]}),
-      );
+  Stream<Nip01Event> watch(String pubkey) => Stream.value(
+    Nip01Event(
+      pubkey: pubkey,
+      kind: 0,
+      tags: const [],
+      content: jsonEncode({'name': names[pubkey]}),
+    ),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

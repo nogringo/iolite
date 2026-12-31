@@ -30,10 +30,6 @@ class NoProfile implements MetadataFetcher {
   Stream<Nip01Event> watch(String pubkey) => const Stream.empty();
 
   @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      null;
-
-  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

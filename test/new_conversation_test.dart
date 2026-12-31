@@ -35,8 +35,7 @@ import 'local_chat.dart';
 class _Names implements MetadataFetcher {
   final Map<String, String> names;
 
-  /// Whom the relays of their own were asked about.
-  final fetched = <String>{};
+  final asked = <String>{};
 
   /// What [watch] waits for before it answers.
   Future<void>? watchAfter;
@@ -54,13 +53,8 @@ class _Names implements MetadataFetcher {
   };
 
   @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async {
-    fetched.add(pubkey);
-    return _profileOf(pubkey);
-  }
-
-  @override
   Stream<Nip01Event> watch(String pubkey) async* {
+    asked.add(pubkey);
     if (watchAfter case final wait?) await wait;
     if (_profileOf(pubkey) case final profile?) yield profile;
   }
@@ -218,12 +212,13 @@ void main() {
   late List<Uri> asked;
   late NostrLinks links;
   late _Search search;
-  late _Names names;
+  late _Names names, indexers;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     asked = [];
     names = _Names({bob: 'Bob', carol: 'Carole Été', dave: 'Dave'});
+    indexers = _Names(names.names);
     links = NostrLinks();
     search = _Search();
     answer = (_) async => http.Response(
@@ -266,7 +261,11 @@ void main() {
       chat.setBlocked(pubkey, true);
     }
     named.forEach((pubkey, name) => chat.describe(pubkey, name: name));
-    final profiles = Profiles(names);
+    final profiles = Profiles(
+      names,
+      indexed: indexers,
+      isStranger: (_) => false,
+    );
     final nip05 = Nip05Resolver(
       httpClient: MockClient((request) {
         asked.add(request.url);
@@ -736,7 +735,7 @@ void main() {
       shortNpub(nameless),
     ]);
     // the relays of each are not asked to show the list
-    expect(names.fetched.intersection({erin, eloi, zoe, nameless}), isEmpty);
+    expect(names.asked.intersection({erin, eloi, zoe, nameless}), isEmpty);
 
     // whoever the relay finds first, the one the user follows is picked
     search.answer = (_) async => [
@@ -747,7 +746,7 @@ void main() {
     await searched(tester);
     expect(listed(tester), ['Zoe', 'Zoe']);
     await enter(tester);
-    expect(names.fetched, contains(zoe));
+    expect(names.asked, contains(zoe));
     await tester.tap(find.text('Start'));
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
@@ -778,7 +777,7 @@ void main() {
     tester,
   ) async {
     final late = Completer<void>();
-    names.watchAfter = late.future;
+    indexers.watchAfter = late.future;
     await openDialog(tester);
     expect(listed(tester), ['Notes to yourself']);
 

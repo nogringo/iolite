@@ -12,6 +12,8 @@ import 'package:iolite/src/blossom_uploads.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/server_list_editor.dart';
 import 'package:iolite/src/services.dart';
+import 'package:iolite/src/storage/local_store.dart';
+import 'package:iolite/src/storage/open_local_store.dart';
 import 'package:path/path.dart' as p;
 
 import 'local_only.dart';
@@ -49,6 +51,13 @@ void main() {
       if (queued.account == pubkey) queued.id,
   ];
 
+  Future<Iterable<String>> profilesKept() async {
+    final store = await openLocalStore('iolite_profiles');
+    final kept = await store.readAll(Tables.profiles);
+    await store.close();
+    return kept.keys;
+  }
+
   test('an erased account leaves no trace, and the one kept opens', () async {
     final services = await Services.create();
     final kept = const Bip340SignerFactory().createWithNewKeyPair();
@@ -56,10 +65,15 @@ void main() {
     await services.createIdentity();
     final erased = services.session.value!.pubkey;
     await services.session.value!.chat!.send({erased}, 'a note');
+    services.profiles.show(
+      Nip01Event(pubkey: erased, kind: 0, tags: const [], content: '{}'),
+    );
     expect(await traces(services, erased), hasLength(greaterThan(3)));
+    expect(await profilesKept(), [erased]);
 
     await services.eraseAccount();
     expect(await traces(services, erased), isEmpty);
+    expect(await profilesKept(), isEmpty);
     expect(services.identities, [kept.publicKey]);
     expect(services.session.value!.pubkey, kept.publicKey);
     expect(await traces(services, kept.publicKey), isNotEmpty);

@@ -16,13 +16,14 @@ import 'asking_signer.dart';
 
 class _Named implements MetadataFetcher {
   @override
-  Future<Nip01Event?> fetch(String pubkey, {bool forceRefresh = false}) async =>
-      Nip01Event(
-        pubkey: pubkey,
-        kind: 0,
-        tags: const [],
-        content: jsonEncode({'name': 'Zoé'}),
-      );
+  Stream<Nip01Event> watch(String pubkey) => Stream.value(
+    Nip01Event(
+      pubkey: pubkey,
+      kind: 0,
+      tags: const [],
+      content: jsonEncode({'name': 'Zoé'}),
+    ),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

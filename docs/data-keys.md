@@ -398,6 +398,8 @@ The picture is drawn again before it goes out: the middle of the image, as a squ
 
 Changing the name costs the identity one signature. A new picture costs one more, for the upload.
 
+The profiles of the people who show stay on the device, and so do their pictures except on the web, where the browser has a cache of its own. The next launch shows both at once, then asks the relays for newer profiles, and shows each version as soon as a relay gives it rather than once the slowest one answered. A picture is asked again of its server after a week, for the launch that follows. Someone who no longer shows leaves after 30 days, with their picture. The identities of the device share these profiles, so deleting an account from the device erases them all.
+
 ### Accepting the data of a key
 
 An event is accepted only when one of the user's data keys of that scope signed it, retiring ones included: iolite asks the relays for those authors and for no one else. Knowing a data pubkey lets nobody add anything to it.
@@ -513,7 +515,7 @@ Rotation protects what comes next. Someone who held the old key keeps what they 
 
 The user picks what is deleted.
 
-From this device: iolite closes the session, then deletes the key of the identity and those of the data keys from the secure storage, the local database, and what the publish queue still had to send for the account. A bunker is told that its session ends. Nothing is asked of a relay, and the key opens the account again.
+From this device: iolite closes the session, then deletes the key of the identity and those of the data keys from the secure storage, the local database, the [profiles](#profile) it kept, and what the publish queue still had to send for the account. A bunker is told that its session ends. Nothing is asked of a relay, and the key opens the account again.
 
 From Nostr too, with NIP-62, before the device forgets the keys:
 

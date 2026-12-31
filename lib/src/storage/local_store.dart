@@ -63,6 +63,7 @@ abstract final class Tables {
   static const wrapKeys = 'wrap_keys';
   static const push = 'push';
   static const names = 'names';
+  static const profiles = 'profiles';
 
   static const all = [
     messages,
@@ -91,6 +92,7 @@ abstract final class Tables {
     wrapKeys,
     push,
     names,
+    profiles,
   ];
 }
 

@@ -4,6 +4,10 @@ import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+
+import 'kept_pictures.dart';
+import 'kept_profiles.dart';
 
 class Profile {
   /// What shows: the name the user gave them, or else [publicName].
@@ -64,24 +68,51 @@ class Profiles extends ChangeNotifier {
   final MetadataFetcher _fetcher;
   final MetadataFetcher? _indexed;
   final bool Function(String pubkey)? _isStranger;
+  final KeptProfiles _kept;
+  final KeptPictures? _pictures;
   final _lookups = <String, Future<Profile?>>{};
   final _known = <String, Profile>{};
-  final _shown = <String>{};
 
   /// [indexed] looks for those [isStranger] tells, and asks the indexers
   /// alone: a relay a stranger names may be theirs, and would learn who looks.
-  Profiles(this._fetcher, {this._indexed, this._isStranger})
-    : assert((_indexed == null) == (_isStranger == null));
+  ///
+  /// Those of [kept] are known from the start, until a relay gives a newer one.
+  Profiles(
+    this._fetcher, {
+    this._indexed,
+    this._isStranger,
+    KeptProfiles? kept,
+    this._pictures,
+  }) : assert((_indexed == null) == (_isStranger == null)),
+       _kept = kept ?? KeptProfiles() {
+    for (final event in _kept.events) {
+      _known[event.pubkey] = Profile.fromContent(event.content);
+    }
+  }
 
   /// The profile of [pubkey] once it was read, without waiting for it.
   Profile? known(String pubkey) => _known[pubkey];
 
+  /// The newest profile of [pubkey], once every relay answered. The listeners
+  /// hear of each version before.
   Future<Profile?> of(String pubkey) => _lookups[pubkey] ??= _load(pubkey);
+
+  /// The picture a profile has at [url].
+  ImageProvider pictureAt(String url) =>
+      _pictures?.at(url) ?? NetworkImage(url);
+
+  /// Deletes what this device keeps of everyone. Those who still show are read
+  /// again.
+  Future<void> forget() async {
+    _lookups.clear();
+    await _kept.clear();
+    await _pictures?.clear();
+  }
 
   /// Shows [event], a kind 0 this device published, without waiting for a
   /// relay to give it back.
   void show(Nip01Event event) {
-    _shown.add(event.pubkey);
+    _kept.put(event);
     final profile = _known[event.pubkey] = Profile.fromContent(event.content);
     _lookups[event.pubkey] = Future.value(profile);
     notifyListeners();
@@ -116,17 +147,18 @@ class Profiles extends ChangeNotifier {
 
   Future<Profile?> _load(String pubkey) async {
     final fetcher = _isStranger?.call(pubkey) ?? false ? _indexed! : _fetcher;
-    final event = await fetcher.fetch(pubkey);
-    // a relay may still give the version before the one this device wrote
-    if (_shown.contains(pubkey)) return _known[pubkey];
-    if (event == null) {
-      // asked again by the next widget that shows this pubkey
-      _lookups.remove(pubkey);
-      return _known[pubkey];
+    var isRead = false;
+    await for (final event in fetcher.watch(pubkey)) {
+      // [forget] ended this lookup
+      if (!_lookups.containsKey(pubkey)) return _known[pubkey];
+      isRead = true;
+      if (!_kept.take(event)) continue;
+      _known[pubkey] = Profile.fromContent(event.content);
+      notifyListeners();
     }
-    final profile = _known[pubkey] = Profile.fromContent(event.content);
-    notifyListeners();
-    return profile;
+    // asked again by the next widget that shows this pubkey
+    if (!isRead) _lookups.remove(pubkey);
+    return _known[pubkey];
   }
 }
 
