@@ -38,6 +38,9 @@ class DataState {
 
   final _entries = <String, StateEntry>{};
   final _dirty = <String>{};
+
+  /// What [flush] is writing, with the data keys that sign it.
+  final _flushing = Map<StateEntry, Set<String>>.identity();
   Timer? _timer;
 
   DataState({
@@ -200,18 +203,31 @@ class DataState {
       for (final key in keys) {
         _addressOf(entry, key);
       }
-      for (final key in keys) {
-        await _publish(name, entry, key);
+      _flushing[entry] = {for (final key in keys) key.publicKey};
+      try {
+        for (final key in keys) {
+          await _publish(name, entry, key);
+        }
+      } finally {
+        _flushing.remove(entry);
       }
       if (identical(_entries[name], entry)) await store.putState(name, entry);
     }
   }
 
-  /// Writes under [key] what it does not hold of the state on this device.
+  /// Whether [flush] has [dataPubkey] sign [entry], now or soon.
+  bool _isFlushed(String name, StateEntry entry, String dataPubkey) =>
+      _dirty.contains(name) &&
+          keys().any((key) => key.publicKey == dataPubkey) ||
+      (_flushing[entry]?.contains(dataPubkey) ?? false);
+
+  /// Writes under [key] what it does not hold of the state on this device,
+  /// but for what [flush] writes: the key would sign it twice.
   Future<void> copyTo(NostrSigner key) async {
     for (final MapEntry(key: name, value: entry) in _entries.entries.toList()) {
       if (isClosed()) return;
-      if (outbox.holdsState(key.publicKey, entry.dTags[key.publicKey])) {
+      if (outbox.holdsState(key.publicKey, entry.dTags[key.publicKey]) ||
+          _isFlushed(name, entry, key.publicKey)) {
         continue;
       }
       await _publish(name, entry, key);

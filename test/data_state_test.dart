@@ -68,6 +68,9 @@ class _Device {
 
   late DataState state = _newState();
 
+  /// How many events the data keys signed for the state.
+  var signed = 0;
+
   _Device(this.relay, this.dataKeys);
 
   DataState _newState() => DataState(
@@ -75,7 +78,11 @@ class _Device {
     outbox: _outbox,
     deletions: deletions,
     keys: () => dataKeys,
-    publish: (event) async => relay.publish(event),
+    publish: (event) async {
+      signed++;
+      relay.publish(event);
+      await _outbox.keep(event);
+    },
     wait: _never,
     onSet: (_) {},
     onReplaced: (_, _, _) {},
@@ -244,6 +251,26 @@ void main() {
       },
     );
   }
+
+  test('a change that goes out while a key gets the whole state is signed '
+      'once', () async {
+    useDevices();
+    final [key] = phone.dataKeys;
+    phone.state.set(_name, 'a');
+    await phone.state.copyTo(key);
+    expect(phone.signed, 0);
+
+    await Future.wait([phone.state.flush(), phone.state.copyTo(key)]);
+    expect(phone.signed, 1);
+    expect((await phone.open(kept().single))['content'], 'a');
+
+    // a key that joins has the rest
+    final next = const Bip340SignerFactory().createWithNewKeyPair();
+    phone.state.set(_name, 'b');
+    await phone.state.copyTo(next);
+    expect(phone.signed, 2);
+    expect(kept(next), hasLength(1));
+  });
 
   test('a read marker that covers more and was written before is written again '
       'later than the one it replaces', () async {
