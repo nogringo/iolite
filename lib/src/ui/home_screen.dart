@@ -874,14 +874,14 @@ class _HomeScreenState extends State<HomeScreen> {
   /// What the search found, as a sliver.
   Widget _results(SearchQuery query, bool wide) {
     final l10n = context.l10n;
-    final SearchResults(:conversations, :messages) = search(
+    final results = search(
       _chat,
       query,
       namesOf: (pubkey) => _profiles.known(pubkey)?.names ?? const [],
       notesName: l10n.notesToYourself,
       older: _found,
     );
-    if (conversations.isEmpty && messages.isEmpty) {
+    if (results.isEmpty) {
       if (_searching != null) {
         return SliverFillRemaining(
           hasScrollBody: false,
@@ -906,16 +906,33 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
+    final SearchResults(:conversations, :messages, :person) = results;
     // each kind under its title, when it found something
-    final messagesFrom = conversations.isEmpty ? 0 : conversations.length + 1;
+    final conversationsFrom = person == null ? 0 : 2;
+    final messagesFrom =
+        conversationsFrom +
+        (conversations.isEmpty ? 0 : conversations.length + 1);
     return _rows(messagesFrom + (messages.isEmpty ? 0 : messages.length + 1), (
       context,
       index,
     ) {
-      if (index < messagesFrom) {
+      if (index < conversationsFrom) {
         return index == 0
+            ? _SectionTitle(l10n.newConversation)
+            : _PersonTile(
+                chat: _chat,
+                profiles: _profiles,
+                pubkey: person!,
+                selected:
+                    wide && conversationIdOf({_chat.me, person}) == _openId,
+                onTap: () =>
+                    _open(_chat.conversationWith({person}), wide: wide),
+              );
+      }
+      if (index < messagesFrom) {
+        return index == conversationsFrom
             ? _SectionTitle(l10n.conversations)
-            : _tile(conversations[index - 1], wide);
+            : _tile(conversations[index - conversationsFrom - 1], wide);
       }
       if (index == messagesFrom) return _SectionTitle(l10n.messages);
       final message = messages[index - messagesFrom - 1];
@@ -1087,6 +1104,47 @@ class _SectionTitle extends StatelessWidget {
 TextStyle? _timeStyle(ThemeData theme) => theme.textTheme.labelSmall?.copyWith(
   color: theme.colorScheme.onSurfaceVariant,
 );
+
+/// Someone a search found by their npub, whom the user has yet to write to.
+class _PersonTile extends StatelessWidget {
+  final ChatService chat;
+  final Profiles profiles;
+  final String pubkey;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _PersonTile({
+    required this.chat,
+    required this.profiles,
+    required this.pubkey,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: profiles,
+    builder: (context, _) => ListTile(
+      selected: selected,
+      onTap: onTap,
+      leading: Avatar(chat: chat, profiles: profiles, pubkey: pubkey),
+      title: ConversationTitle(
+        chat: chat,
+        profiles: profiles,
+        others: [pubkey],
+        style: const TextStyle(fontWeight: FontWeight.w500),
+      ),
+      // which stands for the name of someone who has none
+      subtitle: pubkey == chat.me || profiles.known(pubkey)?.name == null
+          ? null
+          : Text(
+              shortNpub(pubkey),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+    ),
+  );
+}
 
 /// A message a search found, under the name of its conversation.
 class _FoundMessage extends StatelessWidget {

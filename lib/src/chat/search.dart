@@ -1,5 +1,6 @@
 import 'package:dostr_nip19/dostr_nip19.dart';
 
+import '../profiles.dart';
 import 'chat_service.dart';
 import 'models.dart';
 
@@ -55,6 +56,14 @@ class SearchQuery {
 
   bool get isEmpty => _words.isEmpty;
 
+  /// Whom the npub, the nprofile or the link typed names. Null when anything
+  /// else is typed.
+  late final String? person = switch (_words) {
+    // an npub may be the name in a name@domain address
+    [final word] when !word.contains('@') => pubkeyIn(word),
+    _ => null,
+  };
+
   bool matches(String text) {
     if (isEmpty) return false;
     final folded = foldText(text);
@@ -62,9 +71,11 @@ class SearchQuery {
   }
 
   /// Whether each word is in one of [names], or starts the npub of one of
-  /// [pubkeys]. Any letter is somewhere in an npub, so only its start counts.
+  /// [pubkeys], or whether [person] is one of them. Any letter is somewhere in
+  /// an npub, so only its start counts.
   bool matchesPeople(Iterable<String> names, Iterable<String> pubkeys) {
     if (isEmpty) return false;
+    if (pubkeys.contains(person)) return true;
     final folded = [for (final name in names) foldText(name)];
     return _words.every((word) {
       if (folded.any((name) => name.contains(word))) return true;
@@ -106,12 +117,17 @@ class SearchResults {
   final List<Conversation> conversations;
   final List<ChatMessage> messages;
 
+  /// Whom the query names, when none of [conversations] is with them alone.
+  final String? person;
+
   const SearchResults({
     this.conversations = const [],
     this.messages = const [],
+    this.person,
   });
 
-  bool get isEmpty => conversations.isEmpty && messages.isEmpty;
+  bool get isEmpty =>
+      conversations.isEmpty && messages.isEmpty && person == null;
 }
 
 /// The messages whose text holds [query] among those that were not read yet,
@@ -131,9 +147,10 @@ bool _isFound(ChatService chat, SearchQuery query, ChatMessage message) =>
 
 /// The conversations [query] names, by the name of their group, of a member
 /// or by an npub, and the messages whose text holds it: those that were read,
-/// and those of [older], which [searchOlder] gave. [namesOf] gives the names of
-/// an account this device knows, and [notesName] is the one of the notes to
-/// oneself. What a blocked account wrote stays hidden.
+/// and those of [older], which [searchOlder] gave. Someone the user has yet to
+/// write to is found by their npub. [namesOf] gives the names of an account
+/// this device knows, and [notesName] is the one of the notes to oneself. What
+/// a blocked account wrote stays hidden.
 SearchResults search(
   ChatService chat,
   SearchQuery query, {
@@ -143,6 +160,7 @@ SearchResults search(
 }) {
   if (query.isEmpty) return const SearchResults();
   final conversations = <Conversation>[];
+  var person = query.person;
   final messages = {
     for (final message in older)
       if (chat.holds(message.id) && !chat.isBlocked(message.sender))
@@ -156,6 +174,7 @@ SearchResults search(
       for (final pubkey in others) ...namesOf(pubkey),
     ];
     if (query.matchesPeople(names, others)) conversations.add(conversation);
+    if (others.length == 1 && others.contains(person)) person = null;
     for (final message in chat.messagesOf(conversation)) {
       if (_isFound(chat, query, message)) messages[message.id] = message;
     }
@@ -167,5 +186,6 @@ SearchResults search(
         final byTime = b.createdAt.compareTo(a.createdAt);
         return byTime != 0 ? byTime : b.id.compareTo(a.id);
       }),
+    person: person,
   );
 }

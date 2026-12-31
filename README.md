@@ -93,7 +93,7 @@ iolite looks for a newer version once a day, and offers it on the home screen un
 
 ## Finding people
 
-A new conversation starts with a name, an address or a QR code. A name is looked for among the people the user already talks to, then those they follow (NIP-02), then on [Agate](https://github.com/nogringo/agate), a relay that searches the profiles (NIP-50) of the people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist) and of those they follow.
+A new conversation starts with a name, an address or a QR code. A name is looked for among the people the user already talks to, then those they follow (NIP-02), then on [Agate](https://github.com/nogringo/agate), a relay that searches the profiles (NIP-50) of the people on [nostr-allowlist](https://github.com/nogringo/nostr-allowlist) and of those they follow. The search above the conversations also takes an npub, an nprofile or a link that holds one, and offers to write to that person when no conversation is with them yet.
 
 - The names of the people the user follows are read from the indexers alone, a few requests for all of them. The relays of one of them are only asked once the user picks that person.
 - Agate learns the names typed there and the IP address of the device, not the identity of the user: iolite does not authenticate to it. What looks like a key, an address or a longer text is not sent.

@@ -655,7 +655,16 @@ void main() {
     expect(find('lisbon').conversations, [group]);
     // the message that names the group has nothing to read
     expect(find('lisbon').messages, isEmpty);
-    expect(find(Npub(carol.publicKey).encode()).conversations, [group]);
+    final npubs = [
+      for (final signer in [bob, carol]) Npub(signer.publicKey).encode(),
+    ];
+    expect(find(npubs.first).conversations.toSet(), {direct, group});
+    expect(find(npubs.first).person, isNull);
+    expect(find(npubs.last).conversations, [group]);
+    expect(find(npubs.last).person, carol.publicKey);
+    final stranger = 'ca' * 32;
+    expect(find(Npub(stranger).encode()).conversations, isEmpty);
+    expect(find(Npub(stranger).encode()).person, stranger);
     expect(find('o').messages.map((message) => message.content), [
       'no coffee for me',
     ]);

@@ -36,12 +36,28 @@ void main() {
     expect(finds('nostr:$npub'), isTrue);
     expect(finds(invitationOf(pubkeys.last)), isTrue);
     expect(finds(npub.substring(0, 12)), isTrue);
+    expect(finds(Nprofile(pubkey: pubkeys.last).encode()), isTrue);
     expect(finds('bob $npub'), isTrue);
     expect(finds(Npub('da' * 32).encode()), isFalse);
     // what is inside an npub says nothing
     expect(finds(npub.substring(5, 8)), isFalse);
     expect(finds(npub.substring(20, 26)), isFalse);
     expect(finds(''), isFalse);
+  });
+
+  test('an address typed alone names someone', () {
+    final pubkey = 'ca' * 32;
+    final npub = Npub(pubkey).encode();
+    String? named(String typed) => SearchQuery(typed).person;
+
+    expect(named(' $npub\n'), pubkey);
+    expect(named(npub.toUpperCase()), pubkey);
+    expect(named('nostr:${Nprofile(pubkey: pubkey).encode()}'), pubkey);
+    expect(named(invitationOf(pubkey)), pubkey);
+    expect(named('$npub@example.com'), isNull);
+    expect(named('bob $npub'), isNull);
+    expect(named(npub.substring(0, 40)), isNull);
+    expect(named(''), isNull);
   });
 
   test('the words are found where they are in the text', () {

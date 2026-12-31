@@ -188,6 +188,77 @@ void main() {
     await tester.runAsync(relay.stop);
   });
 
+  testWidgets('the npub of someone new finds them, and a tap opens the '
+      'conversation', (tester) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    await tester.runAsync(relay.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    final bob = const Bip340SignerFactory().createWithNewKeyPair().publicKey;
+    // what it tells the screens waits on a timer out of the time of the test
+    Future<void> send(String to, String text) => tester.runAsync(() async {
+      await chat.send({to}, text);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await send(chat.me, 'a note');
+    final session = Session(_Services(Profiles(_Named('Zoé'))), chat.identity)
+      ..chat = chat;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeScreen(session: session, links: NostrLinks()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final search = find.widgetWithIcon(TextField, Icons.search);
+    final npub = Npub(bob).encode();
+    await tester.enterText(search, npub.substring(0, 40));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing found'), findsOneWidget);
+
+    await tester.enterText(search, npub);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing found'), findsNothing);
+    expect(find.text('New conversation'), findsOneWidget);
+    expect(find.text('Conversations'), findsNothing);
+    final tile = find.widgetWithText(ListTile, 'Zoé');
+    expect(
+      find.descendant(of: tile, matching: find.text(shortNpub(bob))),
+      findsOneWidget,
+    );
+    expect(find.byType(ChatView), findsNothing, reason: 'only a tap opens it');
+
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatView), findsOneWidget);
+    expect(tester.widget<ListTile>(tile).selected, isTrue);
+
+    // once written to, they are found as anyone else
+    await send(bob, 'hello');
+    await tester.pumpAndSettle();
+    expect(find.text('New conversation'), findsNothing);
+    expect(find.text('Conversations'), findsOneWidget);
+    expect(find.text('You: hello'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    for (var i = 0; i < 100 && !closed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(closed, isTrue);
+    await tester.runAsync(relay.stop);
+  });
+
   testWidgets('someone goes by the name the user gives them, until it is '
       'taken away', (tester) async {
     tester.view.physicalSize = const Size(1000, 700);
