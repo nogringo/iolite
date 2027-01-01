@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show lowerBound;
 import 'package:crypto/crypto.dart';
+import 'package:dostr_core/dostr_core.dart' show RelayUrl;
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 
@@ -81,6 +82,13 @@ String cleanSubject(String subject) =>
 /// NIP-40: when [event] expires, in seconds, or null when it stays.
 int? expirationOf(Nip01Event event) =>
     int.tryParse(event.getFirstTag('expiration') ?? '');
+
+/// Whether the queue would refuse [event]: its time has passed.
+bool hasExpired(Nip01Event event) {
+  final expiration = expirationOf(event);
+  return expiration != null &&
+      expiration * 1000 <= DateTime.now().millisecondsSinceEpoch;
+}
 
 final _hex = RegExp(r'^([0-9a-fA-F]{2})+$');
 final _sha256Hex = RegExp(r'^[0-9a-f]{64}$');
@@ -749,6 +757,15 @@ const kGivenName = 'name';
 
 /// What the user wrote down about someone.
 const kPersonNote = 'note';
+
+/// The relays that may learn that the user writes to someone, by their urls.
+const kOpenTo = 'openTo';
+
+/// The relays that a decoded JSON array names.
+Set<RelayUrl> relayUrlsIn(Object? urls) => {
+  if (urls is List)
+    for (final url in urls.whereType<String>()) ?RelayUrl.tryParse(url),
+};
 
 const _fileCopyPrefix = 'iolite:file:';
 

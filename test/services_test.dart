@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/blossom_uploads.dart';
+import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/config.dart';
 import 'package:iolite/src/server_list_editor.dart';
 import 'package:iolite/src/services.dart';
@@ -17,6 +18,7 @@ import 'package:iolite/src/storage/open_local_store.dart';
 import 'package:path/path.dart' as p;
 
 import 'local_only.dart';
+import 'trusting_relay.dart';
 
 void main() {
   late Directory directory;
@@ -137,6 +139,7 @@ void main() {
       (event: wrap, key: key),
       relaySet: UrlSet.explicit([relay.url]),
       account: session.pubkey,
+      openTo: const {},
     );
     await services.queue
         .watch(wrap.id, account: session.pubkey)
@@ -148,6 +151,39 @@ void main() {
     await services.queue.dispose();
     await relay.stop();
   });
+
+  test(
+    'a gift wrap authenticates as the identity where the user lets the relay '
+    'know who writes',
+    () async {
+      final services = await Services.create();
+      await services.createIdentity();
+      final session = services.session.value!;
+      final relay = MockRelay();
+      takeWrapsFrom(relay, {session.pubkey});
+      await relay.start();
+      final key = const Bip340SignerFactory().createWithNewKeyPair();
+      final wrap = await key.sign(
+        Nip01Event(pubkey: key.publicKey, kind: 1059, tags: [], content: ''),
+      );
+      await services.wrapKeys.publish(
+        (event: wrap, key: key),
+        relaySet: UrlSet.explicit([relay.url]),
+        account: session.pubkey,
+        openTo: {relay.url},
+      );
+      final open = WrapKeys.openAccountOf(session.pubkey);
+      await services.queue
+          .watch(wrap.id, account: open)
+          .firstWhere((record) => record?.deliveredAt != null);
+      expect(relay.events.single.id, wrap.id);
+
+      await services.eraseAccount();
+      expect(await services.queue.get(wrap.id, account: open), isNull);
+      await services.queue.dispose();
+      await relay.stop();
+    },
+  );
 
   test('a push opens the chat of any identity kept, one at a time', () async {
     final services = await Services.create();

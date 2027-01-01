@@ -214,10 +214,8 @@ Future<Device> open({
         blossomServers: blossomServers,
       ),
     ),
-    authPolicyOf: (event, _) => switch (wrapKeys[event.id]) {
-      final key? => AuthPolicy.allow(key),
-      null => null,
-    },
+    authPolicyOf: (event, account) =>
+        wrapKeys.authPolicyOf(event.id, account, identity),
   )..start();
   wrapKeys = WrapKeys(
     store: outgoing,

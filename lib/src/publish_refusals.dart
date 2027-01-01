@@ -31,6 +31,14 @@ Map<RelayUrl, String?>? answersIn(QueuedPublish record) {
   return answers.isEmpty ? null : answers;
 }
 
+/// Whether a relay that gave [refusal] to an unknown sender may take the event
+/// from someone it knows. NIP-42 has `restricted:` for it, and torii answers
+/// `blocked:`.
+bool mayDependOnSender(String refusal) =>
+    refusal.isEmpty || _aboutSender.any(refusal.startsWith);
+
+const _aboutSender = ['auth-required:', 'restricted:', 'blocked:'];
+
 /// About a minute, with the backoff of the queue.
 const _silentRounds = 3;
 

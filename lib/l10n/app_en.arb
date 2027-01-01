@@ -426,6 +426,25 @@
   "@unansweredHelp": {
     "description": "Under the relays of someone that do not answer, in the details of a message that waits for them"
   },
+  "identifyMyself": "Identify myself",
+  "@identifyMyself": {
+    "description": "A button under a message that the relays of its recipient refused, maybe because iolite hides who sends it from them, and the one that agrees in the dialog it opens"
+  },
+  "identifyMyselfTitle": "Say who you are?",
+  "@identifyMyselfTitle": {
+    "description": "Title of the dialog that identifyMyself opens"
+  },
+  "identifyMyselfBody": "Your message was refused by {servers}. iolite hides who is writing, and some servers only take messages from people they know.\n\nIf you identify yourself, your account, who you write to and when can be seen there, but never what you write. This also applies to your next messages.",
+  "@identifyMyselfBody": {
+    "description": "Body of the dialog that identifyMyself opens. For someone who does not know what a relay is",
+    "placeholders": {
+      "servers": {"type": "String"}
+    }
+  },
+  "refusedKnowingSender": "This server knows who is writing: this person may not accept your messages.",
+  "@refusedKnowingSender": {
+    "description": "In the details of a message, under what a relay answered when it refused it from a user who identified themselves"
+  },
   "cannotWriteToPerson": "You cannot write to this person for now.",
   "@cannotWriteToPerson": {
     "description": "Above the message field, next to a button that shows personUnreachable"

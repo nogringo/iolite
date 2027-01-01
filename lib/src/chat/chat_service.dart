@@ -24,6 +24,7 @@ import '../data_keys/data_relay_checks.dart';
 import '../data_keys/data_signers.dart';
 import '../delays.dart';
 import '../deletions.dart';
+import '../publish_refusals.dart';
 import '../storage/local_file.dart';
 import '../wrap_work.dart';
 import 'cashu_checks.dart';
@@ -161,6 +162,7 @@ class ChatService extends ChangeNotifier {
     queue: queue,
     wrapKeys: wrapKeys,
     account: me,
+    openTo: relaysOpenTo,
     find: (pubkeys) => _recipients.find(pubkeys, refresh: true),
     every: delays.newRelays,
     closed: _closeAsked.future,
@@ -709,6 +711,10 @@ class ChatService extends ChangeNotifier {
         final String note => note,
         _ => '',
       };
+
+  /// The relays that the user lets know that they write to [pubkey].
+  Set<RelayUrl> relaysOpenTo(String pubkey) =>
+      relayUrlsIn(settingsIn(_state[personOf(pubkey)]?.content)[kOpenTo]);
 
   /// Those the user gave a name.
   List<String> get named => [
@@ -3042,7 +3048,50 @@ class ChatService extends ChangeNotifier {
 
   Future<void> _publishWrap(KeyedWrap wrap, String recipient) async {
     await _markKnown(wrap.event);
-    await wrapKeys.publish(wrap, relaySet: UrlSet.dm(recipient), account: me);
+    await wrapKeys.publish(
+      wrap,
+      relaySet: UrlSet.dm(recipient),
+      account: me,
+      openTo: relaysOpenTo(recipient),
+    );
+  }
+
+  /// The relays that refused [message] from someone they do not know, by
+  /// recipient: one of them may take it once it knows who writes.
+  Map<String, Set<RelayUrl>> relaysAskingWho(ChatMessage message) => {
+    if (canWrite && !message.isNote)
+      for (final MapEntry(key: recipient, value: state)
+          in deliveries.of(message.id).entries)
+        if (state == DeliveryState.failed)
+          if (_askingWho(message.id, recipient) case final relays
+              when relays.isNotEmpty)
+            recipient: relays,
+  };
+
+  Set<RelayUrl> _askingWho(String messageId, String recipient) => {
+    for (final MapEntry(key: relay, value: answer) in {
+      ...?deliveries.answersOf(messageId, recipient),
+    }.entries)
+      if (answer != null && mayDependOnSender(answer)) relay,
+  }.difference(relaysOpenTo(recipient));
+
+  /// Lets [relays], by recipient, know who writes to each of them, from now on
+  /// and on each device of the user, then sends [message] again.
+  Future<void> sendOpenly(
+    ChatMessage message,
+    Map<String, Set<RelayUrl>> relays,
+  ) async {
+    if (!canWrite) {
+      throw StateError('No data key of the dm scope is reachable here');
+    }
+    relays.forEach(
+      (recipient, added) => _state.setSetting(personOf(recipient), {
+        kOpenTo: [
+          ...{...relaysOpenTo(recipient), ...added},
+        ],
+      }),
+    );
+    await sendAgain(message);
   }
 
   /// Sends [message] again to those it did not reach, where they receive
@@ -3067,7 +3116,7 @@ class ChatService extends ChangeNotifier {
           await _queuedWrap(wrapId) ??
           await _wrap(message.rumor, recipient, message.expiresAt);
       // the queue never asks again a relay that refused
-      if (wrapId != null) await queue.remove(wrapId, account: me);
+      if (wrapId != null) await wrapKeys.remove(wrapId, account: me);
       if (!holds(message.id)) return;
       await _publishWrap(wrap, recipient);
       await deliveries.follow(message.id, {recipient: wrap.event.id});

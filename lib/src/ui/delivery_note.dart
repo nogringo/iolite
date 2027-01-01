@@ -7,6 +7,7 @@ import '../chat/chat_service.dart';
 import '../chat/deliveries.dart';
 import '../chat/models.dart';
 import '../profiles.dart';
+import '../publish_refusals.dart';
 import 'l10n.dart';
 import 'profile_widgets.dart';
 import 'relay_note.dart';
@@ -54,6 +55,10 @@ class DeliveryNote extends StatelessWidget {
   final Profiles profiles;
   final Future<void> Function() onTryAgain;
 
+  /// Offers to let the relays that refused the message, by recipient, know who
+  /// writes.
+  final void Function(Map<String, Set<RelayUrl>> relays) onIdentify;
+
   const DeliveryNote({
     super.key,
     required this.message,
@@ -62,6 +67,7 @@ class DeliveryNote extends StatelessWidget {
     required this.chat,
     required this.profiles,
     required this.onTryAgain,
+    required this.onIdentify,
   });
 
   @override
@@ -207,6 +213,7 @@ class DeliveryNote extends StatelessWidget {
         ),
       ],
     ];
+    final askingWho = chat.relaysAskingWho(message);
     final notes = [
       ...problems,
       if (problems.isEmpty && isLast) ?progress(),
@@ -217,11 +224,18 @@ class DeliveryNote extends StatelessWidget {
             builder: (_) => _AnswersDialog(
               title: failed.isEmpty ? l10n.messageWaiting : l10n.messageNotSent,
               answers: answers,
+              isOpenTo: (relay, recipient) =>
+                  chat.deliveries.isOpenTo(relay, message.id, recipient),
               profiles: profiles,
               isGroup: recipients > 1,
             ),
           ),
           child: Text(l10n.details),
+        ),
+      if (askingWho.isNotEmpty)
+        TextButton(
+          onPressed: () => onIdentify(askingWho),
+          child: Text(l10n.identifyMyself),
         ),
       if (problems.isNotEmpty || (isOnlyHere && chat.dataRelays.isNotEmpty))
         TryAgainButton(onPressed: onTryAgain),
@@ -236,16 +250,55 @@ class DeliveryNote extends StatelessWidget {
   }
 }
 
+/// Asks the user whether [relays] may know who writes. Pops true when they
+/// agree.
+class IdentifyDialog extends StatelessWidget {
+  final Iterable<RelayUrl> relays;
+
+  const IdentifyDialog({super.key, required this.relays});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.identifyMyselfTitle),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Text(
+          l10n.identifyMyselfBody(
+            [for (final relay in relays) shownRelay(relay)].join(', '),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(l10n.identifyMyself),
+        ),
+      ],
+    );
+  }
+}
+
 /// What the relays of each recipient answered to a message none of them took.
 class _AnswersDialog extends StatelessWidget {
   final String title;
   final Map<String, Map<RelayUrl, String?>> answers;
+
+  /// Whether a relay of a recipient knows who wrote the message.
+  final bool Function(RelayUrl relay, String recipient) isOpenTo;
   final Profiles profiles;
   final bool isGroup;
 
   const _AnswersDialog({
     required this.title,
     required this.answers,
+    required this.isOpenTo,
     required this.profiles,
     required this.isGroup,
   });
@@ -286,6 +339,10 @@ class _AnswersDialog extends StatelessWidget {
                               answer,
                             ),
                     )),
+                    if (answer != null &&
+                        mayDependOnSender(answer) &&
+                        isOpenTo(relay, recipient))
+                      Text(l10n.refusedKnowingSender),
                   ],
                 ),
               if (answers.values.nonNulls.isEmpty) Text(l10n.unansweredHelp),

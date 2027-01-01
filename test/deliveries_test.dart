@@ -6,6 +6,7 @@ import 'package:dostr_publish_queue/dostr_publish_queue.dart';
 import 'package:dostr_url_set/dostr_url_set.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/deliveries.dart';
+import 'package:iolite/src/chat/wrap_keys.dart';
 import 'package:iolite/src/storage/sqlite_local_store.dart';
 
 const _refuses = RelayPublishOutcome.refused('pow: 28 bits needed');
@@ -18,6 +19,10 @@ void main() {
   final one = RelayUrl.parse('wss://one.test');
   final two = RelayUrl.parse('wss://two.test');
   late Map<RelayUrl, RelayPublishOutcome> outcomes;
+
+  /// Those of the relays that know who writes.
+  late Map<RelayUrl, RelayPublishOutcome> openOutcomes;
+  final openAccount = WrapKeys.openAccountOf(alice.publicKey);
   late Map<RelayUrl, int> asked;
   late PublishQueue queue;
   late Deliveries deliveries;
@@ -33,7 +38,7 @@ void main() {
         for (final relay in relays)
           relay: () {
             asked.update(relay, (times) => times + 1, ifAbsent: () => 1);
-            return outcomes[relay]!;
+            return (account == openAccount ? openOutcomes : outcomes)[relay]!;
           }(),
       },
       store: MemoryPublishQueueStore(),
@@ -61,7 +66,7 @@ void main() {
   setUp(open);
   tearDown(close);
 
-  Future<void> send({int? expiration}) async {
+  Future<void> send({int? expiration, bool openly = false}) async {
     final wrap = await alice.sign(
       Nip01Event(
         pubkey: alice.publicKey,
@@ -77,6 +82,13 @@ void main() {
       relaySet: UrlSet.explicit(['$one', '$two']),
       account: alice.publicKey,
     );
+    if (openly) {
+      await queue.publish(
+        wrap,
+        relaySet: UrlSet.explicit(['$one']),
+        account: openAccount,
+      );
+    }
     await deliveries.follow('message', {'bob': wrap.id});
   }
 
@@ -164,6 +176,31 @@ void main() {
 
     outcomes[one] = const RelayPublishOutcome.accepted();
     await until(() => deliveries.hasArrived('message'));
+  });
+
+  test('a message is not refused while a relay that knows who writes may take '
+      'it', () async {
+    outcomes = {one: _refuses, two: _refuses};
+    openOutcomes = {
+      one: const RelayPublishOutcome.refused('rate-limited: slow down'),
+    };
+    await send(openly: true);
+    await until(() => (asked[one] ?? 0) > 5);
+    expect(states, isNot(contains(DeliveryState.failed)));
+    expect(answers(), isNull);
+
+    openOutcomes[one] = const RelayPublishOutcome.accepted();
+    await until(() => deliveries.hasArrived('message'));
+    expect(states, isNot(contains(DeliveryState.failed)));
+  });
+
+  test('the answer of a relay that knows who writes is the one that '
+      'counts', () async {
+    outcomes = {one: _refuses, two: _refuses};
+    openOutcomes = {one: const RelayPublishOutcome.refused('blocked: not you')};
+    await send(openly: true);
+    await until(() => state() == DeliveryState.failed);
+    expect(answers(), {one: 'blocked: not you', two: 'pow: 28 bits needed'});
   });
 
   test('a message that expired on its way was not refused', () async {

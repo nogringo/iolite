@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:collection/collection.dart' show IterableExtension;
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:dostr_core/dostr_core.dart' show RelayUrl;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -845,14 +846,30 @@ class _ChatViewState extends State<ChatView> {
     if (mounted && !inTime) setState(() => _error = l10n.scheduleTooLate);
   }
 
-  Future<void> _sendAgain(ChatMessage message) async {
+  Future<void> _sendAgain(ChatMessage message) =>
+      _trySending(() => _chat.sendAgain(message));
+
+  Future<void> _trySending(Future<void> Function() send) async {
     final l10n = context.l10n;
     setState(() => _error = null);
     try {
-      await _chat.sendAgain(message);
+      await send();
     } on Exception catch (e) {
       if (mounted) setState(() => _error = l10n.notSent('$e'));
     }
+  }
+
+  Future<void> _identify(
+    ChatMessage message,
+    Map<String, Set<RelayUrl>> relays,
+  ) async {
+    final agrees = await showDialog<bool>(
+      context: context,
+      builder: (_) =>
+          IdentifyDialog(relays: {for (final some in relays.values) ...some}),
+    );
+    if (agrees != true || !mounted) return;
+    await _trySending(() => _chat.sendOpenly(message, relays));
   }
 
   Future<void> _delete(ChatMessage message) async {
@@ -1160,6 +1177,7 @@ class _ChatViewState extends State<ChatView> {
                 chat: _chat,
                 profiles: widget.profiles,
                 onTryAgain: () => _sendAgain(message),
+                onIdentify: (relays) => _identify(message, relays),
               ),
             ),
         ],

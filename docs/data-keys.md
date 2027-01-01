@@ -35,8 +35,10 @@ This document fixes four things: the event that lists the data keys, the relays 
 | Upload and deletion of a file (Blossom authorization, kind 24242) | one key per file, or data for the servers the identity lists | The server does not learn the identity, nor that two files come from the same person |
 | NIP-42 auth to read the data | data | No link to the identity on the relay |
 | NIP-42 auth to read the gift wraps of the identity | identity | Relays serve them to their recipient alone |
+| NIP-42 auth to send a gift wrap | the random key of the wrap | The relay has its pubkey already, and does not learn who writes |
+| The same, where the user [identified themselves](#a-relay-that-wants-to-know-who-writes) | identity | That relay only takes messages from people it knows |
 
-The identity is asked for eight things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, relay list, DM relays, inbox servers, file servers), signing a report, rewriting its profile, having its message relays wake a device, and reading the files sent to its inbox servers.
+The identity is asked for nine things only: sealing an outgoing message, a reaction or the request that takes one of them back, opening an incoming one, deleting it, publishing a list (data keys, relay list, DM relays, inbox servers, file servers), signing a report, rewriting its profile, having its message relays wake a device, reading the files sent to its inbox servers, and authenticating to the relays where the user identified themselves.
 
 ## The data key list
 
@@ -227,7 +229,7 @@ State is a kind 30078 signed by the data key, under one of these names:
 | `iolite:conversation:<conversation>` | JSON object of the settings of the conversation: `disappearAfter`, a number of seconds; `accepted`, `true` for one the user takes part in (see [Requests](#requests)); `pinned`, `true` for one at the top of the list; `muted`, `true` when its notifications are silent for good, or the time in seconds when they ring again; `archived`, the time of its last message when the user archived it, in milliseconds. An archived conversation is out of the list until a later message comes, unless it is muted: then it stays there whatever comes. The entries a client does not know are kept |
 | `iolite:settings` | JSON object of the app settings: `schedulers`, an array with the `pubkey`, the `relay` and the `name` of each one the user picked (see [Scheduled messages](#scheduled-messages)), absent for the one iolite proposes alone. The entries a client does not know are kept |
 | `iolite:blocked` | JSON array of the blocked pubkeys |
-| `iolite:person:<pubkey>` | JSON object of what the user keeps about someone (see [Names and notes](#names-and-notes)): `name`, the name they gave them, and `note`, a text. Each is absent when there is none. The entries a client does not know are kept |
+| `iolite:person:<pubkey>` | JSON object of what the user keeps about someone (see [Names and notes](#names-and-notes)): `name`, the name they gave them, `note`, a text, and `openTo`, an array of the relays that [may learn that the user writes to them](#a-relay-that-wants-to-know-who-writes). Each is absent when there is none. The entries a client does not know are kept |
 | `iolite:file:<message>` | JSON object that says where the file of a message has a [copy](#copies-of-the-files): `servers`, an array of Blossom servers; `x`, the sha256 of the encrypted copy; `key` and `nonce`, which decrypt it; `fileKey`, the private key that uploaded it, all four in hex. It is deleted with the message |
 
 `<message>` is the id of its rumor. `<conversation>` is the sha256 of the sorted participant pubkeys, joined without a separator.
@@ -532,6 +534,16 @@ The work takes a fraction of a second on a computer, longer for a long text, and
 A message reads as not sent as soon as nothing more is to be expected of the relays of its recipient: at least one refused it, and each of the others refused it too or did not answer three tries in a row, which takes about a minute. The user reads that the servers of this person refuse it, and "Details" shows each relay with its answer. A relay that asks to slow down, or that failed this once, may still take it: the message then waits.
 
 The publish queue goes on asking the relays that did not refuse for good. When one of them takes the message in the end, it reads as sent.
+
+### A relay that wants to know who writes
+
+Some message relays take a gift wrap only from people their user trusts, and read who sends it from NIP-42: [torii](https://github.com/Letdown2491/torii) does in its public mode. iolite authenticates a wrap with its random key, which such a relay does not know, so it refuses the message.
+
+When the answer starts with `restricted:`, `blocked:` or `auth-required:`, or when the relay does not let that key in, the message has a button, "Identify myself". The dialog names the relay and says what it will see: the account of the user, who they write to and when, never what they write. Once the user agrees, the same wrap goes to that relay again, authenticated as the identity. The identity signs the authentication and nothing more.
+
+The choice holds for one relay of one person. It is kept in `openTo`, in [the state about that person](#what-iolite-stores-under-a-data-key), so the user is asked once, on one device. From then on, each wrap for that person (a message, a file, a reaction, an edit, a deletion) goes out twice: authenticated with its random key for all their relays, as before, and as the identity for those of `openTo` that their list still names. The other relays learn nothing, and neither does one that left the list. The publish queue holds the second one under an account of its own, `open:<pubkey>`.
+
+When the relay refuses the identity too, "Details" says that the server knows who writes, and that this person may not accept the messages of the user. iolite does not offer it again.
 
 ### A message the relays do not answer to
 

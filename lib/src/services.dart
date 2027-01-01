@@ -314,7 +314,7 @@ class Services {
           blossomServers: blossomServers,
         ),
       ),
-      authPolicyOf: (event, _) => services._authPolicyOf(event),
+      authPolicyOf: (event, account) => services._authPolicyOf(event, account),
     );
     final wrapKeys = WrapKeys(
       store: queueStore,
@@ -859,11 +859,12 @@ class Services {
 
   /// An event may authenticate as the key that signed it, and as no other. A
   /// gift wrap has a random one, so the relay of its recipient does not learn
-  /// who wrote to them.
-  AuthPolicy? _authPolicyOf(Nip01Event event) {
+  /// who wrote to them, unless the user lets it know.
+  AuthPolicy? _authPolicyOf(Nip01Event event, String? account) {
     final current = session.value;
+    final ofWrap = wrapKeys.authPolicyOf(event.id, account, current?.identity);
+    if (ofWrap != null) return ofWrap;
     final signer =
-        wrapKeys[event.id] ??
         current?.dataSigners?.signerOf(event.pubkey) ??
         (event.pubkey == current?.pubkey ? current?.identity : null);
     return signer == null ? null : AuthPolicy.allow(signer);
@@ -1906,6 +1907,9 @@ class Session extends ChangeNotifier {
     if (erases) {
       await services.secureStorage.delete(key: DataSigners.keyOf(pubkey));
       await services.queue.clearLocalAccountData(account: pubkey);
+      await services.queue.clearLocalAccountData(
+        account: WrapKeys.openAccountOf(pubkey),
+      );
       await deleteStore(_storeName);
     }
     return left ?? const [];

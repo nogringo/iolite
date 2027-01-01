@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fake_call_link.dart';
 import 'fake_calls.dart';
 import 'local_chat.dart';
+import 'trusting_relay.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -902,6 +903,104 @@ void main() {
     unawaited(close().whenComplete(() => closed = true));
     await until(() => closed);
     await tester.runAsync(relay.stop);
+  });
+
+  testWidgets('a message that a relay refuses from a stranger leaves once the '
+      'user identifies themselves', (tester) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // the relay is on this machine: a widget test refuses every connection
+    HttpOverrides.global = null;
+    final relay = MockRelay();
+    final his = MockRelay();
+    await tester.runAsync(relay.start);
+    await tester.runAsync(his.start);
+    final (chat, close) = (await tester.runAsync(() => openChat(relay)))!;
+    takeWrapsFrom(his, {chat.me});
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done(), isTrue);
+    }
+
+    final bob = const Bip340SignerFactory().createWithNewKeyPair();
+    relay.publish(
+      (await tester.runAsync(
+        () => bob.sign(
+          Nip01Event(
+            pubkey: bob.publicKey,
+            kind: 10050,
+            tags: [
+              ['relay', his.url],
+            ],
+            content: '',
+          ),
+        ),
+      ))!,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatView(
+            chat: chat,
+            profiles: Profiles(NoProfile()),
+            conversation: chat.conversationWith({bob.publicKey}),
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    final identify = find.text('Identify myself');
+    await until(() => identify.evaluate().isNotEmpty);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(identify);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('refused by ${his.url}'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(authenticatedOn(his), isNot(contains(chat.me)));
+    expect(chat.relaysOpenTo(bob.publicKey), isEmpty);
+
+    await tester.tap(identify);
+    await tester.pumpAndSettle();
+    await tester.tap(identify.last);
+    await until(() => find.text('Sent').evaluate().isNotEmpty);
+    expect(identify, findsNothing);
+    expect(his.events, hasLength(1));
+
+    takeWrapsFrom(his, const {});
+    await tester.enterText(find.byType(TextField), 'and now?');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await until(() => find.text('Details').evaluate().isNotEmpty);
+    expect(identify, findsNothing);
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('This server knows who is writing'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    var closed = false;
+    unawaited(close().whenComplete(() => closed = true));
+    await until(() => closed);
+    await tester.runAsync(relay.stop);
+    await tester.runAsync(his.stop);
   });
 
   testWidgets('a message to relays that do not answer says so, and what the '

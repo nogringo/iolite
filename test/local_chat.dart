@@ -121,8 +121,11 @@ Future<(ChatService, Future<void> Function())> openChat(
     cache: MemoryDecryptionCache(),
   );
   await signers.add(dataKey);
+  late final WrapKeys wrapKeys;
   final queue = PublishQueue.withDostr(
     relayManager,
+    authPolicyOf: (event, account) =>
+        wrapKeys.authPolicyOf(event.id, account, identity),
     store: MemoryPublishQueueStore(),
     publishTimeout: retriesQuickly ? quickRetry * 5 : quickPublish,
     tickInterval: retriesQuickly ? quickRetry : const Duration(seconds: 30),
@@ -137,6 +140,12 @@ Future<(ChatService, Future<void> Function())> openChat(
       ),
     ),
   )..start();
+  wrapKeys = WrapKeys(
+    store: SqliteLocalStore.inMemory(),
+    queue: queue,
+    relayManager: relayManager,
+    signerFactory: _factory,
+  );
   final chat = ChatService(
     identity: identity,
     dataSigners: signers,
@@ -150,12 +159,7 @@ Future<(ChatService, Future<void> Function())> openChat(
     publishes: RelayPublishes(relayManager: relayManager),
     signerFactory: _factory,
     queue: queue,
-    wrapKeys: WrapKeys(
-      store: SqliteLocalStore.inMemory(),
-      queue: queue,
-      relayManager: relayManager,
-      signerFactory: _factory,
-    ),
+    wrapKeys: wrapKeys,
     dmRelaysFetcher: dmRelays,
     blossom: Blossom(httpClient: (blossom ?? FakeBlossom(const [])).client),
     blossomServers: blossomServers,

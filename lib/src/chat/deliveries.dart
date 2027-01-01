@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../publish_refusals.dart';
 import '../storage/local_store.dart';
+import 'wrap_keys.dart';
 
 enum DeliveryState {
   /// Queued a moment ago: there is nothing to say yet.
@@ -27,7 +28,10 @@ class _Delivery {
   DeliveryState state;
   Map<RelayUrl, String?>? answers;
   Timer? patience;
-  StreamSubscription<QueuedPublish?>? watch;
+
+  /// What the queue holds of it, by account.
+  final records = <String, QueuedPublish?>{};
+  final watches = <StreamSubscription<QueuedPublish?>>[];
 
   _Delivery(this.wrapId, this.state, {required this.isCopy});
 
@@ -36,7 +40,9 @@ class _Delivery {
 
   void stop() {
     patience?.cancel();
-    watch?.cancel();
+    for (final watch in watches) {
+      watch.cancel();
+    }
   }
 }
 
@@ -94,6 +100,15 @@ class Deliveries {
   /// Null when that is not why it did not reach them.
   Map<RelayUrl, String?>? answersOf(String messageId, String recipient) =>
       _deliveries[messageId]?[recipient]?.answers;
+
+  /// Whether [relay] got [messageId] for [recipient] from the identity, and so
+  /// knows who wrote it.
+  bool isOpenTo(RelayUrl relay, String messageId, String recipient) =>
+      _deliveries[messageId]?[recipient]
+          ?.records[WrapKeys.openAccountOf(account)]
+          ?.relays
+          .contains(relay) ??
+      false;
 
   /// The gift wraps that a relay of their recipient does not answer to.
   List<({String messageId, String recipient, String wrapId})> get unanswered =>
@@ -185,22 +200,58 @@ class Deliveries {
     final deliveries = _deliveries.putIfAbsent(messageId, () => {});
     deliveries[recipient]?.stop();
     deliveries[recipient] = delivery;
-    delivery.watch = queue.watch(delivery.wrapId, account: account).listen((
-      record,
-    ) {
-      // one relay is enough for the recipient to read it
-      if (record != null && record.ackedRelays.isNotEmpty) {
-        return _onArrived(messageId, recipient, delivery);
-      }
-      final answers = record == null ? null : answersIn(record);
-      final isRefused = answers?.values.nonNulls.isNotEmpty ?? false;
-      // without a record too: the queue drops those it gave up on long ago
-      if (record?.status != QueuedPublishStatus.pending || isRefused) {
-        _setState(delivery, DeliveryState.failed, answers);
-      } else if (answers != null || delivery.state != DeliveryState.sending) {
-        _setState(delivery, DeliveryState.waiting, answers);
-      }
-    });
+    // the relays that know who writes answer under an account of their own,
+    // and last, since they also refused the wrap of a stranger
+    final accounts = [
+      account,
+      if (!delivery.isCopy) WrapKeys.openAccountOf(account),
+    ];
+    for (final account in accounts) {
+      delivery.watches.add(
+        queue.watch(delivery.wrapId, account: account).listen((record) {
+          delivery.records[account] = record;
+          if (delivery.records.length < accounts.length) return;
+          _onRecords(messageId, recipient, delivery, [
+            for (final account in accounts) ?delivery.records[account],
+          ]);
+        }),
+      );
+    }
+  }
+
+  void _onRecords(
+    String messageId,
+    String recipient,
+    _Delivery delivery,
+    List<QueuedPublish> records,
+  ) {
+    // one relay is enough for the recipient to read it
+    if (records.any((record) => record.ackedRelays.isNotEmpty)) {
+      return _onArrived(messageId, recipient, delivery);
+    }
+    final answers = _answersInAll(records);
+    final isRefused = answers?.values.nonNulls.isNotEmpty ?? false;
+    final isPending = records.any(
+      (record) => record.status == QueuedPublishStatus.pending,
+    );
+    // without a record too: the queue drops those it gave up on long ago
+    if (!isPending || isRefused) {
+      _setState(delivery, DeliveryState.failed, answers);
+    } else if (answers != null || delivery.state != DeliveryState.sending) {
+      _setState(delivery, DeliveryState.waiting, answers);
+    }
+  }
+
+  /// [answersIn] each of [records], the last one that names a relay winning.
+  /// Null while a relay may still take one of them.
+  static Map<RelayUrl, String?>? _answersInAll(List<QueuedPublish> records) {
+    final all = <RelayUrl, String?>{};
+    for (final record in records) {
+      final answers = answersIn(record);
+      if (answers == null) return null;
+      all.addAll(answers);
+    }
+    return all.isEmpty ? null : all;
   }
 
   void _onArrived(String messageId, String recipient, _Delivery delivery) {

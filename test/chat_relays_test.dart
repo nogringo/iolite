@@ -18,6 +18,7 @@ import 'package:iolite/src/wrap_work.dart';
 import 'chat_devices.dart';
 import 'moody_signer.dart';
 import 'quick_delays.dart';
+import 'trusting_relay.dart';
 
 const _factory = Bip340SignerFactory();
 
@@ -1024,6 +1025,108 @@ void main() {
       );
       expect(senders, isNot(contains(alice.publicKey)));
     });
+
+    test('a relay that only takes messages from people it knows gets them once '
+        'the user lets it know who writes', () async {
+      await hers.start();
+      takeWrapsFrom(hers, {alice.publicKey});
+      await carolListsHerRelay();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      final laptop = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = a.chat.conversations.single.last!;
+      await until(() => a.chat.relaysAskingWho(sent).isNotEmpty);
+      final asking = a.chat.relaysAskingWho(sent);
+      expect(asking, {
+        carol.publicKey: {hers.url},
+      });
+      expect(authenticatedOn(hers), isNot(contains(alice.publicKey)));
+      final wrapId = a.chat.deliveries.wrapOf(sent.id, carol.publicKey);
+
+      await a.chat.sendOpenly(sent, asking);
+      await until(() => a.chat.hasArrived(sent));
+      expect(wrapsFor(hers, carol.publicKey).single.id, wrapId);
+      expect(a.chat.relaysAskingWho(sent), isEmpty);
+
+      await until(
+        () => laptop.chat.relaysOpenTo(carol.publicKey).contains(hers.url),
+      );
+      final states = <DeliveryState?>{};
+      void note() => states.addAll([
+        for (final message in laptop.chat.conversations.single.messages)
+          laptop.chat.deliveries.of(message.id)[carol.publicKey],
+      ]);
+      laptop.chat.addListener(note);
+      await laptop.chat.send({carol.publicKey}, 'from the laptop');
+      await until(() => wrapsFor(hers, carol.publicKey).length == 2);
+      await until(
+        () => laptop.chat
+            .deliveriesOf(
+              named(laptop.chat.conversations.single, 'from the laptop').id,
+            )
+            .isEmpty,
+      );
+      expect(states, isNot(contains(DeliveryState.failed)));
+    });
+
+    test('a relay that refuses the user too is not offered again', () async {
+      await hers.start();
+      takeWrapsFrom(hers, const {});
+      await carolListsHerRelay();
+      final a = await open(identity: alice, dataKeys: [aliceData]);
+      await a.chat.send({carol.publicKey}, 'hello');
+      final sent = a.chat.conversations.single.last!;
+      await until(() => a.chat.relaysAskingWho(sent).isNotEmpty);
+      await a.chat.send({carol.publicKey}, 'anyone?');
+      final before = named(a.chat.conversations.single, 'anyone?');
+      await until(() => a.chat.relaysAskingWho(before).isNotEmpty);
+      bool knowsWhoWrote(ChatMessage message) =>
+          a.chat.deliveries.isOpenTo(hers.url, message.id, carol.publicKey);
+
+      await a.chat.sendOpenly(sent, a.chat.relaysAskingWho(sent));
+      DeliveryState? state() => a.chat.deliveries.of(sent.id)[carol.publicKey];
+      await until(
+        () =>
+            state() == DeliveryState.failed &&
+            authenticatedOn(hers).contains(alice.publicKey),
+      );
+      expect(a.chat.deliveries.answersOf(sent.id, carol.publicKey), {
+        hers.url: 'blocked: only people they trust',
+      });
+      expect(a.chat.relaysAskingWho(sent), isEmpty);
+      expect(knowsWhoWrote(sent), isTrue);
+      expect(a.chat.relaysAskingWho(before), isEmpty);
+      expect(knowsWhoWrote(before), isFalse);
+    });
+
+    test(
+      'a relay that left the list of someone hears of the user no more',
+      () async {
+        final next = MockRelay();
+        addTearDown(next.stop);
+        await hers.start();
+        await next.start();
+        takeWrapsFrom(hers, {alice.publicKey});
+        await carolListsHerRelay();
+        final a = await open(identity: alice, dataKeys: [aliceData]);
+        await a.chat.send({carol.publicKey}, 'hello');
+        final sent = a.chat.conversations.single.last!;
+        await until(() => a.chat.relaysAskingWho(sent).isNotEmpty);
+        await a.chat.sendOpenly(sent, a.chat.relaysAskingWho(sent));
+        await until(() => a.chat.hasArrived(sent));
+
+        await Future<void>.delayed(const Duration(seconds: 1));
+        for (final list in await relayListsOf(next, carol)) {
+          relay.publish(list);
+        }
+        await a.chat.findMessageRelays({carol.publicKey}, refresh: true);
+        await a.chat.send({carol.publicKey}, 'you moved');
+        final last = named(a.chat.conversations.single, 'you moved');
+        await until(() => a.chat.hasArrived(last));
+        expect(wrapsFor(next, carol.publicKey), hasLength(1));
+        expect(wrapsFor(hers, carol.publicKey), hasLength(1));
+      },
+    );
 
     test('a relay that wants proof of work takes the messages', () async {
       await hers.start();

@@ -19,6 +19,9 @@ class NewRecipientRelays {
   /// The identity, whose queue holds the wraps.
   final String account;
 
+  /// The relays that may learn that the user writes to [recipient].
+  final Set<RelayUrl> Function(String recipient) openTo;
+
   /// Asks where people receive messages by now.
   final Future<Map<String, List<RelayUrl>>> Function(Set<String> pubkeys) find;
 
@@ -35,6 +38,7 @@ class NewRecipientRelays {
     required this.queue,
     required this.wrapKeys,
     required this.account,
+    required this.openTo,
     required this.find,
     required this.every,
     required this.closed,
@@ -76,7 +80,7 @@ class NewRecipientRelays {
       if (isClosing() || deliveries.wrapOf(messageId, recipient) != wrapId) {
         continue;
       }
-      if (record == null || key == null || _hasExpired(record.event)) continue;
+      if (record == null || key == null || hasExpired(record.event)) continue;
       final added = {...?relaysOf[recipient]}..removeAll(record.relays);
       if (added.isEmpty) continue;
       await writing(
@@ -84,16 +88,10 @@ class NewRecipientRelays {
           (event: record.event, key: key),
           relaySet: UrlSet.explicit([...added]),
           account: account,
+          openTo: openTo(recipient),
         ),
       );
     }
-  }
-
-  /// The queue takes no such event.
-  static bool _hasExpired(Nip01Event wrap) {
-    final expiration = expirationOf(wrap);
-    return expiration != null &&
-        expiration * 1000 <= DateTime.now().millisecondsSinceEpoch;
   }
 
   void cancel() => _timer?.cancel();
