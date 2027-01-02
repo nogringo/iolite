@@ -1,6 +1,7 @@
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_nip59/dostr_nip59.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iolite/src/chat/models.dart';
 
@@ -385,12 +386,10 @@ void main() {
       expect(conversation.messages.first.time, question.time);
 
       final later = await open(identity: alice, dataKeys: [aliceData]);
+      // the kind 5 that says what the edit replaced may come last
       await until(
-        () =>
-            contentsOf(later).length == 2 &&
-            contentsOf(later).contains('when, then?'),
+        () => listEquals(contentsOf(later), ['when, then?', 'at noon']),
       );
-      expect(contentsOf(later), ['when, then?', 'at noon']);
     });
 
     test('once the message it follows is gone, it goes back to its time or '
