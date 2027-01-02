@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0
+
+New:
+
+- **Images behind an address**: an address that leads straight to an image shows the image in its place, and a tap opens it larger, to copy or save it. An address that leads to a video, or to an image of more than 2 MB, shows a card with its size, which opens it. The site learns your IP address, as with the preview of a page, so iolite only does this for your own messages and in the conversations you accepted. Not in the web version.
+
+Fixed:
+
+- A link to a YouTube video shows its preview, with the title and the image.
+- The address of an image or of a video reads "Image" or "Video" in the list of conversations, in the quote of an answer, in the notifications and for a screen reader. It used to show whole.
+
+### Which file
+
+| System | File |
+| --- | --- |
+| Android 7 or newer | `android-arm64.apk` for almost every phone, `android.apk` for the others |
+| Ubuntu 24.04, Debian 13 or newer | `linux-x64.deb` |
+| Other Linux, of 2024 or newer | `linux-x64.AppImage`, which needs GTK 3, and GStreamer with its base and good plugins |
+| macOS 12 or newer | `macos.dmg`, for Apple and Intel processors |
+| Windows 10 or newer | `windows-x64-setup.exe`, or `windows-x64.zip` to run it without installing |
+
+Windows does not know the publisher of iolite yet: at the first start, SmartScreen asks to confirm with "More info", then "Run anyway".
+
 ## 0.5.0
 
 Update iolite on all your devices: from now on, an older version does not see it when you change the servers that keep the copy of your messages.
