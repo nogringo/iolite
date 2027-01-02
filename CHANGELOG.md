@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.5.0
+
+Update iolite on all your devices: from now on, an older version does not see it when you change the servers that keep the copy of your messages.
+
+New:
+
+- **The copy of your messages** stays where it is, but the list of the servers that hold it now belongs to iolite alone, so your other apps no longer change it. This list does not say who you are, and anyone can read it. It was encrypted until now: if you chose a server that iolite does not offer, iolite asks you before it makes the address public.
+- **Servers that only take messages from people they know**: when one of them refuses your message, "Identify myself" under the message tells it who you are, and the message leaves. iolite asks once per person and server, and says first what that server will see: your account, who you write to and when, never what you write.
+- **Cashu tokens**: the card of a token has a button that asks its mint whether it was claimed. iolite never asks by itself, since the mint learns your IP address and when you read the message.
+- **Search**: paste an npub, an nprofile or a link that holds one in the search above the conversations, and a tap opens the conversation with that person.
+- **Names and notes**: the dialog where you name someone also shows their npub, with a button that copies it.
+
+Fixed:
+
+- The names and the pictures of people show at once when iolite opens. They stay on the device from one launch to the next, and deleting an account from the device erases them.
+- A message to someone whose servers do not answer says so, and Details shows which ones. If this person moves to other servers meanwhile, the message goes there by itself. It used to wait without a word.
+- A request that waits in your signer no longer moves the screen: its card floats over it, and only shows after five seconds.
+- Logging in with a bunker or an extension waits for your approval as long as it takes, and going back stops the wait. It used to give up after 10 minutes.
+- A draft written just as iolite opens asks your signer for one signature, not two.
+- "Try again" on a message relay shows what the new check finds, not what an older one still running says after it.
+- On macOS, a window resized from its left or bottom edge keeps the size you gave it.
+
+### Which file
+
+| System | File |
+| --- | --- |
+| Android 7 or newer | `android-arm64.apk` for almost every phone, `android.apk` for the others |
+| Ubuntu 24.04, Debian 13 or newer | `linux-x64.deb` |
+| Other Linux, of 2024 or newer | `linux-x64.AppImage`, which needs GTK 3, and GStreamer with its base and good plugins |
+| macOS 12 or newer | `macos.dmg`, for Apple and Intel processors |
+| Windows 10 or newer | `windows-x64-setup.exe`, or `windows-x64.zip` to run it without installing |
+
+Windows does not know the publisher of iolite yet: at the first start, SmartScreen asks to confirm with "More info", then "Run anyway".
+
 ## 0.4.0
 
 New:

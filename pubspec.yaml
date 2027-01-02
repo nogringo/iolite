@@ -1,7 +1,7 @@
 name: iolite
 description: "A NIP-17 client that keeps the identity for what others read and data keys for the rest."
 publish_to: 'none'
-version: 0.4.0+9
+version: 0.5.0+10
 
 environment:
   sdk: ^3.14.3
