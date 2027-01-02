@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -198,6 +200,97 @@ void main() {
       ),
     );
     expect((await previews.of(_page))?.title, 'Gems');
+  });
+
+  group('an address that leads straight to a file', () {
+    final photo = File('test/fixtures/photo.png').readAsBytesSync();
+    Future<LinkPreview?> previewOf(http.Response answer) =>
+        LinkPreviews(MockClient((_) async => answer)).of(_page);
+
+    test('gives an image itself', () async {
+      final preview = (await previewOf(
+        http.Response.bytes(photo, 200, headers: {'content-type': 'image/png'}),
+      ))!;
+      expect(preview.mimeType, 'image/png');
+      expect(preview.image, photo);
+      expect(preview.imageSize, const Size(48, 32));
+    });
+
+    test('gives the type and the size of an image too large, or that Flutter '
+        'does not draw', () async {
+      final large = (await previewOf(
+        http.Response.bytes(
+          Uint8List(3000000),
+          200,
+          headers: {'content-type': 'image/jpeg'},
+        ),
+      ))!;
+      expect(large.mimeType, 'image/jpeg');
+      expect(large.bytes, 3000000);
+      expect(large.image, isNull);
+
+      final drawing = (await previewOf(
+        http.Response(
+          '<svg/>',
+          200,
+          headers: {'content-type': 'image/svg+xml; charset=utf-8'},
+        ),
+      ))!;
+      expect(drawing.mimeType, 'image/svg+xml');
+      expect(drawing.image, isNull);
+    });
+
+    test('gives the type and the size of a video, which is not '
+        'downloaded', () async {
+      var stopped = false;
+      final film = StreamController<List<int>>(onCancel: () => stopped = true);
+      final previews = LinkPreviews(
+        MockClient.streaming(
+          (_, _) async => http.StreamedResponse(
+            film.stream,
+            200,
+            contentLength: 42000000,
+            headers: {'content-type': 'video/mp4'},
+          ),
+        ),
+      );
+      final preview = (await previews.of(
+        Uri.parse('https://www.example.com/film.mp4'),
+      ))!;
+      expect(preview.site, 'example.com');
+      expect(preview.isVideo, isTrue);
+      expect(preview.bytes, 42000000);
+      expect(stopped, isTrue);
+    });
+
+    test('gives nothing when nostr.build no longer has it, and leads to the '
+        'picture of an animal', () async {
+      final asked = <String>[];
+      final previews = LinkPreviews(
+        MockClient((request) async {
+          asked.add(request.url.host);
+          return request.url.host == 'image.nostr.build'
+              ? http.Response(
+                  '',
+                  302,
+                  headers: {
+                    'location': 'https://cdn.nostr.build/404/v2/lion.jpg',
+                    'x-status': '404',
+                  },
+                )
+              : http.Response.bytes(
+                  photo,
+                  200,
+                  headers: {'content-type': 'image/png'},
+                );
+        }),
+      );
+      expect(
+        await previews.of(Uri.parse('https://image.nostr.build/gone.png')),
+        isNull,
+      );
+      expect(asked, ['image.nostr.build']);
+    });
   });
 
   test('a site that does not answer in time gives none', () async {

@@ -598,33 +598,66 @@ class MessageBubble extends StatelessWidget {
         hour,
       );
     }
-    final parts = _parts(foreground);
-    final content = parts.length == 1 && parts.single is LinkText
-        ? _beside(parts.single, hour)
-        : _stacked(parts, hour);
     final previews = this.previews;
     final page = previews == null ? null : _pages.firstOrNull;
-    if (previews == null || page == null) return content;
+    if (previews == null || page == null) {
+      return _arranged(_parts(foreground), hour);
+    }
     return FutureBuilder(
       future: previews.of(page),
       initialData: previews.known(page),
-      builder: (context, found) => switch (found.data) {
-        null => content,
-        final preview => _stacked([
-          ...parts,
-          LinkPreviewCard(
-            preview: preview,
-            foreground: foreground,
-            onOpen: () => onOpenLink(page),
-          ),
-        ], hour),
+      builder: (context, found) {
+        final preview = found.data;
+        if (preview == null) return _arranged(_parts(foreground), hour);
+        final shown = _shownFor(page, preview, foreground);
+        final address = preview.isFile ? _addressAlone(page) : null;
+        return _arranged(
+          address == null
+              ? [..._parts(foreground), shown]
+              : _parts(foreground, (
+                  start: address.start,
+                  end: address.end,
+                  shown: shown,
+                )),
+          hour,
+        );
       },
     );
   }
 
-  /// The text, cut around the Cashu tokens, the Lightning invoices and the
-  /// addresses of posts, which show as cards.
-  List<Widget> _parts(Color foreground) {
+  Widget _shownFor(Uri page, LinkPreview preview, Color foreground) =>
+      switch (preview) {
+        LinkPreview(:final mimeType?, :final image?) => LinkedImage(
+          bytes: image,
+          mimeType: mimeType,
+          name: 'iolite-${message.id.substring(0, 8)}',
+          foreground: foreground,
+        ),
+        _ => LinkPreviewCard(
+          preview: preview,
+          foreground: foreground,
+          onOpen: () => onOpenLink(page),
+        ),
+      };
+
+  /// Where the text has the address of [page] with nothing against it, such as
+  /// the marks of a link or of code, which would stay without it.
+  TextLink? _addressAlone(Uri page) {
+    final text = chat.textOf(message);
+    bool isSpace(int at) =>
+        at < 0 || at >= text.length || text[at].trim().isEmpty;
+    return linksIn(text)
+        .where((link) => link.uri == page)
+        .where((link) => isSpace(link.start - 1) && isSpace(link.end))
+        .firstOrNull;
+  }
+
+  /// The text, cut around the Cashu tokens, the Lightning invoices, the
+  /// addresses of posts and [file], which show as cards.
+  List<Widget> _parts(
+    Color foreground, [
+    ({int start, int end, Widget shown})? file,
+  ]) {
     final text = chat.textOf(message);
     Widget words(String text) => LinkText(
       text,
@@ -635,6 +668,7 @@ class MessageBubble extends StatelessWidget {
       selectable: !fingerFirst,
     );
     final cards = <({int start, int end, Widget? shown})>[
+      ?file,
       for (final (:start, :end, :token) in cashuTokensIn(text))
         (
           start: start,
@@ -673,6 +707,12 @@ class MessageBubble extends StatelessWidget {
       return trimmed.isEmpty ? null : words(trimmed);
     }).nonNulls.toList();
   }
+
+  Widget _arranged(List<Widget> parts, Widget hour) =>
+      parts.length == 1 &&
+          (parts.single is LinkText || parts.single is LinkedImage)
+      ? _beside(parts.single, hour)
+      : _stacked(parts, hour);
 
   Widget _stacked(List<Widget> parts, Widget hour) => SizedBox(
     width: parts.length == 1 ? 280 : 400,

@@ -22,6 +22,7 @@ import 'package:iolite/src/link_previews.dart';
 import 'package:iolite/src/links.dart';
 import 'package:iolite/src/profiles.dart';
 import 'package:iolite/src/ui/chat_view.dart';
+import 'package:iolite/src/ui/file_widgets.dart';
 import 'package:iolite/src/ui/l10n.dart';
 import 'package:iolite/src/ui/link_text.dart';
 import 'package:iolite/src/ui/moderation.dart';
@@ -516,6 +517,76 @@ void main() {
     await tester.tap(find.text('All about iolite'));
     await tester.pumpAndSettle();
     expect(opened, ['https://example.com/gem']);
+    await scene.close();
+  });
+
+  testWidgets('an address that leads straight to an image shows the image in '
+      'its place, which opens larger', (tester) async {
+    final photo = File('test/fixtures/photo.png').readAsBytesSync();
+    final previews = LinkPreviews(
+      MockClient(
+        (_) async => http.Response.bytes(
+          photo,
+          200,
+          headers: {'content-type': 'image/png'},
+        ),
+      ),
+    );
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    await scene.run(
+      () =>
+          me.send({me.me}, 'my dog\nhttps://example.com/dog.png\non the beach'),
+    );
+    await scene.show(me, me.conversations.single, linkPreviews: previews);
+    final image = find.descendant(
+      of: find.byType(LinkedImage),
+      matching: find.byType(Image),
+    );
+    // decoded, or it has no size to tap
+    await scene.until(
+      () => image.evaluate().isNotEmpty && !tester.getSize(image).isEmpty,
+    );
+    expect(find.textContaining('example.com'), findsNothing);
+    expect(
+      tester.getCenter(image).dy,
+      inExclusiveRange(
+        tester.getCenter(find.text('my dog')).dy,
+        tester.getCenter(find.text('on the beach')).dy,
+      ),
+    );
+
+    await tester.tap(image);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Save'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await scene.close();
+  });
+
+  testWidgets('an address that leads straight to a video shows a card in its '
+      'place, and stays where a mark touches it', (tester) async {
+    final previews = LinkPreviews(
+      MockClient.streaming(
+        (_, _) async => http.StreamedResponse(
+          const Stream.empty(),
+          200,
+          contentLength: 42000000,
+          headers: {'content-type': 'video/mp4'},
+        ),
+      ),
+    );
+    final scene = await _Scene.open(tester);
+    final me = await scene.someone();
+    const address = 'https://example.com/film.mp4';
+    await scene.run(() => me.send({me.me}, address));
+    await scene.run(() => me.send({me.me}, '[my film]($address)'));
+    await scene.show(me, me.conversations.single, linkPreviews: previews);
+    await scene.until(() => find.text('Video').evaluate().length == 2);
+    expect(find.text('example.com'), findsNWidgets(2));
+    expect(find.text('42.0 MB'), findsNWidgets(2));
+    expect(find.textContaining(address), findsOneWidget);
+    expect(find.textContaining('my film ($address)'), findsOneWidget);
     await scene.close();
   });
 

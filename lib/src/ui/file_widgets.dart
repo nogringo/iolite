@@ -600,7 +600,7 @@ class _FileContentState extends State<FileContent> {
     final l10n = context.l10n;
     final view = View.of(context);
     final direction = Directionality.of(context);
-    final copied = await _copyImage(image);
+    final copied = await _copyImage(image.read);
     if (!mounted) return;
     setState(() => _notDone = copied ? null : (l10n) => l10n.imageNotCopied);
     // nothing on the screen says so
@@ -609,7 +609,8 @@ class _FileContentState extends State<FileContent> {
 
   void _view(LocalFile image) => showDialog<void>(
     context: context,
-    builder: (_) => _ImageViewer(file: image, onSave: _save),
+    builder: (_) =>
+        _ImageViewer(image: image.image, read: image.read, onSave: _save),
   );
 
   Future<void> _watch() async {
@@ -640,35 +641,11 @@ class _FileContentState extends State<FileContent> {
         onSave: _save,
         // it opens the menu of the message
         byLongPress: false,
-        child: Semantics(
-          button: true,
-          label: '${context.l10n.image}, ${context.l10n.openImage}',
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: () => _view(image),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 280,
-                    maxHeight: 320,
-                  ),
-                  child: Image(
-                    image: ResizeImage(
-                      image.image,
-                      width: (280 * MediaQuery.devicePixelRatioOf(context))
-                          .round(),
-                    ),
-                    gaplessPlayback: true,
-                    excludeFromSemantics: true,
-                    // a format this device does not draw can still be saved
-                    errorBuilder: (context, _, _) => _tile(context),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        child: _ImageInBubble(
+          image: image.image,
+          onTap: () => _view(image),
+          // a format this device does not draw can still be saved
+          whenNotDrawn: _tile,
         ),
       ),
       if (_problemIn(context.l10n) case final problem?) _problemText(problem),
@@ -862,6 +839,120 @@ class _FileContentState extends State<FileContent> {
   );
 }
 
+/// An image in a bubble, which a tap opens larger.
+class _ImageInBubble extends StatelessWidget {
+  final ImageProvider image;
+  final VoidCallback onTap;
+  final WidgetBuilder whenNotDrawn;
+
+  const _ImageInBubble({
+    required this.image,
+    required this.onTap,
+    required this.whenNotDrawn,
+  });
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: '${context.l10n.image}, ${context.l10n.openImage}',
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 280, maxHeight: 320),
+            child: Image(
+              image: ResizeImage(
+                image,
+                width: (280 * MediaQuery.devicePixelRatioOf(context)).round(),
+              ),
+              gaplessPlayback: true,
+              excludeFromSemantics: true,
+              errorBuilder: (context, _, _) => whenNotDrawn(context),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The image an address leads to, in the bubble of the message that names it.
+/// It opens larger in iolite and not at its address, which no longer shows.
+class LinkedImage extends StatefulWidget {
+  final Uint8List bytes;
+  final String mimeType;
+
+  /// What a copy the user saves is called, without its extension.
+  final String name;
+  final Color foreground;
+
+  const LinkedImage({
+    super.key,
+    required this.bytes,
+    required this.mimeType,
+    required this.name,
+    required this.foreground,
+  });
+
+  @override
+  State<LinkedImage> createState() => _LinkedImageState();
+}
+
+class _LinkedImageState extends State<LinkedImage> {
+  bool _notSaved = false;
+
+  Future<void> _save() async {
+    var saved = true;
+    try {
+      final file = await LocalFile.of(widget.bytes);
+      try {
+        await _saveCopy(
+          file,
+          fileName: '${widget.name}.${extensionOf(widget.mimeType)}',
+          mimeType: widget.mimeType,
+        );
+      } finally {
+        await file.discard();
+      }
+    } on Exception {
+      saved = false;
+    }
+    if (mounted) setState(() => _notSaved = !saved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = MemoryImage(widget.bytes);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ImageInBubble(
+          image: image,
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (_) => _ImageViewer(
+              image: image,
+              read: () async => widget.bytes,
+              onSave: _save,
+            ),
+          ),
+          whenNotDrawn: (context) =>
+              Icon(Icons.broken_image_outlined, color: widget.foreground),
+        ),
+        if (_notSaved)
+          Text(
+            context.l10n.fileNotSaved,
+            style: TextStyle(color: widget.foreground, fontSize: 12),
+          ),
+      ],
+    );
+  }
+}
+
 /// [bytes] as a PNG, the one image format every clipboard takes.
 Future<Uint8List> _pngOf(Uint8List bytes) async {
   const signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -884,9 +975,9 @@ Future<Uint8List> _drawnAsPng(Uint8List bytes) async {
 
 /// Puts an image in the clipboard. False when this device does not draw it
 /// or refuses the copy.
-Future<bool> _copyImage(LocalFile image) async {
+Future<bool> _copyImage(Future<Uint8List> Function() read) async {
   try {
-    await copyImage(await _pngOf(await image.read()));
+    await copyImage(await _pngOf(await read()));
     return true;
   } catch (_) {
     return false;
@@ -958,10 +1049,15 @@ class _ImageActions extends StatelessWidget {
 }
 
 class _ImageViewer extends StatefulWidget {
-  final LocalFile file;
+  final ImageProvider image;
+  final Future<Uint8List> Function() read;
   final VoidCallback onSave;
 
-  const _ImageViewer({required this.file, required this.onSave});
+  const _ImageViewer({
+    required this.image,
+    required this.read,
+    required this.onSave,
+  });
 
   @override
   State<_ImageViewer> createState() => _ImageViewerState();
@@ -979,7 +1075,7 @@ class _ImageViewerState extends State<_ImageViewer> {
   }
 
   Future<void> _copy() async {
-    final copied = await _copyImage(widget.file);
+    final copied = await _copyImage(widget.read);
     if (!mounted) return;
     setState(() => _copied = copied);
     _reset?.cancel();
@@ -1014,7 +1110,7 @@ class _ImageViewerState extends State<_ImageViewer> {
                   maxScale: 8,
                   child: Center(
                     child: Image(
-                      image: widget.file.image,
+                      image: widget.image,
                       semanticLabel: l10n.image,
                     ),
                   ),

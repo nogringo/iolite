@@ -6,7 +6,8 @@ import 'dart:ui' as ui;
 import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 
-/// What a web page says of itself to the apps that link to it (Open Graph).
+/// What a web page says of itself to the apps that link to it (Open Graph), or
+/// the image or the video an address leads straight to.
 class LinkPreview {
   /// The name of the site, or its domain when it gives none.
   final String site;
@@ -16,6 +17,12 @@ class LinkPreview {
   final Uint8List? image;
   final ui.Size? imageSize;
 
+  /// The type of the image or of the video, null for a page.
+  final String? mimeType;
+
+  /// What the image or the video weighs, when its site says it.
+  final int? bytes;
+
   const LinkPreview({
     required this.site,
     this.title,
@@ -23,7 +30,12 @@ class LinkPreview {
     this.imageUrl,
     this.image,
     this.imageSize,
+    this.mimeType,
+    this.bytes,
   });
+
+  bool get isFile => mimeType != null;
+  bool get isVideo => mimeType?.startsWith('video/') ?? false;
 
   /// Whether the image spans the preview, rather than sitting beside its
   /// text: a logo or a square photo would take the whole bubble.
@@ -65,7 +77,7 @@ LinkPreview? previewIn(String document, Uri page) {
   ]);
   final imageUrl = image == null ? null : Uri.tryParse(image);
   return LinkPreview(
-    site: first(['og:site_name']) ?? page.host.replaceFirst(_www, ''),
+    site: first(['og:site_name']) ?? _siteOf(page),
     title: title,
     description: description,
     imageUrl: imageUrl == null ? null : page.resolveUri(imageUrl),
@@ -73,6 +85,8 @@ LinkPreview? previewIn(String document, Uri page) {
 }
 
 final _www = RegExp(r'^www\.');
+
+String _siteOf(Uri page) => page.host.replaceFirst(_www, '');
 
 String? _cleaned(String? text) {
   final cleaned = text?.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -97,13 +111,15 @@ bool isOnTheInternet(Uri url) {
       !_numbers.hasMatch(last);
 }
 
+typedef _Image = ({Uint8List bytes, ui.Size size});
+
 class _Fetch {
   late final Future<LinkPreview?> future;
   LinkPreview? preview;
 }
 
-/// The previews of the pages messages name, from the pages themselves. The
-/// site learns the address of the device, as the server of an image does.
+/// The previews of the pages, the images and the videos messages name, from
+/// their sites, which learn the address of the device.
 class LinkPreviews {
   final http.Client client;
   final Duration timeout;
@@ -136,7 +152,14 @@ class LinkPreviews {
     final abort = Completer<void>();
     final timer = Timer(timeout, abort.complete);
     try {
-      final (at, response) = await _get(page, 'text/html', abort.future);
+      final (at, response) = await _get(
+        page,
+        'text/html, image/*;q=0.9, video/*;q=0.9',
+        abort.future,
+      );
+      if (_isOk(response, 'image/') || _isOk(response, 'video/')) {
+        return await _file(at, response);
+      }
       if (!_isOk(response, 'text/html') &&
           !_isOk(response, 'application/xhtml')) {
         await response.stream.listen(null).cancel();
@@ -164,12 +187,35 @@ class LinkPreviews {
     }
   }
 
-  Future<({Uint8List bytes, ui.Size size})?> _image(
-    Uri url,
-    Future<void> abort,
-  ) async {
+  Future<LinkPreview> _file(Uri at, http.StreamedResponse response) async {
+    final length = response.contentLength;
+    final image = await _imageIn(response);
+    return LinkPreview(
+      site: _siteOf(at),
+      mimeType: response.headers['content-type']!
+          .split(';')
+          .first
+          .trim()
+          .toLowerCase(),
+      bytes: image?.bytes.length ?? length,
+      image: image?.bytes,
+      imageSize: image?.size,
+    );
+  }
+
+  Future<_Image?> _image(Uri url, Future<void> abort) async {
     try {
       final (_, response) = await _get(url, 'image/*', abort);
+      return await _imageIn(response);
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Null when [response] brings no image, or one too large or that Flutter
+  /// does not draw.
+  static Future<_Image?> _imageIn(http.StreamedResponse response) async {
+    try {
       // drawn by no codec of Flutter
       if (!_isOk(response, 'image/') || _isOk(response, 'image/svg')) {
         await response.stream.listen(null).cancel();
@@ -208,6 +254,10 @@ class LinkPreviews {
         return (at, response);
       }
       await response.stream.listen(null).cancel();
+      // nostr.build leads a file it no longer has to the picture of an animal
+      if (response.headers['x-status'] == '404') {
+        throw http.ClientException('not found', at);
+      }
       at = at.resolve(location);
     }
     throw http.ClientException('too many redirects', url);

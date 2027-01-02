@@ -3,8 +3,11 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../link_previews.dart';
+import 'file_widgets.dart';
+import 'l10n.dart';
 
-/// What a page says of itself, in the bubble of the message that names it.
+/// What a page says of itself, or what file an address leads to, in the bubble
+/// of the message that names it.
 class LinkPreviewCard extends StatelessWidget {
   final LinkPreview preview;
   final Color foreground;
@@ -19,7 +22,17 @@ class LinkPreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final image = preview.image;
+    final title = !preview.isFile
+        ? preview.title
+        : preview.isVideo
+        ? l10n.video
+        : l10n.image;
+    final description = switch (preview.bytes) {
+      null => preview.description,
+      final bytes => formatBytes(l10n, bytes),
+    };
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -34,7 +47,7 @@ class LinkPreviewCard extends StatelessWidget {
             fontWeight: FontWeight.w500,
           ),
         ),
-        if (preview.title case final title?)
+        if (title != null)
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
@@ -49,7 +62,7 @@ class LinkPreviewCard extends StatelessWidget {
               ),
             ),
           ),
-        if (preview.description case final description?)
+        if (description != null)
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
@@ -82,6 +95,25 @@ class LinkPreviewCard extends StatelessWidget {
             ),
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: switch (image) {
+              null when preview.isFile => Row(
+                children: [
+                  Icon(
+                    preview.isVideo
+                        ? Icons.play_circle_outline
+                        : Icons.image_outlined,
+                    size: 32,
+                    color: foreground,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: words),
+                  const SizedBox(width: 10),
+                  Icon(
+                    Icons.open_in_new,
+                    size: 16,
+                    color: foreground.withValues(alpha: 0.75),
+                  ),
+                ],
+              ),
               null => words,
               _ when preview.hasBanner => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
