@@ -409,7 +409,7 @@ The server sees the address of the device, and that a file of some size came fro
 
 The user gives someone a name and a note, for themselves alone. Both are state under the data keys, one per person, so that two devices that name two people at once do not undo each other. The identity signs nothing, and neither the relays nor the person learn of it. The pubkey is in the name of the state, which is encrypted.
 
-The name takes the place of the public one wherever iolite names that person: the conversations, the calls and the notifications. The public name stays under the field where the user gives theirs, and a search finds both. The note shows in that dialog alone. Each identity of a device has its own names. Blocking someone or deleting their conversation keeps what the user wrote about them.
+The name takes the place of the public one wherever iolite names that person: the conversations, the calls and the notifications. The public name stays under the field where the user gives theirs, and a search finds both. The note shows in that dialog alone. The same dialog copies the npub of the person. Each identity of a device has its own names. Blocking someone or deleting their conversation keeps what the user wrote about them.
 
 No other app reads them, since no standard fits. The petname of NIP-02 is public, holds only for the people the user follows, costs the identity a signature each time and has no place for a note. The [contact cards](https://github.com/nostr-protocol/nips/pull/761) are not merged: the private one (kind 31382) derives its `d` tag from the private key, which a remote signer does not do, and the other (kind 30382) says in clear who the contacts are, under a kind that NIP-85 took.
 

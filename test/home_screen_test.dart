@@ -10,6 +10,7 @@ import 'package:dostr_mock_relay/dostr_mock_relay.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -303,6 +304,23 @@ void main() {
     expect(find.text('You: Hello Zoé'), findsOneWidget);
     await openFrom(find.text('Zoé'));
     expect(find.text('Public name: Zoé'), findsOneWidget);
+    final copied = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    expect(find.text(shortNpub(bob)), findsOneWidget);
+    await tester.tap(find.byTooltip('Copy npub'));
+    await tester.pump();
+    expect(copied, [Npub(bob).encode()]);
+    expect(find.byTooltip('Copied'), findsOneWidget);
     await tester.enterText(name, 'Uncle Marc');
     await tester.enterText(note, 'Met in Lisbon');
     await save();

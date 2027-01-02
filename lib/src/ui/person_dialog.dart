@@ -1,8 +1,10 @@
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_service.dart';
 import '../profiles.dart';
+import 'copy_button.dart';
 import 'l10n.dart';
 
 /// Has the user give [pubkey] a name and a note, which nobody else sees.
@@ -61,14 +63,32 @@ class _PersonDialogState extends State<PersonDialog> {
         inputFormatters: [LengthLimitingTextInputFormatter(80)],
         decoration: InputDecoration(
           labelText: l10n.name,
-          helperText: publicName == null
-              ? shortNpub(widget.pubkey)
-              : l10n.publicName(publicName),
+          helperText: publicName == null ? null : l10n.publicName(publicName),
           helperMaxLines: 2,
         ),
       );
     },
   );
+
+  Widget _npub() {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            shortNpub(widget.pubkey),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        CopyIconButton(
+          text: Npub(widget.pubkey).encode(),
+          tooltip: context.l10n.copyNpub,
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,6 +117,8 @@ class _PersonDialogState extends State<PersonDialog> {
                 alignLabelWithHint: true,
               ),
             ),
+            const SizedBox(height: 8),
+            _npub(),
           ],
         ),
       ),
