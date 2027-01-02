@@ -107,10 +107,20 @@ List<MarkdownPiece> markdownOf(String text) {
   return pieces.done();
 }
 
-/// [text] on screen, as one string, where [nameOf] names people.
-String plainTextOf(String text, String Function(String pubkey) nameOf) => [
-  for (final MarkdownPiece(:text, :person) in markdownOf(text))
-    person == null ? text : nameOf(person),
+/// [text] on screen, as one string, where [nameOf] names people, and
+/// [fileOf] the files that addresses lead to, null for an address that stays.
+String plainTextOf(
+  String text,
+  String Function(String pubkey) nameOf, {
+  String? Function(Uri link)? fileOf,
+}) => [
+  for (final MarkdownPiece(:text, :person, :link) in markdownOf(text))
+    if (person != null)
+      nameOf(person)
+    else if (link != null)
+      fileOf?.call(link) ?? text
+    else
+      text,
 ].join();
 
 final _fence = RegExp(r'^ {0,3}(`{3,})[^`]*$');

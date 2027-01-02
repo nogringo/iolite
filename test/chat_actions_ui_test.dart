@@ -549,6 +549,10 @@ void main() {
     );
     expect(find.textContaining('example.com'), findsNothing);
     expect(
+      find.bySemanticsLabel(RegExp('my dog\nImage\non the beach')),
+      findsOneWidget,
+    );
+    expect(
       tester.getCenter(image).dy,
       inExclusiveRange(
         tester.getCenter(find.text('my dog')).dy,

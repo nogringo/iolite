@@ -8,6 +8,9 @@ enum Words {
         var words = replacing(token, in: text) { $0.count < shortestToken ? nil : strings.cashuToken }
         words = replacing(invoice, in: words) { isInvoice($0) ? strings.lightningInvoice : nil }
         words = replacing(post, in: words) { Nip19.post($0).map { strings[keyPath: $0] } }
+        words = replacing(media, in: words) {
+            videoEndings.contains($0.lowercased()) ? strings.video : strings.image
+        }
         // last, as a name keeps what looks like a mark
         return replacing(person, in: Markdown.plainText(words)) { Nip19.pubkey($0).map(nameOf) }
     }
@@ -26,6 +29,21 @@ enum Words {
     private static let person = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z0-9/=?&#%.+-])(?:nostr:|(?<!:))(n(?:pub|profile)1[02-9ac-hj-np-z]+)"#
             + #"(?![A-Za-z0-9@]|\.[A-Za-z0-9_])"#)
+
+    private static let imageEndings = [
+        "jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "jxl", "svg", "bmp", "tif", "tiff",
+    ]
+    // not ts, which is TypeScript more often than a film
+    private static let videoEndings = [
+        "mp4", "m4v", "mov", "webm", "mkv", "avi", "ogv", "3gp", "mpg", "mpeg",
+    ]
+    /// The address of an image or of a video, by its extension. Not the one of
+    /// a Markdown link, which goes with its marks.
+    private static let media = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9_`]|\]\()https?://[^\s<>"`\[\]/?#]+/[^\s<>"`\[\]?#]*\.("#
+            + (imageEndings + videoEndings).joined(separator: "|")
+            + #")(?![A-Za-z0-9_/%=&+@-]|\.[A-Za-z0-9])(?:[?#][^\s<>"`]*[^\s<>"`.,;:!?'*_)\]}])?"#,
+        options: .caseInsensitive)
 
     /// The marks of code around [pattern] go with it, and one in a web address
     /// belongs to it.

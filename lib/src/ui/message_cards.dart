@@ -1,4 +1,5 @@
 import 'package:collection/collection.dart';
+import 'package:mime/mime.dart';
 
 import '../cashu_tokens.dart';
 import '../lightning_invoices.dart';
@@ -51,9 +52,24 @@ String nameCards(AppLocalizations l10n, String text) => cutAround(text, [
 ], (words) => words).join();
 
 /// [text] as it shows where no card does, with the names [nameOf] gives in
-/// place of the addresses of people.
+/// place of the addresses of people, and a word in place of those of images and
+/// videos.
 String wordsOf(
   AppLocalizations l10n,
   String text,
   String Function(String pubkey) nameOf,
-) => plainTextOf(nameCards(l10n, text), nameOf);
+) => plainTextOf(
+  nameCards(l10n, text),
+  nameOf,
+  fileOf: (link) => _mediaAt(l10n, link),
+);
+
+/// What [link] leads to by its extension alone, since its site is not asked.
+String? _mediaAt(AppLocalizations l10n, Uri link) =>
+    switch (lookupMimeType(link.path)) {
+      // .ts, which is TypeScript more often than a film
+      null || 'video/mp2t' => null,
+      final type when type.startsWith('image/') => l10n.image,
+      final type when type.startsWith('video/') => l10n.video,
+      _ => null,
+    };

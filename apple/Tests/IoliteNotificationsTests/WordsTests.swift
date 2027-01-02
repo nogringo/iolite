@@ -63,6 +63,26 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(shown("```\n\(invoice)\n```"), "Lightning invoice")
     }
 
+    func testTheAddressOfAnImageOrOfAVideoIsNamedAfterItsExtension() {
+        let file = "https://blossom.example.com/" + String(repeating: "a", count: 64)
+        XCTAssertEqual(shown("\(file).jpg"), "Image")
+        XCTAssertEqual(shown("\(file).WEBP?w=400#top"), "Image")
+        XCTAssertEqual(shown("\(file).mp4"), "Video")
+        XCTAssertEqual(shown("my dog\n\(file).png\non the beach"), "my dog\nImage\non the beach")
+        XCTAssertEqual(shown("see \(file).png, or \(file).mov."), "see Image, or Video.")
+        XCTAssertEqual(shown("seen \(file).png? (\(file).png?w=4)"), "seen Image? (Image)")
+        XCTAssertEqual(shown("**\(file).png**"), "Image")
+        XCTAssertEqual(shown("[my film](\(file).mp4)"), "my film")
+        XCTAssertEqual(shown("[\(file).mp4](\(file).mp4)"), "Video")
+        XCTAssertEqual(shown("`\(file).png`"), "\(file).png")
+        for text in [
+            file, "\(file).pdf", "\(file).mp3", "\(file).png.zip", "https://example.com/dog.png/about",
+            "https://example.com/?image=dog.png", "https://example.com/src/main.ts", "dog.png",
+        ] {
+            XCTAssertEqual(shown(text), text)
+        }
+    }
+
     func testAnAddressIsFoundWithoutASpaceBeforeIt() {
         XCTAssertEqual(shown("これ\(note)と\(bob)"), "これPublic noteとBob")
     }
