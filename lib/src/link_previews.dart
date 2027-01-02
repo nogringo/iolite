@@ -111,7 +111,8 @@ class LinkPreviews {
   LinkPreviews(this.client, {this.timeout = const Duration(seconds: 10)});
 
   static const _kept = 50;
-  static const _pageLimit = 512 * 1024;
+  // the tags of a YouTube page come after 800 KB of scripts
+  static const _pageLimit = 2 * 1024 * 1024;
   static const _imageLimit = 2 * 1024 * 1024;
 
   final _fetches = <Uri, _Fetch>{};

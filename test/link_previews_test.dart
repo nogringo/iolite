@@ -182,6 +182,24 @@ void main() {
     expect(preview.image, isNull);
   });
 
+  test('a page whose tags come after a megabyte of scripts, as on YouTube, '
+      'still has a preview', () async {
+    final previews = LinkPreviews(
+      MockClient.streaming(
+        (_, _) async => http.StreamedResponse(
+          Stream.fromIterable([
+            '<html><head><script>',
+            for (var i = 0; i < 64; i++) 'x' * 16 * 1024,
+            '</script><meta property="og:title" content="Gems"></head>',
+          ]).transform(utf8.encoder),
+          200,
+          headers: {'content-type': 'text/html; charset=utf-8'},
+        ),
+      ),
+    );
+    expect((await previews.of(_page))?.title, 'Gems');
+  });
+
   test('a site that does not answer in time gives none', () async {
     final previews = LinkPreviews(
       MockClient.streaming((request, _) async {
